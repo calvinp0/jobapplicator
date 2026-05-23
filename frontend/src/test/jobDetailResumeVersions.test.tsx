@@ -8,6 +8,7 @@ const {
   listEvidenceBanksMock,
   listResumeVersionsMock,
   createRunMock,
+  createApplicationMock,
   ApiErrorMock,
 } = vi.hoisted(() => {
   class ApiErrorMock extends Error {
@@ -26,6 +27,7 @@ const {
     listEvidenceBanksMock: vi.fn(),
     listResumeVersionsMock: vi.fn(),
     createRunMock: vi.fn(),
+    createApplicationMock: vi.fn(),
     ApiErrorMock,
   };
 });
@@ -36,6 +38,7 @@ vi.mock("../api", () => ({
   listEvidenceBanks: listEvidenceBanksMock,
   listResumeVersions: listResumeVersionsMock,
   createRun: createRunMock,
+  createApplication: createApplicationMock,
   ApiError: ApiErrorMock,
 }));
 
