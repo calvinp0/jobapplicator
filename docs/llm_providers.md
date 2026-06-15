@@ -648,6 +648,17 @@ Local preflight prompt assembly is task-specific and bounded:
 - `evidence_gap_plan` uses the job description and staged evidence index/file
   names. It does not read full evidence bodies, DOCX extracted text, prior
   resumes, or the full candidate context.
+- Each task's prompt includes a compact, one-shot JSON schema example
+  (labelled `Example output:`) alongside the existing JSON shape instruction.
+  The example uses minimal illustrative values — never real candidate data —
+  and its keys match the task's `required_fields`, giving small local models
+  a concrete output to copy rather than only null/placeholder values to infer
+  from (task 150). The examples are defined in a single mapping in
+  `backend/app/preflight.py` (`_TASK_EXAMPLES`) keyed by the same task
+  identifier the pipeline uses, so they stay in sync with the required-fields
+  definitions and are unit-tested. The added example text is included in the
+  existing context-budget estimate and is small enough not to affect the
+  budget guardrails.
 
 Preflight is **advisory and best-effort**: it never fails the tailoring run.
 The main prompt treats the artifacts as a starting point only — the

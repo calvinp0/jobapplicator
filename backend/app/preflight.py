@@ -954,8 +954,89 @@ def _write_artifact(
 
 # ---- Local LLM prompts (budget-checked, JSON-only) -------------------
 
+# Per-task one-shot JSON schema examples (task 150). Each local preflight
+# prompt includes a compact filled-in example alongside the existing JSON
+# shape, giving small local models a concrete output to copy rather than
+# only null/placeholder values to infer from.
+#
+# Keyed by the same policy-task id as the _TaskSpec definitions so they
+# stay in sync with required_fields and are easy to unit-test. Keep values
+# minimal and illustrative — never real candidate data.
+_TASK_EXAMPLES: dict[str, dict] = {
+    TASK_JOB_SUMMARY: {
+        "company": "Acme Corp",
+        "job_title": "Software Engineer",
+        "location": "Remote",
+        "employment_type": "Full-time",
+        "seniority": "Senior",
+        "role_family": "Engineering",
+        "summary": "Build and maintain backend services for a SaaS product.",
+        "source": "input/job_description.md",
+    },
+    TASK_ATS_KEYWORDS: {
+        "target_company": "Acme Corp",
+        "target_job_title": "Software Engineer",
+        "keywords": [
+            {
+                "keyword": "Python",
+                "category": "required",
+                "kind": "tool",
+                "evidence": "3+ years of Python experience required",
+                "priority": "high",
+            }
+        ],
+        "groups": {
+            "required": ["Python"],
+            "preferred": [],
+            "tools": ["Python"],
+            "domains": [],
+            "responsibilities": [],
+        },
+    },
+    TASK_ROLE_REQUIREMENTS: {
+        "requirements": [
+            {
+                "id": "req_001",
+                "requirement": "3+ years Python experience",
+                "category": "technical",
+                "importance": "required",
+                "source_quote": "3+ years of Python experience required",
+                "keywords": ["Python"],
+            }
+        ],
+        "responsibilities": [
+            {
+                "id": "resp_001",
+                "responsibility": "Build and deploy production services",
+                "source_quote": "Build and deploy production services",
+                "keywords": [],
+            }
+        ],
+        "screening_signals": ["Evidence of Python"],
+    },
+    TASK_EVIDENCE_GAP_PLAN: {
+        "likely_evidence_targets": [
+            {
+                "requirement_id": "req_001",
+                "requirement": "3+ years Python experience",
+                "search_terms": ["Python"],
+                "candidate_evidence_files_to_check": [],
+                "notes": "Check staged evidence for support; not yet audited.",
+            }
+        ],
+        "known_risks_before_tailoring": [
+            {
+                "gap": "No evidence of cloud deployment",
+                "source": "job description requirement",
+                "severity": "medium",
+            }
+        ],
+    },
+}
+
 
 def _job_summary_messages(jd_text: str) -> list[dict[str, str]]:
+    _example = json.dumps(_TASK_EXAMPLES[TASK_JOB_SUMMARY])
     return [
         {
             "role": "system",
@@ -975,6 +1056,7 @@ def _job_summary_messages(jd_text: str) -> list[dict[str, str]]:
                 '"employment_type": null, "seniority": null, '
                 '"role_family": null, "summary": "neutral 1-2 sentence '
                 'summary", "source": "input/job_description.md"}\n\n'
+                "Example output:\n" + _example + "\n\n"
                 "JOB POSTING:\n" + jd_text
             ),
         },
@@ -982,6 +1064,7 @@ def _job_summary_messages(jd_text: str) -> list[dict[str, str]]:
 
 
 def _ats_keywords_messages(jd_text: str) -> list[dict[str, str]]:
+    _example = json.dumps(_TASK_EXAMPLES[TASK_ATS_KEYWORDS])
     return [
         {
             "role": "system",
@@ -1003,6 +1086,7 @@ def _ats_keywords_messages(jd_text: str) -> list[dict[str, str]]:
                 '"priority": "high"}], "groups": {"required": [], '
                 '"preferred": [], "tools": [], "domains": [], '
                 '"responsibilities": []}}\n\n'
+                "Example output:\n" + _example + "\n\n"
                 "JOB DESCRIPTION:\n" + jd_text
             ),
         },
@@ -1010,6 +1094,7 @@ def _ats_keywords_messages(jd_text: str) -> list[dict[str, str]]:
 
 
 def _role_requirements_messages(jd_text: str) -> list[dict[str, str]]:
+    _example = json.dumps(_TASK_EXAMPLES[TASK_ROLE_REQUIREMENTS])
     return [
         {
             "role": "system",
@@ -1030,6 +1115,7 @@ def _role_requirements_messages(jd_text: str) -> list[dict[str, str]]:
                 '"responsibilities": [{"id": "resp_001", '
                 '"responsibility": "...", "source_quote": "...", '
                 '"keywords": []}], "screening_signals": []}\n\n'
+                "Example output:\n" + _example + "\n\n"
                 "JOB DESCRIPTION:\n" + jd_text
             ),
         },
@@ -1040,6 +1126,7 @@ def _evidence_gap_messages(
     jd_text: str, evidence_files: list[str]
 ) -> list[dict[str, str]]:
     files_block = "\n".join(f"- {f}" for f in evidence_files) or "- (none staged)"
+    _example = json.dumps(_TASK_EXAMPLES[TASK_EVIDENCE_GAP_PLAN])
     return [
         {
             "role": "system",
@@ -1062,6 +1149,7 @@ def _evidence_gap_messages(
                 '"known_risks_before_tailoring": [{"gap": "...", '
                 '"source": "job description requirement", '
                 '"severity": "medium"}]}\n\n'
+                "Example output:\n" + _example + "\n\n"
                 "STAGED EVIDENCE FILES:\n" + files_block + "\n\n"
                 "JOB DESCRIPTION:\n" + jd_text
             ),

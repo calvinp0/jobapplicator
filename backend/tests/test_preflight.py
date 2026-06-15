@@ -1275,3 +1275,78 @@ def test_configured_output_cap_reaches_local_request(tmp_path, monkeypatch):
     chat_payloads = [p for p in captured if "messages" in p]
     assert chat_payloads
     assert all(p["options"]["num_predict"] == 128 for p in chat_payloads)
+
+
+# ---- task 150: per-task JSON schema examples -------------------------
+
+
+def test_preflight_prompts_include_json_schema_examples():
+    """Each local-LLM preflight prompt carries a one-shot JSON example with the task's required fields."""
+    cases = [
+        (
+            preflight._SPEC_JOB_SUMMARY,
+            preflight._job_summary_messages(FIXTURE_JD),
+        ),
+        (
+            preflight._SPEC_ATS_KEYWORDS,
+            preflight._ats_keywords_messages(FIXTURE_JD),
+        ),
+        (
+            preflight._SPEC_ROLE_REQUIREMENTS,
+            preflight._role_requirements_messages(FIXTURE_JD),
+        ),
+        (
+            preflight._SPEC_EVIDENCE_GAP_PLAN,
+            preflight._evidence_gap_messages(FIXTURE_JD, []),
+        ),
+    ]
+    for spec, messages in cases:
+        prompt_text = " ".join(m["content"] for m in messages)
+
+        # "Example output:" marker is present in the prompt.
+        assert "Example output:" in prompt_text, (
+            f"{spec.name}: prompt missing 'Example output:' marker"
+        )
+
+        # Extract the JSON that follows the marker.
+        marker = "Example output:\n"
+        idx = prompt_text.find(marker)
+        assert idx >= 0, f"{spec.name}: 'Example output:\\n' not found"
+        after = prompt_text[idx + len(marker):]
+        # The example JSON ends at the first blank line (section separator).
+        end = after.find("\n\n")
+        example_str = after[:end] if end >= 0 else after.split("\n", 1)[0]
+
+        parsed = json.loads(example_str)
+
+        # The parsed shape covers every required field for this task.
+        for field in spec.required_fields:
+            assert field in parsed, (
+                f"{spec.name}: example JSON missing required field {field!r}"
+            )
+
+
+def test_task_examples_dict_covers_all_preflight_specs():
+    """_TASK_EXAMPLES has an entry for every preflight task spec."""
+    for spec in preflight._SPECS:
+        assert spec.policy_task in preflight._TASK_EXAMPLES, (
+            f"_TASK_EXAMPLES missing entry for policy_task {spec.policy_task!r}"
+        )
+        example = preflight._TASK_EXAMPLES[spec.policy_task]
+        for field in spec.required_fields:
+            assert field in example, (
+                f"_TASK_EXAMPLES[{spec.policy_task!r}] missing required field {field!r}"
+            )
+
+
+def test_examples_are_valid_json_and_not_duplicated():
+    """Each example serializes without error; the dict is the single definition."""
+    seen_serialized: set[str] = set()
+    for task_id, example in preflight._TASK_EXAMPLES.items():
+        serialized = json.dumps(example)
+        assert serialized not in seen_serialized, (
+            f"Duplicate example for task {task_id!r}"
+        )
+        seen_serialized.add(serialized)
+        # Round-trip: parsed back form must equal original.
+        assert json.loads(serialized) == example
