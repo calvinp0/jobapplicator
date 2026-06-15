@@ -1956,6 +1956,7 @@ class LocalLLMClient:
         first_chunk_seen = False
         last_chunk_monotonic: Optional[float] = None
         idle_timeout = _ollama_stream_idle_timeout_seconds(timeout)
+        thinking_detected = False
 
         if getattr(_post_json, "__module__", __name__) != __name__:
             diagnostics_store.add_event(diagnostic_request_id, None, None, "connected to Ollama")
@@ -2021,6 +2022,7 @@ class LocalLLMClient:
                     thinking = raw_thinking if isinstance(raw_thinking, str) else ""
                     content = raw_content if isinstance(raw_content, str) else ""
                 if thinking:
+                    thinking_detected = True
                     diagnostics_store.add_event(
                         diagnostic_request_id, None, None, "thinking stream started"
                     )
@@ -2051,6 +2053,12 @@ class LocalLLMClient:
             final_body = dict(final_body)
             final_body["message"] = dict(final_body.get("message") or {})
             final_body["message"]["content"] = "".join(content_parts)
+        if thinking_detected:
+            final_body = dict(final_body)
+            msg = dict(final_body.get("message") or {})
+            if not msg.get("thinking"):
+                msg["thinking"] = "1"  # sentinel: thinking was streamed; actual text is never stored
+            final_body["message"] = msg
         return final_body
 
     def chat_json(
