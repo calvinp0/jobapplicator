@@ -3037,7 +3037,7 @@ tasks:
     file: "agent_tasks/152-frontend-monitor-thinking-content-lifecycle.md"
     branch: "agent/152-frontend-monitor-thinking-content-lifecycle"
     worktree: "agent-152-frontend-monitor-thinking-content-lifecycle"
-    status: "ready"
+    status: "done"
     depends_on:
       - "149-local-llm-empty-content-suitability-warning"
       - "151-frontend-reasoning-mode-setting"
