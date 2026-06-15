@@ -3052,3 +3052,22 @@ tasks:
       - "frontend/src/test/localLlmMonitor.test.tsx"
       - "agent_tasks/152-frontend-monitor-thinking-content-lifecycle.md"
       - "agent_tasks/queue.yaml"
+  - id: "153-fix-ollama-thinking-and-json-probe"
+    title: "Fix Ollama thinking mode and add JSON API probe diagnostics"
+    file: "agent_tasks/153-fix-ollama-thinking-and-json-probe.md"
+    branch: "agent/153-fix-ollama-thinking-and-json-probe"
+    worktree: "agent-153-fix-ollama-thinking-and-json-probe"
+    status: "ready"
+    depends_on:
+      - "147-add-local-llm-admin-monitor"
+    verification:
+      - "python -m pytest backend/tests/test_local_llm.py"
+      - "python -m pytest backend/tests"
+      - "cd frontend && npm run build"
+      - "cd frontend && npm test -- --run"
+    allowed_paths:
+      - "backend/**"
+      - "frontend/**"
+      - "agent_tasks/153-fix-ollama-thinking-and-json-probe.md"
+      - "agent_tasks/queue.yaml"
+      - "docs/**"
