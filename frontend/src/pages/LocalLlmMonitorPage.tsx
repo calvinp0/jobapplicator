@@ -47,6 +47,31 @@ function statusVariant(status: string): StatusBadgeVariant {
   return "default";
 }
 
+function lifecycleLabel(request: LocalLlmDiagnosticRecord): string {
+  const phases: string[] = [];
+  if (request.thinking_detected) phases.push("thinking started");
+  if (request.content_detected) phases.push("content started");
+  if (request.total_duration_ms != null || request.eval_count > 0) phases.push("final metrics recorded");
+  return phases.length > 0 ? phases.join(" → ") : "—";
+}
+
+function SuitabilityWarning({ request }: { request: LocalLlmDiagnosticRecord | null }) {
+  if (!request || !request.thinking_detected || request.content_detected) return null;
+  const message =
+    request.fallback_reason ??
+    request.error ??
+    "model is emitting thinking but no content; use a non-thinking model or lower the reasoning mode";
+  return (
+    <div
+      className="monitor-suitability-warning"
+      role="alert"
+      data-testid="local-llm-suitability-warning"
+    >
+      <strong>Model suitability warning:</strong> {message}
+    </div>
+  );
+}
+
 function FieldList({ rows }: { rows: Array<[string, string]> }) {
   return (
     <dl className="monitor-fields">
@@ -77,6 +102,7 @@ function ActiveRequest({ request }: { request: LocalLlmDiagnosticRecord | null }
       actions={<StatusBadge variant={statusVariant(request.status)}>{request.status}</StatusBadge>}
       data-testid="local-llm-active-request"
     >
+      <SuitabilityWarning request={request} />
       <FieldList
         rows={[
           ["Run", request.run_id ?? "unknown"],
@@ -127,7 +153,11 @@ function LiveGeneration({ request }: { request: LocalLlmDiagnosticRecord | null 
               ? `done / ${request.prompt_eval_count} tokens / ${formatDuration(request.prompt_eval_duration_ms)}`
               : "pending",
           ],
-          ["Generated", `${request?.eval_count || request?.approx_generated_tokens || 0} tokens`],
+          ["Lifecycle", request ? lifecycleLabel(request) : "unknown"],
+          ["Thinking chars", `${request?.approx_thinking_chars ?? 0}`],
+          ["Thinking tokens", `${request?.approx_thinking_tokens ?? 0}`],
+          ["Content chars", `${request?.approx_generated_chars ?? 0}`],
+          ["Content tokens", `${request?.approx_generated_tokens ?? 0}`],
           ["Tokens/sec", valueOrUnknown(request?.tokens_per_second)],
           ["Thinking detected", request ? yesNo(request.thinking_detected) : "unknown"],
           ["Content detected", request ? yesNo(request.content_detected) : "unknown"],
@@ -161,13 +191,21 @@ function ServerContext({ request }: { request: LocalLlmDiagnosticRecord | null }
 }
 
 function EventTimeline({ events }: { events: LocalLlmDiagnosticEvent[] }) {
+  const deduped = useMemo(() => {
+    const seen = new Set<string>();
+    return events.filter((e) => {
+      if (seen.has(e.event_id)) return false;
+      seen.add(e.event_id);
+      return true;
+    });
+  }, [events]);
   return (
     <SectionCard title="Event timeline" data-testid="local-llm-event-timeline">
-      {events.length === 0 ? (
+      {deduped.length === 0 ? (
         <EmptyState title="No diagnostic events yet" />
       ) : (
         <ol className="monitor-events">
-          {events.slice(0, 30).map((event) => (
+          {deduped.slice(0, 30).map((event) => (
             <li key={event.event_id}>
               <time>{formatTime(event.created_at)}</time>
               <span>{event.message}</span>

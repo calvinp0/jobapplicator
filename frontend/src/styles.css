@@ -4780,6 +4780,15 @@ fieldset.field legend {
   font-family: var(--font-mono);
 }
 
+.monitor-suitability-warning {
+  margin-bottom: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--warning-soft);
+  color: var(--warning-fg);
+  font-size: 13px;
+}
+
 .monitor-degraded {
   margin: 0;
   padding-left: var(--space-5);

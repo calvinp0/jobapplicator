@@ -49,6 +49,8 @@ const activeRequest = {
   total_duration_ms: 98000,
   load_duration_ms: 10,
   tokens_per_second: 2.8,
+  approx_thinking_chars: 2960,
+  approx_thinking_tokens: 740,
   approx_generated_chars: 748,
   approx_generated_tokens: 187,
   thinking_detected: true,
@@ -130,10 +132,145 @@ describe("LocalLlmMonitorPage", () => {
     expect(within(options).getByText("384")).toBeInTheDocument();
 
     const live = screen.getByTestId("local-llm-live-generation");
-    expect(within(live).getByText("187 tokens")).toBeInTheDocument();
     expect(within(live).getByText("2.8")).toBeInTheDocument();
+    // thinking-detected and content-detected flags
     expect(within(live).getByText("yes")).toBeInTheDocument();
     expect(within(live).getByText("no")).toBeInTheDocument();
+  });
+
+  it("shows separate thinking and content char/token rows in live generation", async () => {
+    renderMonitor();
+
+    const live = await screen.findByTestId("local-llm-live-generation");
+    // Thinking counts (from approx_thinking_chars / approx_thinking_tokens)
+    expect(within(live).getByText("2960")).toBeInTheDocument();
+    expect(within(live).getByText("740")).toBeInTheDocument();
+    // Content counts (from approx_generated_chars / approx_generated_tokens)
+    expect(within(live).getByText("748")).toBeInTheDocument();
+    expect(within(live).getByText("187")).toBeInTheDocument();
+    // Labels are distinct
+    expect(within(live).getByText("Thinking chars")).toBeInTheDocument();
+    expect(within(live).getByText("Thinking tokens")).toBeInTheDocument();
+    expect(within(live).getByText("Content chars")).toBeInTheDocument();
+    expect(within(live).getByText("Content tokens")).toBeInTheDocument();
+  });
+
+  it("shows lifecycle state in live generation", async () => {
+    renderMonitor();
+
+    const live = await screen.findByTestId("local-llm-live-generation");
+    // activeRequest: thinking_detected=true, content_detected=false, total_duration_ms=98000
+    expect(within(live).getByText(/thinking started/)).toBeInTheDocument();
+    expect(within(live).getByText(/final metrics recorded/)).toBeInTheDocument();
+    // content started should NOT appear in lifecycle because content_detected=false
+    const lifecycleRow = within(live).getByText("Lifecycle").closest(".monitor-field");
+    expect(lifecycleRow?.textContent).not.toMatch(/content started/);
+  });
+
+  it("shows lifecycle with content started when content_detected is true", async () => {
+    const withContent = {
+      ...activeRequest,
+      thinking_detected: true,
+      content_detected: true,
+      approx_thinking_chars: 1200,
+      approx_thinking_tokens: 300,
+      approx_generated_chars: 500,
+      approx_generated_tokens: 125,
+    };
+    getLocalLlmDiagnosticsMock.mockResolvedValue(
+      snapshot({ active_request: withContent, active_requests: [withContent], recent_requests: [withContent] }),
+    );
+    renderMonitor();
+
+    const live = await screen.findByTestId("local-llm-live-generation");
+    expect(within(live).getByText(/thinking started.*content started/)).toBeInTheDocument();
+  });
+
+  it("shows the suitability warning when thinking detected but no content", async () => {
+    // activeRequest has thinking_detected=true, content_detected=false, fallback_reason=null
+    // the warning should still render using the default message
+    renderMonitor();
+
+    const active = await screen.findByTestId("local-llm-active-request");
+    const warning = within(active).getByTestId("local-llm-suitability-warning");
+    expect(warning).toBeInTheDocument();
+    expect(warning).toHaveAttribute("role", "alert");
+    expect(warning.textContent).toMatch(/model.*thinking.*content/i);
+  });
+
+  it("shows the backend suitability message when fallback_reason is set", async () => {
+    const withWarning = {
+      ...activeRequest,
+      thinking_detected: true,
+      content_detected: false,
+      fallback_reason: "model emitted reasoning but no content; use a non-thinking model or lower the reasoning mode",
+    };
+    getLocalLlmDiagnosticsMock.mockResolvedValue(
+      snapshot({ active_request: withWarning, active_requests: [withWarning], recent_requests: [withWarning] }),
+    );
+    renderMonitor();
+
+    const active = await screen.findByTestId("local-llm-active-request");
+    const warning = within(active).getByTestId("local-llm-suitability-warning");
+    expect(warning.textContent).toContain("model emitted reasoning but no content");
+  });
+
+  it("does not show suitability warning for a normal request with content", async () => {
+    const normal = {
+      ...activeRequest,
+      thinking_detected: false,
+      content_detected: true,
+      approx_thinking_chars: 0,
+      approx_thinking_tokens: 0,
+      approx_generated_chars: 1200,
+      approx_generated_tokens: 300,
+    };
+    getLocalLlmDiagnosticsMock.mockResolvedValue(
+      snapshot({ active_request: normal, active_requests: [normal], recent_requests: [normal] }),
+    );
+    renderMonitor();
+
+    await screen.findByTestId("local-llm-active-request");
+    expect(screen.queryByTestId("local-llm-suitability-warning")).not.toBeInTheDocument();
+  });
+
+  it("deduplicates events with the same event_id in the timeline", async () => {
+    const dupeEvents = [
+      {
+        event_id: "event-1",
+        request_id: activeRequest.request_id,
+        run_id: "run-1",
+        step: "ats_keywords",
+        created_at: "2026-06-15T09:14:53Z",
+        message: "thinking stream started",
+        kind: "info",
+      },
+      // duplicate of event-1
+      {
+        event_id: "event-1",
+        request_id: activeRequest.request_id,
+        run_id: "run-1",
+        step: "ats_keywords",
+        created_at: "2026-06-15T09:14:53Z",
+        message: "thinking stream started",
+        kind: "info",
+      },
+      {
+        event_id: "event-2",
+        request_id: activeRequest.request_id,
+        run_id: "run-1",
+        step: "ats_keywords",
+        created_at: "2026-06-15T09:24:21Z",
+        message: "content stream started",
+        kind: "info",
+      },
+    ];
+    getLocalLlmDiagnosticsMock.mockResolvedValue(snapshot({ recent_events: dupeEvents }));
+    renderMonitor();
+
+    const timeline = await screen.findByTestId("local-llm-event-timeline");
+    const items = within(timeline).getAllByText("thinking stream started");
+    expect(items).toHaveLength(1);
   });
 
   it("renders events, fallback, and degraded state without raw secrets", async () => {
