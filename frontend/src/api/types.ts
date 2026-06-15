@@ -776,6 +776,10 @@ export interface LocalLlmSettings {
   // OpenAI-compatible ``max_tokens`` — to bound generation before the
   // deterministic fallback. null means "use the server's own limit".
   max_output_tokens: number | null;
+  // Reasoning control (task 131). Values: strip_thinking (default),
+  // hide_thinking, no_thinking. Unknown/missing values fall back to
+  // strip_thinking in the UI.
+  thinking_mode: string;
   allow_compression: boolean;
   allow_fallback: boolean;
   abort_on_over_budget: boolean;
@@ -797,6 +801,9 @@ export interface LocalLlmSettingsUpdate {
   max_input_tokens?: number | null;
   num_ctx?: number | null;
   max_output_tokens?: number | null;
+  // Reasoning control (task 131). Omit to keep the backend default
+  // (strip_thinking); backend rejects unrecognized values.
+  thinking_mode?: string;
   allow_compression: boolean;
   allow_fallback: boolean;
   abort_on_over_budget: boolean;

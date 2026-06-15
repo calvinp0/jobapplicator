@@ -146,6 +146,7 @@ function defaultSettings(overrides = {}) {
     max_input_tokens: 6500,
     num_ctx: null,
     max_output_tokens: null,
+    thinking_mode: "strip_thinking",
     allow_compression: true,
     allow_fallback: true,
     abort_on_over_budget: false,
@@ -979,6 +980,130 @@ describe("SettingsPage – Local LLM card", () => {
     const result = await within(card).findByTestId("pull-result");
     expect(result).toHaveAttribute("data-pull-ok", "false");
     expect(result).toHaveTextContent(/file does not exist/i);
+  });
+
+  // ---- Reasoning-mode control (task 151) ----
+
+  it("renders the three reasoning-mode radio options with Allowed selected by default", async () => {
+    renderPage();
+    const card = await waitFor(() => getCard());
+
+    const fieldset = within(card).getByTestId("reasoning-mode-fieldset");
+    const allowed = within(fieldset).getByRole("radio", {
+      name: /allowed \(default\)/i,
+    }) as HTMLInputElement;
+    const hidden = within(fieldset).getByRole("radio", {
+      name: /hidden/i,
+    }) as HTMLInputElement;
+    const disabled = within(fieldset).getByRole("radio", {
+      name: /disabled/i,
+    }) as HTMLInputElement;
+
+    expect(allowed).toBeInTheDocument();
+    expect(hidden).toBeInTheDocument();
+    expect(disabled).toBeInTheDocument();
+    expect(allowed.checked).toBe(true);
+    expect(hidden.checked).toBe(false);
+    expect(disabled.checked).toBe(false);
+  });
+
+  it("loads a saved thinking_mode value (hide_thinking → Hidden selected)", async () => {
+    getLocalLlmSettingsMock.mockResolvedValue(
+      defaultSettings({ thinking_mode: "hide_thinking" }),
+    );
+
+    renderPage();
+    const card = await waitFor(() => getCard());
+
+    const fieldset = within(card).getByTestId("reasoning-mode-fieldset");
+    const hidden = within(fieldset).getByRole("radio", {
+      name: /hidden/i,
+    }) as HTMLInputElement;
+    const allowed = within(fieldset).getByRole("radio", {
+      name: /allowed/i,
+    }) as HTMLInputElement;
+
+    expect(hidden.checked).toBe(true);
+    expect(allowed.checked).toBe(false);
+  });
+
+  it("loads no_thinking and maps it to Disabled selected", async () => {
+    getLocalLlmSettingsMock.mockResolvedValue(
+      defaultSettings({ thinking_mode: "no_thinking" }),
+    );
+
+    renderPage();
+    const card = await waitFor(() => getCard());
+
+    const fieldset = within(card).getByTestId("reasoning-mode-fieldset");
+    const disabled = within(fieldset).getByRole("radio", {
+      name: /disabled/i,
+    }) as HTMLInputElement;
+    expect(disabled.checked).toBe(true);
+  });
+
+  it("falls back to Allowed for an unknown thinking_mode value", async () => {
+    getLocalLlmSettingsMock.mockResolvedValue(
+      defaultSettings({ thinking_mode: "future_unknown_mode" }),
+    );
+
+    renderPage();
+    const card = await waitFor(() => getCard());
+
+    const fieldset = within(card).getByTestId("reasoning-mode-fieldset");
+    const allowed = within(fieldset).getByRole("radio", {
+      name: /allowed/i,
+    }) as HTMLInputElement;
+    expect(allowed.checked).toBe(true);
+  });
+
+  it("sends the selected thinking_mode value when saving", async () => {
+    const user = userEvent.setup();
+    setLocalLlmSettingsMock.mockResolvedValue(
+      defaultSettings({ thinking_mode: "no_thinking" }),
+    );
+
+    renderPage();
+    const card = await waitFor(() => getCard());
+
+    const fieldset = within(card).getByTestId("reasoning-mode-fieldset");
+    await user.click(
+      within(fieldset).getByRole("radio", { name: /disabled/i }),
+    );
+    await user.click(within(card).getByRole("button", { name: /^save$/i }));
+
+    await waitFor(() =>
+      expect(setLocalLlmSettingsMock).toHaveBeenCalledTimes(1),
+    );
+    expect(setLocalLlmSettingsMock.mock.calls[0][0].thinking_mode).toBe(
+      "no_thinking",
+    );
+  });
+
+  it("saves strip_thinking when Allowed is selected", async () => {
+    const user = userEvent.setup();
+    getLocalLlmSettingsMock.mockResolvedValue(
+      defaultSettings({ thinking_mode: "hide_thinking" }),
+    );
+    setLocalLlmSettingsMock.mockResolvedValue(
+      defaultSettings({ thinking_mode: "strip_thinking" }),
+    );
+
+    renderPage();
+    const card = await waitFor(() => getCard());
+
+    const fieldset = within(card).getByTestId("reasoning-mode-fieldset");
+    await user.click(
+      within(fieldset).getByRole("radio", { name: /allowed/i }),
+    );
+    await user.click(within(card).getByRole("button", { name: /^save$/i }));
+
+    await waitFor(() =>
+      expect(setLocalLlmSettingsMock).toHaveBeenCalledTimes(1),
+    );
+    expect(setLocalLlmSettingsMock.mock.calls[0][0].thinking_mode).toBe(
+      "strip_thinking",
+    );
   });
 
   it("offers to pull the missing model after a model_not_installed diagnostic", async () => {

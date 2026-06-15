@@ -580,6 +580,9 @@ function LocalLlmCard() {
   // Optional output cap (task 140). Same blank-means-unset string handling as
   // numCtx so an empty field round-trips as null ("use the server's limit").
   const [maxOutputTokens, setMaxOutputTokens] = useState("");
+  // Reasoning control (task 151). Unknown/missing backend values fall back to
+  // the safe default so the form never breaks on a future enum extension.
+  const [thinkingMode, setThinkingMode] = useState("strip_thinking");
   const [allowCompression, setAllowCompression] = useState(true);
   const [allowFallback, setAllowFallback] = useState(true);
   const [abortOnOverBudget, setAbortOnOverBudget] = useState(false);
@@ -658,6 +661,10 @@ function LocalLlmCard() {
     setMaxOutputTokens(
       data.max_output_tokens != null ? String(data.max_output_tokens) : "",
     );
+    const knownModes = ["strip_thinking", "hide_thinking", "no_thinking"];
+    setThinkingMode(
+      knownModes.includes(data.thinking_mode) ? data.thinking_mode : "strip_thinking",
+    );
     setAllowCompression(data.allow_compression ?? true);
     setAllowFallback(data.allow_fallback ?? true);
     setAbortOnOverBudget(data.abort_on_over_budget ?? false);
@@ -725,6 +732,7 @@ function LocalLlmCard() {
         max_input_tokens: maxInputTokens,
         num_ctx: parsedNumCtx,
         max_output_tokens: parsedMaxOutputTokens,
+        thinking_mode: thinkingMode,
         allow_compression: allowCompression,
         allow_fallback: allowFallback,
         abort_on_over_budget: abortOnOverBudget,
@@ -1282,6 +1290,58 @@ function LocalLlmCard() {
             OpenAI-compatible <code>max_tokens</code>. It bounds generation at
             the source before the deterministic fallback. Leave blank to use the
             server&apos;s own limit.
+          </p>
+
+          <fieldset className="field" data-testid="reasoning-mode-fieldset">
+            <legend>Reasoning control</legend>
+            <label className="field-inline">
+              <input
+                type="radio"
+                name="thinking-mode"
+                value="strip_thinking"
+                checked={thinkingMode === "strip_thinking"}
+                onChange={() => {
+                  setThinkingMode("strip_thinking");
+                  clearFeedback();
+                }}
+              />
+              <span>Allowed (default)</span>
+            </label>
+            <label className="field-inline">
+              <input
+                type="radio"
+                name="thinking-mode"
+                value="hide_thinking"
+                checked={thinkingMode === "hide_thinking"}
+                onChange={() => {
+                  setThinkingMode("hide_thinking");
+                  clearFeedback();
+                }}
+              />
+              <span>Hidden</span>
+            </label>
+            <label className="field-inline">
+              <input
+                type="radio"
+                name="thinking-mode"
+                value="no_thinking"
+                checked={thinkingMode === "no_thinking"}
+                onChange={() => {
+                  setThinkingMode("no_thinking");
+                  clearFeedback();
+                }}
+              />
+              <span>Disabled (best-effort)</span>
+            </label>
+          </fieldset>
+          <p className="settings-helper">
+            <strong>Allowed</strong> is the safe default — the model may reason;
+            reasoning text is stripped before JSON parsing.{" "}
+            <strong>Hidden</strong> additionally keeps reasoning out of logs and
+            persisted artifacts. <strong>Disabled</strong> asks the model not to
+            reason (best-effort — a reasoning-tuned model may still emit a
+            thinking block; stripping is the reliable backstop regardless of
+            this setting).
           </p>
 
           <dl className="run-meta">
