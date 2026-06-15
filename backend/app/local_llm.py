@@ -160,6 +160,14 @@ _JSON_ONLY_SYSTEM_PROMPT = (
 # (task 141).
 DEFAULT_JSON_TEMPERATURE = 0
 
+# Stable warning emitted (task 149) when a schema-required call returns reasoning
+# but no answer — empty content after stripping thinking. Reused for both
+# ``LLMCallResult.error`` and the diagnostic event so the wording is consistent.
+THINKING_WITHOUT_CONTENT_WARNING = (
+    "model emitted reasoning but no content; use a non-thinking model or lower "
+    "the reasoning mode"
+)
+
 
 def strip_thinking(content: Optional[str]) -> Optional[str]:
     """Remove reasoning ("thinking") blocks from model ``content``.
@@ -2116,6 +2124,20 @@ class LocalLLMClient:
         if self.config.thinking_mode == THINKING_MODE_HIDE:
             result.content = cleaned
 
+        # Thinking-only check (task 149): if the model returned reasoning but
+        # no answer — empty content after stripping — that is a model-suitability
+        # failure, not a generic schema error. Return now so the operator sees the
+        # specific warning instead of a misleading "schema validation failed".
+        if result.thinking_returned and not (cleaned or "").strip():
+            result.schema_valid = False
+            result.error = THINKING_WITHOUT_CONTENT_WARNING
+            if result.diagnostic_request_id:
+                diagnostics_store.record_suitability_warning(
+                    result.diagnostic_request_id, THINKING_WITHOUT_CONTENT_WARNING
+                )
+            _log_call(result)
+            return result
+
         data, reason = validate_json_payload(cleaned, required_fields)
         if reason is None:
             result.parsed = data
@@ -2147,6 +2169,16 @@ class LocalLLMClient:
         cleaned_retry = strip_thinking(retry.content)
         if self.config.thinking_mode == THINKING_MODE_HIDE:
             retry.content = cleaned_retry
+        # Same thinking-only suitability check for the repair result (task 149).
+        if retry.thinking_returned and not (cleaned_retry or "").strip():
+            retry.schema_valid = False
+            retry.error = THINKING_WITHOUT_CONTENT_WARNING
+            if retry.diagnostic_request_id:
+                diagnostics_store.record_suitability_warning(
+                    retry.diagnostic_request_id, THINKING_WITHOUT_CONTENT_WARNING
+                )
+            _log_call(retry)
+            return retry
         data2, reason2 = validate_json_payload(cleaned_retry, required_fields)
         retry.parsed = data2
         retry.schema_valid = reason2 is None

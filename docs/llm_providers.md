@@ -453,6 +453,35 @@ caller can fail clearly or fall back to Claude Code where applicable. The
 client never raises on network errors; it returns a non-OK result, which is
 the clean fall-back signal.
 
+#### Empty-content / thinking-only failure and model-suitability warning (task 149)
+
+If the model returns reasoning but **no answer** — content is empty after
+stripping `<think>`/`<thinking>` blocks — the call is a **schema failure**
+with a specific model-suitability error rather than a generic "schema
+validation failed":
+
+```
+model emitted reasoning but no content; use a non-thinking model or lower the reasoning mode
+```
+
+This warning is surfaced on **both** the call result (`LLMCallResult.error`)
+and the diagnostic record (`error` / `fallback_reason` fields plus a
+`STATUS_FAILED`-kind timeline event). The preflight pipeline treats the result
+as a validation failure and falls back to the deterministic extractor; no raw
+thinking text appears in any event or record.
+
+When this warning appears repeatedly, the fix is one of:
+- Select a non-reasoning model that does not emit `<think>` blocks by default.
+- Lower the **Reasoning control** setting to `no_thinking` so the server is
+  asked not to reason (best-effort — a reasoning-tuned model may still emit a
+  block, in which case the strip-then-check path catches it).
+- The default `strip_thinking` and `hide_thinking` modes already strip inline
+  blocks before parsing and can recover an answer wrapped in thinking; they
+  cannot recover a reply that has *no* answer outside the thinking block.
+
+The same suitability check applies to the repair attempt: if the repair reply
+is also thinking-only, the repair result carries the same warning.
+
 Each structured call logs a single line:
 
 ```text
