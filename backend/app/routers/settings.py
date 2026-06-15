@@ -114,6 +114,11 @@ class LocalLLMSettingsRead(BaseModel):
     # Reasoning control: ``strip_thinking`` (default), ``hide_thinking``, or
     # ``no_thinking`` (task 131).
     thinking_mode: str
+    # Reasoning mode (task 153): ``off`` (default) sends top-level
+    # ``think: false`` for Ollama-native structured JSON calls; ``allowed``
+    # does not. Distinct from ``thinking_mode``, which governs ``<think>``
+    # block stripping.
+    reasoning_mode: str
     allow_compression: bool
     allow_fallback: bool
     abort_on_over_budget: bool
@@ -147,6 +152,9 @@ class LocalLLMSettingsUpdate(BaseModel):
     # Omitted means the safe default (strip thinking before JSON parsing);
     # an unrecognized value is rejected by ``save_config`` (task 131).
     thinking_mode: str = local_llm.DEFAULT_THINKING_MODE
+    # Reasoning mode (task 153): ``off`` (default) sends top-level
+    # ``think: false`` for Ollama-native structured JSON; ``allowed`` does not.
+    reasoning_mode: str = local_llm.DEFAULT_REASONING_MODE
     allow_compression: bool = local_llm.DEFAULT_ALLOW_COMPRESSION
     allow_fallback: bool = local_llm.DEFAULT_ALLOW_FALLBACK
     abort_on_over_budget: bool = local_llm.DEFAULT_ABORT_ON_OVER_BUDGET
@@ -177,6 +185,7 @@ def update_local_llm_settings(
             num_ctx=payload.num_ctx,
             max_output_tokens=payload.max_output_tokens,
             thinking_mode=payload.thinking_mode,
+            reasoning_mode=payload.reasoning_mode,
             allow_compression=payload.allow_compression,
             allow_fallback=payload.allow_fallback,
             abort_on_over_budget=payload.abort_on_over_budget,

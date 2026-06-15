@@ -31,6 +31,22 @@ TIMEOUT_GENERATION = "generation_timeout"
 TIMEOUT_STALLED = "stalled_generation_timeout"
 TIMEOUT_DEGRADED_SKIP = "provider_degraded_skip"
 
+# Transport status: what happened at the HTTP layer (task 153).
+TRANSPORT_STATUS_NOT_STARTED = "not_started"
+TRANSPORT_STATUS_CONNECTED = "connected"
+TRANSPORT_STATUS_STREAMING = "streaming"
+TRANSPORT_STATUS_COMPLETED = "completed"
+TRANSPORT_STATUS_TIMEOUT = "timeout"
+TRANSPORT_STATUS_FAILED = "failed"
+
+# Output status: whether the response produced usable content (task 153).
+OUTPUT_STATUS_NOT_STARTED = "not_started"
+OUTPUT_STATUS_THINKING_ONLY = "thinking_only"
+OUTPUT_STATUS_CONTENT_EMPTY = "content_empty"
+OUTPUT_STATUS_CONTENT_INVALID_JSON = "content_invalid_json"
+OUTPUT_STATUS_CONTENT_SCHEMA_INVALID = "content_schema_invalid"
+OUTPUT_STATUS_CONTENT_VALID = "content_valid"
+
 
 def utc_now() -> datetime:
     return datetime.now(timezone.utc)
@@ -121,6 +137,12 @@ class LocalLLMDiagnosticRecord:
     fallback_reason: Optional[str] = None
     error: Optional[str] = None
     timeout_kind: Optional[str] = None
+    # Granular status fields (task 153): separate transport and output outcomes
+    # from the overall task status so "HTTP completed" is not conflated with
+    # "task succeeded".
+    think_sent: bool = False
+    transport_status: str = TRANSPORT_STATUS_NOT_STARTED
+    output_status: str = OUTPUT_STATUS_NOT_STARTED
 
     def public_dict(self) -> dict[str, Any]:
         data = asdict(self)
@@ -152,6 +174,7 @@ class LocalLLMDiagnosticStore:
         temperature: Optional[float],
         stream: bool,
         server_reported_context_tokens: Optional[int] = None,
+        think_sent: bool = False,
     ) -> LocalLLMDiagnosticRecord:
         endpoint_host, endpoint_path = split_endpoint(endpoint_url)
         request_id = str(uuid.uuid4())
@@ -179,6 +202,9 @@ class LocalLLMDiagnosticStore:
                 if server_reported_context_tokens is not None
                 else "unverified"
             ),
+            think_sent=think_sent,
+            transport_status=TRANSPORT_STATUS_NOT_STARTED,
+            output_status=OUTPUT_STATUS_NOT_STARTED,
         )
         with self._lock:
             self._records[request_id] = record
@@ -281,6 +307,8 @@ class LocalLLMDiagnosticStore:
         fallback_reason: Optional[str] = None,
         error: Optional[str] = None,
         timeout_kind: Optional[str] = None,
+        transport_status: Optional[str] = None,
+        output_status: Optional[str] = None,
     ) -> None:
         completed_at = iso_now()
         with self._lock:
@@ -294,6 +322,10 @@ class LocalLLMDiagnosticStore:
             record.fallback_reason = _safe_error(fallback_reason)
             record.error = _safe_error(error)
             record.timeout_kind = timeout_kind
+            if transport_status is not None:
+                record.transport_status = transport_status
+            if output_status is not None:
+                record.output_status = output_status
         message = status
         if timeout_kind:
             message = f"{timeout_kind}; fallback used" if fallback_used else timeout_kind
@@ -363,6 +395,14 @@ class LocalLLMDiagnosticStore:
             "remaining local LLM steps skipped",
             kind="degraded",
         )
+
+    def update_output_status(self, request_id: str, output_status: str) -> None:
+        """Update only the output_status field without touching other fields (task 153)."""
+        with self._lock:
+            record = self._records.get(request_id)
+            if record is None:
+                return
+            record.output_status = output_status
 
     def record_suitability_warning(self, request_id: str, message: str) -> None:
         """Set ``error`` / ``fallback_reason`` to the suitability warning and emit a timeline event.

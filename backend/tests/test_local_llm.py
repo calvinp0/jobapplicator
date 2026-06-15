@@ -3343,3 +3343,552 @@ def test_chat_json_thinking_with_content_is_unaffected(client, monkeypatch):
     assert result.schema_valid is True
     assert result.thinking_returned is True
     assert result.parsed == {"ok": True}
+
+
+# ---- reasoning_mode and think:false payload (task 153) ---------------
+
+
+def test_reasoning_mode_defaults_to_off(monkeypatch, tmp_path):
+    """Default reasoning_mode is 'off'."""
+    local_llm = _load_local_llm_with_temp_db(monkeypatch, tmp_path)
+    config = local_llm.get_config()
+    assert config.reasoning_mode == local_llm.REASONING_MODE_OFF
+
+
+def test_reasoning_mode_persists_allowed(client):
+    """reasoning_mode='allowed' persists and reloads."""
+    client.put(
+        "/settings/local-llm",
+        json={
+            "enabled": True,
+            "provider": "ollama",
+            "base_url": "http://localhost:11434",
+            "model": "qwen3:9b",
+            "reasoning_mode": "allowed",
+        },
+    ).raise_for_status()
+    body = client.get("/settings/local-llm").json()
+    assert body["reasoning_mode"] == "allowed"
+
+
+def test_reasoning_mode_rejects_invalid(client):
+    """An unrecognized reasoning_mode is rejected with 400."""
+    resp = client.put(
+        "/settings/local-llm",
+        json={
+            "enabled": True,
+            "base_url": "http://localhost:11434",
+            "model": "qwen3:9b",
+            "reasoning_mode": "always_think",
+        },
+    )
+    assert resp.status_code == 400, resp.text
+    assert "reasoning_mode" in resp.json()["detail"]
+
+
+def test_ollama_structured_request_sends_think_false_when_reasoning_off(monkeypatch):
+    """Ollama-native structured JSON call sends top-level think:false when reasoning_mode='off'."""
+    import app.local_llm as local_llm
+
+    captured = {}
+
+    def fake_post(url, payload, *, headers=None, timeout=60.0):
+        captured["payload"] = payload
+        return _ollama_completion('{"ok": true}')
+
+    monkeypatch.setattr(local_llm, "_post_json", fake_post)
+
+    config = local_llm.LocalLLMConfig(
+        enabled=True,
+        provider=local_llm.PROVIDER_OLLAMA,
+        base_url="http://localhost:11434",
+        model="qwen3:9b",
+        reasoning_mode=local_llm.REASONING_MODE_OFF,
+    )
+    local_llm.LocalLLMClient(config).chat_json(
+        [{"role": "user", "content": "return json"}],
+        required_fields=["ok"],
+    )
+
+    payload = captured["payload"]
+    assert payload.get("think") is False, "think:false must be top-level"
+    assert "think" not in payload.get("options", {}), "think must NOT be under options"
+
+
+def test_ollama_structured_request_no_think_when_reasoning_allowed(monkeypatch):
+    """Ollama-native structured JSON call omits think flag when reasoning_mode='allowed'."""
+    import app.local_llm as local_llm
+
+    captured = {}
+
+    def fake_post(url, payload, *, headers=None, timeout=60.0):
+        captured["payload"] = payload
+        return _ollama_completion('{"ok": true}')
+
+    monkeypatch.setattr(local_llm, "_post_json", fake_post)
+
+    config = local_llm.LocalLLMConfig(
+        enabled=True,
+        provider=local_llm.PROVIDER_OLLAMA,
+        base_url="http://localhost:11434",
+        model="qwen3:9b",
+        reasoning_mode=local_llm.REASONING_MODE_ALLOWED,
+    )
+    local_llm.LocalLLMClient(config).chat_json(
+        [{"role": "user", "content": "return json"}],
+        required_fields=["ok"],
+    )
+
+    payload = captured["payload"]
+    assert "think" not in payload, "think flag must not be sent when reasoning_mode=allowed"
+    assert "think" not in payload.get("options", {}), "think must NOT be under options"
+
+
+def test_think_never_placed_under_options(monkeypatch):
+    """think:false is always top-level, never nested under options, regardless of mode."""
+    import app.local_llm as local_llm
+
+    for mode in (local_llm.REASONING_MODE_OFF, local_llm.REASONING_MODE_ALLOWED):
+        captured = {}
+
+        def _make_fake(cap):
+            def fake_post(url, payload, *, headers=None, timeout=60.0):
+                cap["payload"] = payload
+                return _ollama_completion('{"ok": true}')
+            return fake_post
+
+        monkeypatch.setattr(local_llm, "_post_json", _make_fake(captured))
+
+        config = local_llm.LocalLLMConfig(
+            enabled=True,
+            provider=local_llm.PROVIDER_OLLAMA,
+            base_url="http://localhost:11434",
+            model="qwen3:9b",
+            reasoning_mode=mode,
+        )
+        local_llm.LocalLLMClient(config).chat_json(
+            [{"role": "user", "content": "return json"}],
+            required_fields=["ok"],
+        )
+        assert "think" not in captured["payload"].get("options", {}), (
+            f"think must never be under options (mode={mode})"
+        )
+
+
+def test_per_task_num_predict_reasoning_off(monkeypatch):
+    """Per-task num_predict defaults are applied for reasoning_mode='off'."""
+    import app.local_llm as local_llm
+
+    captured = {}
+
+    def fake_post(url, payload, *, headers=None, timeout=60.0):
+        captured["payload"] = payload
+        return _ollama_completion('{"ok": true}')
+
+    monkeypatch.setattr(local_llm, "_post_json", fake_post)
+
+    config = local_llm.LocalLLMConfig(
+        enabled=True,
+        provider=local_llm.PROVIDER_OLLAMA,
+        base_url="http://localhost:11434",
+        model="qwen3:9b",
+        reasoning_mode=local_llm.REASONING_MODE_OFF,
+    )
+    local_llm.LocalLLMClient(config).chat(
+        [{"role": "user", "content": "hi"}],
+        task=local_llm.TASK_JOB_SUMMARY,
+        response_format={"type": "json_object"},
+    )
+    options = captured["payload"].get("options", {})
+    assert options.get("num_predict") == local_llm.DEFAULT_PREFLIGHT_NUM_PREDICT[local_llm.TASK_JOB_SUMMARY]
+
+
+def test_per_task_num_predict_reasoning_allowed(monkeypatch):
+    """Larger num_predict budgets are used when reasoning_mode='allowed'."""
+    import app.local_llm as local_llm
+
+    captured = {}
+
+    def fake_post(url, payload, *, headers=None, timeout=60.0):
+        captured["payload"] = payload
+        return _ollama_completion('{"ok": true}')
+
+    monkeypatch.setattr(local_llm, "_post_json", fake_post)
+
+    config = local_llm.LocalLLMConfig(
+        enabled=True,
+        provider=local_llm.PROVIDER_OLLAMA,
+        base_url="http://localhost:11434",
+        model="qwen3:9b",
+        reasoning_mode=local_llm.REASONING_MODE_ALLOWED,
+    )
+    local_llm.LocalLLMClient(config).chat(
+        [{"role": "user", "content": "hi"}],
+        task=local_llm.TASK_EVIDENCE_GAP_PLAN,
+        response_format={"type": "json_object"},
+    )
+    options = captured["payload"].get("options", {})
+    assert options.get("num_predict") == local_llm.REASONING_PREFLIGHT_NUM_PREDICT_ALLOWED[local_llm.TASK_EVIDENCE_GAP_PLAN]
+
+
+def test_default_num_predict_values_reasoning_off():
+    """Verify the default per-task num_predict values for reasoning_mode=off."""
+    from app import local_llm
+    assert local_llm.DEFAULT_PREFLIGHT_NUM_PREDICT[local_llm.TASK_JOB_SUMMARY] == 512
+    assert local_llm.DEFAULT_PREFLIGHT_NUM_PREDICT[local_llm.TASK_ATS_KEYWORDS] == 384
+    assert local_llm.DEFAULT_PREFLIGHT_NUM_PREDICT[local_llm.TASK_ROLE_REQUIREMENTS] == 768
+    assert local_llm.DEFAULT_PREFLIGHT_NUM_PREDICT[local_llm.TASK_EVIDENCE_GAP_PLAN] == 1024
+
+
+def test_default_num_predict_values_reasoning_allowed():
+    """Verify the default per-task num_predict values for reasoning_mode=allowed."""
+    from app import local_llm
+    assert local_llm.REASONING_PREFLIGHT_NUM_PREDICT_ALLOWED[local_llm.TASK_JOB_SUMMARY] == 1536
+    assert local_llm.REASONING_PREFLIGHT_NUM_PREDICT_ALLOWED[local_llm.TASK_ATS_KEYWORDS] == 1536
+    assert local_llm.REASONING_PREFLIGHT_NUM_PREDICT_ALLOWED[local_llm.TASK_ROLE_REQUIREMENTS] == 2048
+    assert local_llm.REASONING_PREFLIGHT_NUM_PREDICT_ALLOWED[local_llm.TASK_EVIDENCE_GAP_PLAN] == 3072
+
+
+def test_think_sent_flag_in_diagnostic_record(monkeypatch):
+    """think_sent is True when reasoning_mode=off + Ollama + structured call."""
+    import app.local_llm as local_llm
+    from app.local_llm_diagnostics import diagnostics_store
+
+    diagnostics_store.reset()
+
+    def fake_post(url, payload, *, headers=None, timeout=60.0):
+        return _ollama_completion('{"ok": true}')
+
+    monkeypatch.setattr(local_llm, "_post_json", fake_post)
+
+    config = local_llm.LocalLLMConfig(
+        enabled=True,
+        provider=local_llm.PROVIDER_OLLAMA,
+        base_url="http://localhost:11434",
+        model="qwen3:9b",
+        reasoning_mode=local_llm.REASONING_MODE_OFF,
+    )
+    local_llm.LocalLLMClient(config).chat(
+        [{"role": "user", "content": "hi"}],
+        response_format={"type": "json_object"},
+        task=local_llm.TASK_JOB_SUMMARY,
+    )
+    snapshot = diagnostics_store.snapshot()
+    record = snapshot["recent_requests"][0]
+    assert record["think_sent"] is True
+
+
+def test_think_sent_false_when_reasoning_allowed(monkeypatch):
+    """think_sent is False when reasoning_mode=allowed."""
+    import app.local_llm as local_llm
+    from app.local_llm_diagnostics import diagnostics_store
+
+    diagnostics_store.reset()
+
+    def fake_post(url, payload, *, headers=None, timeout=60.0):
+        return _ollama_completion('{"ok": true}')
+
+    monkeypatch.setattr(local_llm, "_post_json", fake_post)
+
+    config = local_llm.LocalLLMConfig(
+        enabled=True,
+        provider=local_llm.PROVIDER_OLLAMA,
+        base_url="http://localhost:11434",
+        model="qwen3:9b",
+        reasoning_mode=local_llm.REASONING_MODE_ALLOWED,
+    )
+    local_llm.LocalLLMClient(config).chat(
+        [{"role": "user", "content": "hi"}],
+        response_format={"type": "json_object"},
+        task=local_llm.TASK_JOB_SUMMARY,
+    )
+    snapshot = diagnostics_store.snapshot()
+    record = snapshot["recent_requests"][0]
+    assert record["think_sent"] is False
+
+
+def test_transport_and_output_status_on_success(monkeypatch):
+    """A successful structured call sets transport_status=completed and output_status=content_valid."""
+    import app.local_llm as local_llm
+    from app.local_llm_diagnostics import diagnostics_store
+
+    diagnostics_store.reset()
+
+    def fake_post(url, payload, *, headers=None, timeout=60.0):
+        return _ollama_completion('{"ok": true}')
+
+    monkeypatch.setattr(local_llm, "_post_json", fake_post)
+
+    config = local_llm.LocalLLMConfig(
+        enabled=True,
+        provider=local_llm.PROVIDER_OLLAMA,
+        base_url="http://localhost:11434",
+        model="qwen3:9b",
+    )
+    local_llm.LocalLLMClient(config).chat_json(
+        [{"role": "user", "content": "return json"}],
+        required_fields=["ok"],
+        task=local_llm.TASK_JOB_SUMMARY,
+    )
+    snapshot = diagnostics_store.snapshot()
+    record = snapshot["recent_requests"][0]
+    assert record["transport_status"] == "completed"
+    assert record["output_status"] == "content_valid"
+    assert record["status"] == "succeeded"
+
+
+def test_output_status_thinking_only_is_not_task_succeeded(monkeypatch):
+    """Thinking-only output sets output_status=thinking_only; task is NOT succeeded."""
+    import app.local_llm as local_llm
+    from app.local_llm_diagnostics import diagnostics_store
+
+    diagnostics_store.reset()
+
+    def fake_post(url, payload, *, headers=None, timeout=60.0):
+        return _ollama_completion_with_thinking("", "private reasoning")
+
+    monkeypatch.setattr(local_llm, "_post_json", fake_post)
+
+    config = local_llm.LocalLLMConfig(
+        enabled=True,
+        provider=local_llm.PROVIDER_OLLAMA,
+        base_url="http://localhost:11434",
+        model="qwen3:9b",
+    )
+    result = local_llm.LocalLLMClient(config).chat_json(
+        [{"role": "user", "content": "return json"}],
+        required_fields=["ok"],
+        task=local_llm.TASK_ATS_KEYWORDS,
+    )
+    assert result.schema_valid is False
+    snapshot = diagnostics_store.snapshot()
+    record = snapshot["recent_requests"][0]
+    assert record["output_status"] == "thinking_only"
+    # output_status captures the content failure even when HTTP transport succeeded
+    assert record["output_status"] != "content_valid"
+
+
+def test_http_completed_but_schema_invalid_is_not_task_succeeded(monkeypatch):
+    """HTTP completion + schema-invalid JSON does not set task status to succeeded."""
+    import app.local_llm as local_llm
+    from app.local_llm_diagnostics import diagnostics_store
+
+    diagnostics_store.reset()
+
+    def fake_post(url, payload, *, headers=None, timeout=60.0):
+        return _ollama_completion('{"wrong_field": true}')
+
+    monkeypatch.setattr(local_llm, "_post_json", fake_post)
+
+    config = local_llm.LocalLLMConfig(
+        enabled=True,
+        provider=local_llm.PROVIDER_OLLAMA,
+        base_url="http://localhost:11434",
+        model="qwen3:9b",
+    )
+    result = local_llm.LocalLLMClient(config).chat_json(
+        [{"role": "user", "content": "return json"}],
+        required_fields=["ok"],
+    )
+    assert result.schema_valid is False
+    snapshot = diagnostics_store.snapshot()
+    record = snapshot["recent_requests"][0]
+    assert record["output_status"] == "content_schema_invalid"
+    # output_status captures content failure; transport status reflects HTTP outcome
+    assert record["output_status"] != "content_valid"
+
+
+# ---- JSON API probe (task 153) ---------------------------------------
+
+
+def test_json_probe_with_think_false_returns_valid_content(monkeypatch):
+    """JSON API probe returns content_json_valid=True when model returns valid JSON."""
+    import app.local_llm as local_llm
+
+    def fake_post(url, payload, *, headers=None, timeout=60.0):
+        return {
+            "model": "qwen3:9b",
+            "message": {"role": "assistant", "content": '{"ok": true}'},
+            "done": True,
+            "done_reason": "stop",
+            "prompt_eval_count": 22,
+            "eval_count": 6,
+        }
+
+    monkeypatch.setattr(local_llm, "_post_json", fake_post)
+
+    config = local_llm.LocalLLMConfig(
+        enabled=True,
+        provider=local_llm.PROVIDER_OLLAMA,
+        base_url="http://100.104.129.123:11434",
+        model="qwen3.5:9b",
+        reasoning_mode=local_llm.REASONING_MODE_OFF,
+    )
+    result = local_llm.run_json_probe(config)
+
+    assert result.think_sent is True
+    assert result.reached_server is True
+    assert result.completed is True
+    assert result.thinking_present is False
+    assert result.content_present is True
+    assert result.content_json_valid is True
+    assert result.parsed_content == {"ok": True}
+    assert result.done_reason == "stop"
+    assert result.prompt_eval_count == 22
+    assert result.eval_count == 6
+    assert "valid JSON" in result.conclusion
+
+
+def test_json_probe_detects_thinking_present(monkeypatch):
+    """Probe detects message.thinking when present."""
+    import app.local_llm as local_llm
+
+    def fake_post(url, payload, *, headers=None, timeout=60.0):
+        return {
+            "model": "qwen3:9b",
+            "message": {
+                "role": "assistant",
+                "content": "",
+                "thinking": "some private reasoning here",
+            },
+            "done": True,
+            "done_reason": "length",
+            "eval_count": 128,
+        }
+
+    monkeypatch.setattr(local_llm, "_post_json", fake_post)
+
+    config = local_llm.LocalLLMConfig(
+        enabled=True,
+        provider=local_llm.PROVIDER_OLLAMA,
+        base_url="http://localhost:11434",
+        model="qwen3:9b",
+        reasoning_mode=local_llm.REASONING_MODE_ALLOWED,
+    )
+    result = local_llm.run_json_probe(config)
+
+    assert result.thinking_present is True
+    assert result.content_present is False
+    assert result.content_json_valid is False
+    assert "thinking" in result.conclusion.lower()
+
+
+def test_json_probe_detects_empty_content(monkeypatch):
+    """Probe correctly reports content_present=False for empty content."""
+    import app.local_llm as local_llm
+
+    def fake_post(url, payload, *, headers=None, timeout=60.0):
+        return {
+            "model": "qwen3:9b",
+            "message": {"role": "assistant", "content": ""},
+            "done": True,
+            "done_reason": "length",
+        }
+
+    monkeypatch.setattr(local_llm, "_post_json", fake_post)
+
+    config = local_llm.LocalLLMConfig(
+        enabled=True,
+        provider=local_llm.PROVIDER_OLLAMA,
+        base_url="http://localhost:11434",
+        model="qwen3:9b",
+    )
+    result = local_llm.run_json_probe(config)
+
+    assert result.content_present is False
+    assert result.content_json_valid is False
+
+
+def test_json_probe_content_not_json(monkeypatch):
+    """Probe detects content_json_valid=False when content is not valid JSON."""
+    import app.local_llm as local_llm
+
+    def fake_post(url, payload, *, headers=None, timeout=60.0):
+        return {
+            "model": "qwen3:9b",
+            "message": {"role": "assistant", "content": "sure here is your json: ..."},
+            "done": True,
+        }
+
+    monkeypatch.setattr(local_llm, "_post_json", fake_post)
+
+    config = local_llm.LocalLLMConfig(
+        enabled=True,
+        provider=local_llm.PROVIDER_OLLAMA,
+        base_url="http://localhost:11434",
+        model="qwen3:9b",
+    )
+    result = local_llm.run_json_probe(config)
+
+    assert result.content_present is True
+    assert result.content_json_valid is False
+
+
+def test_json_probe_returns_sanitized_curl_command(monkeypatch):
+    """The curl command contains no API keys or sensitive data."""
+    import app.local_llm as local_llm
+
+    def fake_post(url, payload, *, headers=None, timeout=60.0):
+        return {"model": "qwen3:9b", "message": {"role": "assistant", "content": '{"ok": true}'}, "done": True}
+
+    monkeypatch.setattr(local_llm, "_post_json", fake_post)
+
+    config = local_llm.LocalLLMConfig(
+        enabled=True,
+        provider=local_llm.PROVIDER_OLLAMA,
+        base_url="http://localhost:11434",
+        model="qwen3:9b",
+        api_key="sk-secret-key-that-must-not-appear",
+        reasoning_mode=local_llm.REASONING_MODE_OFF,
+    )
+    result = local_llm.run_json_probe(config)
+
+    assert "sk-secret-key-that-must-not-appear" not in result.curl_command
+    assert "Authorization" not in result.curl_command
+    assert "Bearer" not in result.curl_command
+    assert "think" in result.curl_command
+    assert result.model in result.curl_command
+
+
+def test_json_probe_endpoint_runs(client, monkeypatch):
+    """The /llm/local/probe-json endpoint returns a structured probe result."""
+    import app.local_llm as local_llm
+
+    client.put(
+        "/settings/local-llm",
+        json={
+            "enabled": True,
+            "provider": "ollama",
+            "base_url": "http://localhost:11434",
+            "model": "qwen3:9b",
+            "reasoning_mode": "off",
+        },
+    ).raise_for_status()
+
+    def fake_post(url, payload, *, headers=None, timeout=60.0):
+        return {
+            "model": "qwen3:9b",
+            "message": {"role": "assistant", "content": '{"ok": true}'},
+            "done": True,
+            "done_reason": "stop",
+        }
+
+    monkeypatch.setattr(local_llm, "_post_json", fake_post)
+
+    resp = client.post("/llm/local/probe-json")
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["content_json_valid"] is True
+    assert body["think_sent"] is True
+    assert "curl" in body["curl_command"]
+
+
+def test_repair_prompt_updated_wording():
+    """The repair prompt matches the task-153 required wording."""
+    from app.local_llm import _repair_prompt
+    prompt = _repair_prompt(["ok", "title"], "missing required field: ok")
+    assert "Your previous response was invalid for this schema" in prompt
+    assert "Validation error:" in prompt
+    assert "Return corrected JSON only" in prompt
+    assert "Do not include markdown" in prompt
+    assert "Do not include prose" in prompt

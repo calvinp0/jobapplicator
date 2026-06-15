@@ -448,6 +448,90 @@ def suggest_resume_edits(
     )
 
 
+# ---- JSON API probe (task 153) ---------------------------------------
+
+
+class JsonProbeResult(BaseModel):
+    """Result of a raw JSON API probe against the configured Ollama endpoint.
+
+    The probe sends a minimal safe request (``Return only this JSON: {"ok": true}``)
+    and reports transport status, whether thinking/content were present, whether
+    the content was valid JSON, and a sanitized curl command. No API keys, resume
+    content, or authorization headers are included in ``curl_command``.
+    """
+
+    provider: str
+    endpoint_host: str
+    endpoint_path: str
+    model: str
+    stream: bool
+    think_sent: bool
+    num_ctx: int | None
+    num_predict: int
+    temperature: int
+    http_status: int | None
+    reached_server: bool
+    completed: bool
+    done_reason: str | None
+    total_duration_ms: int | None
+    thinking_present: bool
+    content_present: bool
+    content_length: int
+    content_json_valid: bool
+    parsed_content: dict | None
+    prompt_eval_count: int | None
+    eval_count: int | None
+    prompt_eval_duration_ms: int | None
+    eval_duration_ms: int | None
+    conclusion: str
+    curl_command: str
+    error: str | None = None
+    error_kind: str | None = None
+
+
+@router.post("/probe-json", response_model=JsonProbeResult)
+def probe_json() -> JsonProbeResult:
+    """Run a minimal raw JSON API probe against the configured Ollama endpoint.
+
+    Sends a tiny safe request (``Return only this JSON: {"ok": true}``) using
+    the current config's reasoning_mode and options. Reports transport status,
+    whether thinking/content were present, whether content was valid JSON, and
+    a sanitized copyable curl command. Ollama-native only — the OpenAI-compatible
+    provider is not probed with the native ``/api/chat`` surface.
+    """
+    config = local_llm.get_config()
+    result = local_llm.run_json_probe(config)
+    return JsonProbeResult(
+        provider=result.provider,
+        endpoint_host=result.endpoint_host,
+        endpoint_path=result.endpoint_path,
+        model=result.model,
+        stream=result.stream,
+        think_sent=result.think_sent,
+        num_ctx=result.num_ctx,
+        num_predict=result.num_predict,
+        temperature=result.temperature,
+        http_status=result.http_status,
+        reached_server=result.reached_server,
+        completed=result.completed,
+        done_reason=result.done_reason,
+        total_duration_ms=result.total_duration_ms,
+        thinking_present=result.thinking_present,
+        content_present=result.content_present,
+        content_length=result.content_length,
+        content_json_valid=result.content_json_valid,
+        parsed_content=result.parsed_content,
+        prompt_eval_count=result.prompt_eval_count,
+        eval_count=result.eval_count,
+        prompt_eval_duration_ms=result.prompt_eval_duration_ms,
+        eval_duration_ms=result.eval_duration_ms,
+        conclusion=result.conclusion,
+        curl_command=result.curl_command,
+        error=result.error,
+        error_kind=result.error_kind,
+    )
+
+
 def _compact_text_for_resume_suggestions(
     text: str, *, max_chars: int
 ) -> tuple[str, bool]:

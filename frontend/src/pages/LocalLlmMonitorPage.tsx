@@ -55,6 +55,19 @@ function lifecycleLabel(request: LocalLlmDiagnosticRecord): string {
   return phases.length > 0 ? phases.join(" → ") : "—";
 }
 
+function thinkingControlLabel(request: LocalLlmDiagnosticRecord | null): string {
+  if (!request) return "unknown";
+  return request.think_sent ? "top-level think:false sent" : "not sent";
+}
+
+function transportStatusLabel(record: LocalLlmDiagnosticRecord | null): string {
+  return record?.transport_status ?? "unknown";
+}
+
+function outputStatusLabel(record: LocalLlmDiagnosticRecord | null): string {
+  return record?.output_status ?? "unknown";
+}
+
 function SuitabilityWarning({ request }: { request: LocalLlmDiagnosticRecord | null }) {
   if (!request || !request.thinking_detected || request.content_detected) return null;
   const message =
@@ -147,6 +160,9 @@ function LiveGeneration({ request }: { request: LocalLlmDiagnosticRecord | null 
     <SectionCard title="Live generation" data-testid="local-llm-live-generation">
       <FieldList
         rows={[
+          ["Thinking control", thinkingControlLabel(request)],
+          ["Transport status", transportStatusLabel(request)],
+          ["Output status", outputStatusLabel(request)],
           [
             "Prompt eval",
             request?.prompt_eval_count
@@ -193,9 +209,17 @@ function ServerContext({ request }: { request: LocalLlmDiagnosticRecord | null }
 function EventTimeline({ events }: { events: LocalLlmDiagnosticEvent[] }) {
   const deduped = useMemo(() => {
     const seen = new Set<string>();
+    // Additionally deduplicate "thinking stream started" per (request_id) so a
+    // model that emits many thinking chunks doesn't flood the timeline (task 153).
+    const thinkingStartedSeen = new Set<string | null>();
     return events.filter((e) => {
       if (seen.has(e.event_id)) return false;
       seen.add(e.event_id);
+      if (e.message === "thinking stream started") {
+        const key = e.request_id ?? "__global__";
+        if (thinkingStartedSeen.has(key)) return false;
+        thinkingStartedSeen.add(key);
+      }
       return true;
     });
   }, [events]);
@@ -230,8 +254,10 @@ function RecentRequests({ requests }: { requests: LocalLlmDiagnosticRecord[] }) 
                 <th>Started</th>
                 <th>Run</th>
                 <th>Step</th>
-                <th>Status</th>
-                <th>Timeout</th>
+                <th>Task status</th>
+                <th>Transport</th>
+                <th>Output</th>
+                <th>think:false</th>
                 <th>Thinking</th>
                 <th>Content</th>
                 <th>Request</th>
@@ -244,7 +270,9 @@ function RecentRequests({ requests }: { requests: LocalLlmDiagnosticRecord[] }) 
                   <td>{request.run_id ?? "unknown"}</td>
                   <td>{request.step ?? "unknown"}</td>
                   <td>{request.status}</td>
-                  <td>{request.timeout_kind ?? request.fallback_reason ?? ""}</td>
+                  <td>{request.transport_status ?? "—"}</td>
+                  <td>{request.output_status ?? "—"}</td>
+                  <td>{yesNo(request.think_sent ?? false)}</td>
                   <td>{yesNo(request.thinking_detected)}</td>
                   <td>{yesNo(request.content_detected)}</td>
                   <td className="mono">{request.request_id.slice(0, 8)}</td>
