@@ -117,21 +117,31 @@ The Settings page exposes an **LLM Providers** section (separate from the
   (DeepSeek-R1, Qwen3, and other Ollama models) emit reasoning — usually
   wrapped in `<think>...</think>` markers — *before* the JSON object the
   preflight pipeline expects, which would otherwise make schema validation
-  fail and discard an otherwise usable answer. Modes:
-  - **`strip_thinking`** *(default)* — allow the model to reason but remove the
-    `<think>`/`<thinking>` blocks from the reply **before** JSON parsing, so the
-    structured answer is recovered. Existing users get this without
-    reconfiguring.
-  - **`hide_thinking`** — like `strip_thinking` for parsing, and additionally
-    keeps the reasoning out of the surfaced content so it never reaches
-    persisted artifacts or logs downstream.
-  - **`no_thinking`** — ask the model not to reason at all. For the **Ollama**
-    provider the backend sends the native `think: false` option on the
-    `/api/chat` request; a provider-specific reasoning flag is **never** sent to
-    an OpenAI-compatible endpoint. (The *reply with ONLY the JSON object, no
-    reasoning* system instruction is no longer specific to this mode — every
-    structured call now carries it regardless of `thinking_mode`; see
-    *Structured-call defaults* below.)
+  fail and discard an otherwise usable answer. Configurable via the
+  **Settings → LLM Providers** reasoning-control selector; the
+  label → `thinking_mode` value mapping is:
+
+  | Settings label | `thinking_mode` value |
+  |----------------|-----------------------|
+  | **Allowed** (default) | `strip_thinking` |
+  | **Hidden** | `hide_thinking` |
+  | **Disabled** | `no_thinking` |
+
+  Modes:
+  - **`strip_thinking`** *(default; shown as **Allowed**)* — allow the model to
+    reason but remove the `<think>`/`<thinking>` blocks from the reply **before**
+    JSON parsing, so the structured answer is recovered. Existing users get this
+    without reconfiguring.
+  - **`hide_thinking`** *(shown as **Hidden**)* — like `strip_thinking` for
+    parsing, and additionally keeps the reasoning out of the surfaced content so
+    it never reaches persisted artifacts or logs downstream.
+  - **`no_thinking`** *(shown as **Disabled**)* — ask the model not to reason at
+    all. For the **Ollama** provider the backend sends the native `think: false`
+    option on the `/api/chat` request; a provider-specific reasoning flag is
+    **never** sent to an OpenAI-compatible endpoint. (The *reply with ONLY the
+    JSON object, no reasoning* system instruction is no longer specific to this
+    mode — every structured call now carries it regardless of `thinking_mode`;
+    see *Structured-call defaults* below.)
 
   Disabling reasoning is **best-effort** — a reasoning-tuned model may emit a
   `<think>` block anyway — so **stripping is the reliable mechanism**: every
