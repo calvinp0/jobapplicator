@@ -883,6 +883,8 @@ export interface LocalLlmDiagnosticRecord {
   total_duration_ms: number | null;
   load_duration_ms: number | null;
   tokens_per_second: number | null;
+  approx_thinking_chars: number;
+  approx_thinking_tokens: number;
   approx_generated_chars: number;
   approx_generated_tokens: number;
   thinking_detected: boolean;
