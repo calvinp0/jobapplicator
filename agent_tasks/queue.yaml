@@ -2960,7 +2960,7 @@ tasks:
     file: "agent_tasks/148-local-llm-diagnostic-stream-accuracy.md"
     branch: "agent/148-local-llm-diagnostic-stream-accuracy"
     worktree: "agent-148-local-llm-diagnostic-stream-accuracy"
-    status: "ready"
+    status: "done"
     depends_on:
       - "147-add-local-llm-admin-monitor"
     verification:
@@ -2979,7 +2979,7 @@ tasks:
     file: "agent_tasks/149-local-llm-empty-content-suitability-warning.md"
     branch: "agent/149-local-llm-empty-content-suitability-warning"
     worktree: "agent-149-local-llm-empty-content-suitability-warning"
-    status: "planned"
+    status: "ready"
     depends_on:
       - "148-local-llm-diagnostic-stream-accuracy"
     verification:
