@@ -2979,7 +2979,7 @@ tasks:
     file: "agent_tasks/149-local-llm-empty-content-suitability-warning.md"
     branch: "agent/149-local-llm-empty-content-suitability-warning"
     worktree: "agent-149-local-llm-empty-content-suitability-warning"
-    status: "ready"
+    status: "done"
     depends_on:
       - "148-local-llm-diagnostic-stream-accuracy"
     verification:
@@ -2998,7 +2998,7 @@ tasks:
     file: "agent_tasks/150-preflight-per-task-json-schema-examples.md"
     branch: "agent/150-preflight-per-task-json-schema-examples"
     worktree: "agent-150-preflight-per-task-json-schema-examples"
-    status: "planned"
+    status: "ready"
     depends_on:
       - "149-local-llm-empty-content-suitability-warning"
     verification:
