@@ -3027,3 +3027,156 @@ def test_pull_model_is_only_called_from_the_pull_endpoint():
     # The router *is* the sole caller.
     router_text = (app_dir / "routers" / "local_llm.py").read_text()
     assert "iter_pull_model" in router_text
+
+
+# ---- once-only events and separate thinking/content counters (task 148) ----
+
+
+def _make_multi_thinking_stream(on_connected=None):
+    """A fake stream with three thinking chunks then two content chunks."""
+    def fake_stream(
+        url,
+        payload,
+        *,
+        headers=None,
+        timeout=60.0,
+        idle_timeout=None,
+        on_connected=on_connected,
+    ):
+        if on_connected is not None:
+            on_connected()
+        yield {"message": {"thinking": "reason a"}, "done": False}
+        yield {"message": {"thinking": "reason b"}, "done": False}
+        yield {"message": {"thinking": "reason c"}, "done": False}
+        yield {"message": {"content": '{"ok": tru'}, "done": False}
+        yield {"message": {"content": "e}"}, "done": False}
+        yield {
+            "message": {"content": ""},
+            "done": True,
+            "eval_count": 5,
+            "eval_duration": 2_000_000_000,
+        }
+    return fake_stream
+
+
+def test_thinking_started_emitted_at_most_once(monkeypatch):
+    """Multiple thinking chunks must not flood the timeline."""
+    from app import local_llm
+    from app.local_llm_diagnostics import diagnostics_store
+
+    diagnostics_store.reset()
+    monkeypatch.setattr(
+        local_llm,
+        "_post_json_stream_with_connect_event",
+        _make_multi_thinking_stream(),
+    )
+
+    config = local_llm.LocalLLMConfig(
+        enabled=True,
+        provider=local_llm.PROVIDER_OLLAMA,
+        base_url="http://localhost:11434",
+        model="qwen3:9b",
+    )
+    local_llm.LocalLLMClient(config).chat(
+        [{"role": "user", "content": "hi"}],
+        task=local_llm.TASK_JOB_SUMMARY,
+    )
+
+    events = diagnostics_store.snapshot()["recent_events"]
+    thinking_started = [e for e in events if e["message"] == "thinking stream started"]
+    assert len(thinking_started) == 1, (
+        f"expected exactly 1 'thinking stream started' event, got {len(thinking_started)}"
+    )
+
+
+def test_content_started_emitted_at_most_once(monkeypatch):
+    """The first non-empty content chunk emits content-started exactly once."""
+    from app import local_llm
+    from app.local_llm_diagnostics import diagnostics_store
+
+    diagnostics_store.reset()
+    monkeypatch.setattr(
+        local_llm,
+        "_post_json_stream_with_connect_event",
+        _make_multi_thinking_stream(),
+    )
+
+    config = local_llm.LocalLLMConfig(
+        enabled=True,
+        provider=local_llm.PROVIDER_OLLAMA,
+        base_url="http://localhost:11434",
+        model="qwen3:9b",
+    )
+    local_llm.LocalLLMClient(config).chat(
+        [{"role": "user", "content": "hi"}],
+        task=local_llm.TASK_JOB_SUMMARY,
+    )
+
+    events = diagnostics_store.snapshot()["recent_events"]
+    content_started = [e for e in events if e["message"] == "content stream started"]
+    assert len(content_started) == 1, (
+        f"expected exactly 1 'content stream started' event, got {len(content_started)}"
+    )
+
+
+def test_thinking_and_content_chars_accumulated_separately(monkeypatch):
+    """Thinking chars accumulate into approx_thinking_* and content into approx_generated_*."""
+    from app import local_llm
+    from app.local_llm_diagnostics import diagnostics_store
+
+    diagnostics_store.reset()
+    monkeypatch.setattr(
+        local_llm,
+        "_post_json_stream_with_connect_event",
+        _make_multi_thinking_stream(),
+    )
+
+    config = local_llm.LocalLLMConfig(
+        enabled=True,
+        provider=local_llm.PROVIDER_OLLAMA,
+        base_url="http://localhost:11434",
+        model="qwen3:9b",
+    )
+    local_llm.LocalLLMClient(config).chat(
+        [{"role": "user", "content": "hi"}],
+        task=local_llm.TASK_JOB_SUMMARY,
+    )
+
+    record = diagnostics_store.snapshot()["recent_requests"][0]
+    # Three thinking chunks: "reason a" + "reason b" + "reason c" = 8+8+8 = 24 chars
+    assert record["approx_thinking_chars"] == 24
+    assert record["approx_thinking_tokens"] == max(1, round(24 / 4))
+    # Two content chunks: '{"ok": tru' (10) + "e}" (2) = 12 chars
+    assert record["approx_generated_chars"] == 12
+    # eval_count=5 in the done chunk overrides the char-based estimate
+    assert record["approx_generated_tokens"] == 5
+
+
+def test_final_metrics_event_emitted(monkeypatch):
+    """A 'final metrics recorded' event appears in the timeline after a done chunk."""
+    from app import local_llm
+    from app.local_llm_diagnostics import diagnostics_store
+
+    diagnostics_store.reset()
+    monkeypatch.setattr(
+        local_llm,
+        "_post_json_stream_with_connect_event",
+        _make_multi_thinking_stream(),
+    )
+
+    config = local_llm.LocalLLMConfig(
+        enabled=True,
+        provider=local_llm.PROVIDER_OLLAMA,
+        base_url="http://localhost:11434",
+        model="qwen3:9b",
+    )
+    local_llm.LocalLLMClient(config).chat(
+        [{"role": "user", "content": "hi"}],
+        task=local_llm.TASK_JOB_SUMMARY,
+    )
+
+    events = diagnostics_store.snapshot()["recent_events"]
+    final_events = [e for e in events if e["message"] == "final metrics recorded"]
+    assert len(final_events) == 1, (
+        f"expected exactly 1 'final metrics recorded' event, got {len(final_events)}"
+    )

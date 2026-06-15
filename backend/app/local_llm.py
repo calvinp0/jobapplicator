@@ -1957,6 +1957,8 @@ class LocalLLMClient:
         last_chunk_monotonic: Optional[float] = None
         idle_timeout = _ollama_stream_idle_timeout_seconds(timeout)
         thinking_detected = False
+        thinking_started_emitted = False
+        content_started_emitted = False
 
         if getattr(_post_json, "__module__", __name__) != __name__:
             diagnostics_store.add_event(diagnostic_request_id, None, None, "connected to Ollama")
@@ -2023,10 +2025,17 @@ class LocalLLMClient:
                     content = raw_content if isinstance(raw_content, str) else ""
                 if thinking:
                     thinking_detected = True
-                    diagnostics_store.add_event(
-                        diagnostic_request_id, None, None, "thinking stream started"
-                    )
+                    if not thinking_started_emitted:
+                        thinking_started_emitted = True
+                        diagnostics_store.add_event(
+                            diagnostic_request_id, None, None, "thinking stream started"
+                        )
                 if content:
+                    if not content_started_emitted:
+                        content_started_emitted = True
+                        diagnostics_store.add_event(
+                            diagnostic_request_id, None, None, "content stream started"
+                        )
                     content_parts.append(content)
                 diagnostics_store.update_chunk(
                     diagnostic_request_id,

@@ -730,3 +730,47 @@ default the budgeting starts from is smaller. Preflight also never adds a
 sequential-thinking / chain-of-thought step — each prompt asks for a single
 JSON object and relies on the local-LLM reasoning controls (task 131) to
 suppress model-side thinking.
+
+## Admin diagnostics monitor (task 147 / task 148)
+
+`GET /admin/local-llm/diagnostics` returns an in-memory snapshot of recent
+local LLM requests and a rolling event timeline. It is process-local and
+rolling: at most 50 requests and 1000 events are kept in memory. The data is
+intentionally metadata-only — **no raw prompts, thinking text, or generated
+content is ever stored**.
+
+### Separate thinking and content counters (task 148)
+
+Thinking output and content output are tracked with **separate** counters on
+each diagnostic record, because a reasoning model may spend significant time in
+its thinking phase before producing any answer — and the ratio matters when
+diagnosing a stalled or timed-out run:
+
+- `approx_thinking_chars` / `approx_thinking_tokens` — accumulated from chunks
+  carrying a non-empty `message.thinking` field. The token estimate uses the
+  same `max(1, round(chars / 4))` approximation as the content path.
+- `approx_generated_chars` / `approx_generated_tokens` — accumulated from
+  chunks carrying a non-empty `message.content` field (unchanged). When the
+  `done` chunk carries an authoritative `eval_count`, `approx_generated_tokens`
+  is replaced by that server-reported value.
+
+The two sets of counters are kept strictly separate: thinking chars are never
+folded into the content counters, and vice versa. Raw thinking or content text
+is never stored at any point.
+
+### One-shot lifecycle events (task 148)
+
+The streaming loop emits three distinct, **at-most-once** lifecycle events per
+request into the event timeline:
+
+| Event | When emitted |
+|-------|--------------|
+| `"thinking stream started"` | First chunk carrying a non-empty `message.thinking` field — fired at most once per request even when many subsequent chunks also carry thinking. |
+| `"content stream started"` | First chunk carrying a non-empty `message.content` field — fired at most once per request. |
+| `"final metrics recorded"` | When the `done` chunk is processed and server-reported generation metrics are recorded — fired at most once per request. |
+
+These three events are distinct timeline entries: an operator watching the admin
+monitor can see the exact moment the model transitioned from thinking to
+answering, and when generation officially completed with server-reported counts.
+Earlier events like `"first chunk received"` and `"connected to Ollama"` are
+unaffected.

@@ -112,6 +112,8 @@ class LocalLLMDiagnosticRecord:
     tokens_per_second: Optional[float] = None
     approx_generated_chars: int = 0
     approx_generated_tokens: int = 0
+    approx_thinking_chars: int = 0
+    approx_thinking_tokens: int = 0
     thinking_detected: bool = False
     content_detected: bool = False
     last_chunk_at: Optional[str] = None
@@ -229,6 +231,11 @@ class LocalLLMDiagnosticStore:
             record.last_chunk_at = now
             if thinking_chars > 0:
                 record.thinking_detected = True
+                record.approx_thinking_chars += thinking_chars
+                record.approx_thinking_tokens = max(
+                    record.approx_thinking_tokens,
+                    max(1, round(record.approx_thinking_chars / 4)),
+                )
             if content_chars > 0:
                 record.content_detected = True
                 record.approx_generated_chars += content_chars
@@ -238,10 +245,14 @@ class LocalLLMDiagnosticStore:
                 )
 
     def update_final_metrics(self, request_id: str, body: dict[str, Any]) -> None:
+        run_id: Optional[str] = None
+        step: Optional[str] = None
         with self._lock:
             record = self._records.get(request_id)
             if record is None:
                 return
+            run_id = record.run_id
+            step = record.step
             record.prompt_eval_count = _optional_int(body.get("prompt_eval_count"))
             record.prompt_eval_duration_ms = _ns_to_ms(
                 _optional_int(body.get("prompt_eval_duration"))
@@ -259,6 +270,7 @@ class LocalLLMDiagnosticStore:
                 )
             if record.eval_count:
                 record.approx_generated_tokens = record.eval_count
+        self.add_event(request_id, run_id, step, "final metrics recorded")
 
     def complete_request(
         self,
