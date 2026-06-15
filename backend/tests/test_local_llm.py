@@ -3180,3 +3180,166 @@ def test_final_metrics_event_emitted(monkeypatch):
     assert len(final_events) == 1, (
         f"expected exactly 1 'final metrics recorded' event, got {len(final_events)}"
     )
+
+
+# ---- thinking-only suitability warning (task 149) --------------------
+
+
+def test_chat_json_thinking_only_first_reply_fails_with_suitability_warning(
+    client, monkeypatch
+):
+    """A reply with thinking but empty content is a suitability failure, not a generic schema error."""
+    import app.local_llm as local_llm
+
+    def fake_post(url, payload, *, headers=None, timeout=60.0):
+        return _ollama_completion_with_thinking("", "private reasoning about the JSON")
+
+    monkeypatch.setattr(local_llm, "_post_json", fake_post)
+
+    config = local_llm.LocalLLMConfig(
+        enabled=True,
+        provider=local_llm.PROVIDER_OLLAMA,
+        base_url="http://localhost:11434",
+        model="qwen3:9b",
+    )
+    result = local_llm.LocalLLMClient(config).chat_json(
+        [{"role": "user", "content": "return json"}],
+        required_fields=["ok"],
+        task=local_llm.TASK_ATS_KEYWORDS,
+    )
+
+    assert result.ok is True  # transport succeeded
+    assert result.schema_valid is False
+    assert result.error == local_llm.THINKING_WITHOUT_CONTENT_WARNING
+    assert result.repaired is False  # repair is not attempted for thinking-only
+
+
+def test_chat_json_inline_thinking_only_first_reply_fails_with_suitability_warning(
+    client, monkeypatch
+):
+    """Same suitability check fires for an inline <think>-only reply (no structured thinking field)."""
+    import app.local_llm as local_llm
+
+    def fake_post(url, payload, *, headers=None, timeout=60.0):
+        # Content is only a <think> block; stripped content is empty.
+        return _completion("<think>reasoning here, no answer</think>")
+
+    monkeypatch.setattr(local_llm, "_post_json", fake_post)
+
+    config = local_llm.LocalLLMConfig(enabled=True)
+    result = local_llm.LocalLLMClient(config).chat_json(
+        [{"role": "user", "content": "return json"}],
+        required_fields=["ok"],
+        task=local_llm.TASK_ATS_KEYWORDS,
+    )
+
+    assert result.schema_valid is False
+    assert result.error == local_llm.THINKING_WITHOUT_CONTENT_WARNING
+    assert result.repaired is False
+
+
+def test_chat_json_thinking_only_repair_reply_fails_with_suitability_warning(
+    client, monkeypatch
+):
+    """When the repair attempt is also thinking-only, the suitability warning is set on the repair result."""
+    import app.local_llm as local_llm
+
+    call_count = 0
+
+    def fake_post(url, payload, *, headers=None, timeout=60.0):
+        nonlocal call_count
+        call_count += 1
+        if call_count == 1:
+            # First call: invalid JSON → triggers repair
+            return _ollama_completion("not-valid-json")
+        # Repair call: thinking but no answer
+        return _ollama_completion_with_thinking("", "reasoning but no answer given")
+
+    monkeypatch.setattr(local_llm, "_post_json", fake_post)
+
+    config = local_llm.LocalLLMConfig(
+        enabled=True,
+        provider=local_llm.PROVIDER_OLLAMA,
+        base_url="http://localhost:11434",
+        model="qwen3:9b",
+    )
+    result = local_llm.LocalLLMClient(config).chat_json(
+        [{"role": "user", "content": "return json"}],
+        required_fields=["ok"],
+        task=local_llm.TASK_ATS_KEYWORDS,
+    )
+
+    assert result.schema_valid is False
+    assert result.error == local_llm.THINKING_WITHOUT_CONTENT_WARNING
+    assert result.repaired is True  # repair was attempted
+
+
+def test_chat_json_thinking_only_records_suitability_warning_on_diagnostic(
+    client, monkeypatch
+):
+    """The diagnostic record carries the suitability warning with no raw thinking text."""
+    from app import local_llm
+    from app.local_llm_diagnostics import diagnostics_store
+
+    diagnostics_store.reset()
+
+    def fake_post(url, payload, *, headers=None, timeout=60.0):
+        return _ollama_completion_with_thinking("", "private chain-of-thought text")
+
+    monkeypatch.setattr(local_llm, "_post_json", fake_post)
+
+    config = local_llm.LocalLLMConfig(
+        enabled=True,
+        provider=local_llm.PROVIDER_OLLAMA,
+        base_url="http://localhost:11434",
+        model="qwen3:9b",
+    )
+    result = local_llm.LocalLLMClient(config).chat_json(
+        [{"role": "user", "content": "return json"}],
+        required_fields=["ok"],
+        task=local_llm.TASK_ATS_KEYWORDS,
+        run_id="run-warning",
+    )
+
+    assert result.schema_valid is False
+
+    snapshot = client.get("/admin/local-llm/diagnostics").json()
+    record = snapshot["recent_requests"][0]
+    assert record["error"] == local_llm.THINKING_WITHOUT_CONTENT_WARNING
+    assert record["fallback_reason"] == local_llm.THINKING_WITHOUT_CONTENT_WARNING
+
+    warning_events = [
+        e for e in snapshot["recent_events"]
+        if e["message"] == local_llm.THINKING_WITHOUT_CONTENT_WARNING
+    ]
+    assert len(warning_events) >= 1
+
+    # Raw thinking text must never appear in the public snapshot
+    public = str(snapshot)
+    assert "private chain-of-thought text" not in public
+
+
+def test_chat_json_thinking_with_content_is_unaffected(client, monkeypatch):
+    """A reply with both thinking and real content parses normally (schema_valid=True)."""
+    import app.local_llm as local_llm
+
+    def fake_post(url, payload, *, headers=None, timeout=60.0):
+        return _ollama_completion_with_thinking('{"ok": true}', "some reasoning")
+
+    monkeypatch.setattr(local_llm, "_post_json", fake_post)
+
+    config = local_llm.LocalLLMConfig(
+        enabled=True,
+        provider=local_llm.PROVIDER_OLLAMA,
+        base_url="http://localhost:11434",
+        model="qwen3:9b",
+    )
+    result = local_llm.LocalLLMClient(config).chat_json(
+        [{"role": "user", "content": "return json"}],
+        required_fields=["ok"],
+        task=local_llm.TASK_ATS_KEYWORDS,
+    )
+
+    assert result.schema_valid is True
+    assert result.thinking_returned is True
+    assert result.parsed == {"ok": True}

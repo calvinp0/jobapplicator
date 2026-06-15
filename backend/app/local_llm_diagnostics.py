@@ -364,6 +364,27 @@ class LocalLLMDiagnosticStore:
             kind="degraded",
         )
 
+    def record_suitability_warning(self, request_id: str, message: str) -> None:
+        """Set ``error`` / ``fallback_reason`` to the suitability warning and emit a timeline event.
+
+        Called by ``chat_json`` (task 149) when a schema-required reply carried
+        thinking but no answer. The record is already completed (``chat`` called
+        ``complete_request`` before returning); this method updates the error
+        fields after the fact and adds a ``STATUS_FAILED``-kind event so the
+        admin monitor shows the specific warning.
+        """
+        run_id: Optional[str] = None
+        step: Optional[str] = None
+        with self._lock:
+            record = self._records.get(request_id)
+            if record is None:
+                return
+            run_id = record.run_id
+            step = record.step
+            record.error = _safe_error(message)
+            record.fallback_reason = _safe_error(message)
+        self.add_event(request_id, run_id, step, message, kind=STATUS_FAILED)
+
     def snapshot(self) -> dict[str, Any]:
         with self._lock:
             records = [self._records[rid].public_dict() for rid in self._requests if rid in self._records]
