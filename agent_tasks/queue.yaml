@@ -2941,7 +2941,7 @@ tasks:
     file: "agent_tasks/147-add-local-llm-admin-monitor.md"
     branch: "agent/147-add-local-llm-admin-monitor"
     worktree: "agent-147-add-local-llm-admin-monitor"
-    status: "ready"
+    status: "done"
     depends_on: []
     verification:
       - "python -m pytest backend/tests/test_local_llm.py"
@@ -2960,7 +2960,7 @@ tasks:
     file: "agent_tasks/148-local-llm-diagnostic-stream-accuracy.md"
     branch: "agent/148-local-llm-diagnostic-stream-accuracy"
     worktree: "agent-148-local-llm-diagnostic-stream-accuracy"
-    status: "planned"
+    status: "ready"
     depends_on:
       - "147-add-local-llm-admin-monitor"
     verification:
@@ -3016,7 +3016,7 @@ tasks:
     file: "agent_tasks/151-frontend-reasoning-mode-setting.md"
     branch: "agent/151-frontend-reasoning-mode-setting"
     worktree: "agent-151-frontend-reasoning-mode-setting"
-    status: "planned"
+    status: "ready"
     depends_on:
       - "147-add-local-llm-admin-monitor"
     verification:
