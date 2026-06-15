@@ -716,7 +716,7 @@ def test_single_local_timeout_falls_back_but_does_not_mark_provider_degraded(
     tmp_path, monkeypatch
 ):
     """A single early timeout falls back; later tasks still try local."""
-    from app.local_llm_diagnostics import diagnostics_store
+    diagnostics_store = preflight.diagnostics_store
 
     diagnostics_store.reset()
     calls = {"n": 0}
@@ -775,7 +775,7 @@ def test_schema_failure_does_not_mark_provider_degraded(tmp_path, monkeypatch):
 
 def test_repeated_timeouts_skip_local_provider(tmp_path, monkeypatch):
     """After the threshold of timeouts, later tasks bypass the local call."""
-    from app.local_llm_diagnostics import diagnostics_store
+    diagnostics_store = preflight.diagnostics_store
 
     diagnostics_store.reset()
     calls = {"n": 0}
