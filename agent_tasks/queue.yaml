@@ -3201,7 +3201,7 @@ tasks:
     file: "agent_tasks/161-frontend-dashboard-inflight-run-local-time.md"
     branch: "agent/161-frontend-dashboard-inflight-run-local-time"
     worktree: "agent-161-frontend-dashboard-inflight-run-local-time"
-    status: "ready"
+    status: "done"
     depends_on: []
     verification:
       - "cd frontend && npm test -- --run"
