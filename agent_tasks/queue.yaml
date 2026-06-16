@@ -3217,7 +3217,7 @@ tasks:
     file: "agent_tasks/162-frontend-gmail-evidence-local-time.md"
     branch: "agent/162-frontend-gmail-evidence-local-time"
     worktree: "agent-162-frontend-gmail-evidence-local-time"
-    status: "ready"
+    status: "done"
     depends_on: []
     verification:
       - "cd frontend && npm test -- --run"
