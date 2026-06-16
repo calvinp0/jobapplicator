@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import json
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from ..db import get_db
 from ..models import Job
-from ..schemas import JobCreate, JobRead
+from ..schemas import JobCreate, JobEvidenceSelectionRead, JobEvidenceSelectionUpdate, JobRead
 
 router = APIRouter(prefix="/jobs", tags=["jobs"])
 
@@ -30,3 +32,28 @@ def get_job(job_id: str, db: Session = Depends(get_db)) -> Job:
     if job is None:
         raise HTTPException(status_code=404, detail="job not found")
     return job
+
+
+@router.get("/{job_id}/evidence-selection", response_model=JobEvidenceSelectionRead)
+def get_job_evidence_selection(
+    job_id: str, db: Session = Depends(get_db)
+) -> JobEvidenceSelectionRead:
+    job = db.get(Job, job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="job not found")
+    return JobEvidenceSelectionRead(evidence_source_ids=job.evidence_source_ids)
+
+
+@router.put("/{job_id}/evidence-selection", response_model=JobEvidenceSelectionRead)
+def update_job_evidence_selection(
+    job_id: str,
+    payload: JobEvidenceSelectionUpdate,
+    db: Session = Depends(get_db),
+) -> JobEvidenceSelectionRead:
+    job = db.get(Job, job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="job not found")
+    job.evidence_selection = json.dumps(payload.evidence_source_ids)
+    db.commit()
+    db.refresh(job)
+    return JobEvidenceSelectionRead(evidence_source_ids=job.evidence_source_ids)

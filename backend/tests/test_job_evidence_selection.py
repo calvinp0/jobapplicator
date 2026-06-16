@@ -132,3 +132,75 @@ def test_job_evidence_selection_update_accepts_empty_list():
 
     schema = JobEvidenceSelectionUpdate(evidence_source_ids=[])
     assert schema.evidence_source_ids == []
+
+
+# ---- API tests ----
+
+def _create_job(client, **overrides):
+    payload = dict(
+        source_platform="linkedin",
+        company="Acme",
+        title="Engineer",
+        description_text="Do work.",
+    )
+    payload.update(overrides)
+    r = client.post("/jobs", json=payload)
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+def test_get_evidence_selection_fresh_job_returns_empty_list(client):
+    job = _create_job(client)
+    r = client.get(f"/jobs/{job['id']}/evidence-selection")
+    assert r.status_code == 200, r.text
+    assert r.json() == {"evidence_source_ids": []}
+
+
+def test_put_then_get_round_trips_ordered_list(client):
+    job = _create_job(client)
+    ids = ["fs:a/b.md", "eb:uuid-123", "fs:c/d.md"]
+    r = client.put(f"/jobs/{job['id']}/evidence-selection", json={"evidence_source_ids": ids})
+    assert r.status_code == 200, r.text
+    assert r.json() == {"evidence_source_ids": ids}
+
+    r = client.get(f"/jobs/{job['id']}/evidence-selection")
+    assert r.status_code == 200, r.text
+    assert r.json() == {"evidence_source_ids": ids}
+
+
+def test_put_replaces_prior_selection(client):
+    job = _create_job(client)
+    client.put(f"/jobs/{job['id']}/evidence-selection", json={"evidence_source_ids": ["old-id"]})
+
+    new_ids = ["new-id-1", "new-id-2"]
+    r = client.put(f"/jobs/{job['id']}/evidence-selection", json={"evidence_source_ids": new_ids})
+    assert r.status_code == 200, r.text
+    assert r.json()["evidence_source_ids"] == new_ids
+
+    r = client.get(f"/jobs/{job['id']}/evidence-selection")
+    assert r.json()["evidence_source_ids"] == new_ids
+
+
+def test_put_empty_list_clears_selection(client):
+    job = _create_job(client)
+    client.put(f"/jobs/{job['id']}/evidence-selection", json={"evidence_source_ids": ["some-id"]})
+
+    r = client.put(f"/jobs/{job['id']}/evidence-selection", json={"evidence_source_ids": []})
+    assert r.status_code == 200, r.text
+    assert r.json() == {"evidence_source_ids": []}
+
+    r = client.get(f"/jobs/{job['id']}/evidence-selection")
+    assert r.json() == {"evidence_source_ids": []}
+
+
+def test_get_evidence_selection_unknown_job_returns_404(client):
+    r = client.get("/jobs/does-not-exist/evidence-selection")
+    assert r.status_code == 404
+
+
+def test_put_evidence_selection_unknown_job_returns_404(client):
+    r = client.put(
+        "/jobs/does-not-exist/evidence-selection",
+        json={"evidence_source_ids": ["id-1"]},
+    )
+    assert r.status_code == 404
