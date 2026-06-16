@@ -3077,7 +3077,7 @@ tasks:
     file: "agent_tasks/154-settings-hover-callout-component.md"
     branch: "agent/154-settings-hover-callout-component"
     worktree: "agent-154-settings-hover-callout-component"
-    status: "ready"
+    status: "done"
     depends_on: []
     verification:
       - "cd frontend && npm test -- --run"
@@ -3095,7 +3095,7 @@ tasks:
     file: "agent_tasks/155-local-llm-settings-hover-callouts.md"
     branch: "agent/155-local-llm-settings-hover-callouts"
     worktree: "agent-155-local-llm-settings-hover-callouts"
-    status: "planned"
+    status: "ready"
     depends_on:
       - "154-settings-hover-callout-component"
     verification:
