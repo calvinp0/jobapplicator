@@ -457,4 +457,38 @@ describe("SettingsPage", () => {
     );
     expect(screen.getByTestId("gmail-connect-button")).toBeInTheDocument();
   });
+
+  it("renders the output budget fieldset in Local LLM Settings (task 163)", async () => {
+    renderPage();
+
+    const fieldset = await screen.findByTestId("output-budget-fieldset");
+    expect(fieldset).toBeInTheDocument();
+  });
+
+  it("renders per-step output budget inputs in Local LLM Settings", async () => {
+    renderPage();
+
+    await screen.findByTestId("output-budget-fieldset");
+    expect(screen.getByTestId("output-budget-default")).toBeInTheDocument();
+    expect(screen.getByTestId("output-budget-job-summary")).toBeInTheDocument();
+    expect(screen.getByTestId("output-budget-ats-keywords")).toBeInTheDocument();
+    expect(screen.getByTestId("output-budget-role-requirements")).toBeInTheDocument();
+    expect(screen.getByTestId("output-budget-evidence-gap-plan")).toBeInTheDocument();
+    expect(screen.getByTestId("output-budget-repair-retry")).toBeInTheDocument();
+  });
+
+  it("defaults the output budget default field to 1024", async () => {
+    renderPage();
+
+    const input = await screen.findByTestId("output-budget-default");
+    expect(input).toHaveValue(1024);
+  });
+
+  it("shows helper text explaining num_predict in the output budget section", async () => {
+    renderPage();
+
+    const fieldset = await screen.findByTestId("output-budget-fieldset");
+    // The fieldset legend contains an info tooltip that mentions num_predict
+    expect(within(fieldset).getByText(/num_predict/)).toBeInTheDocument();
+  });
 });

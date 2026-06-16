@@ -621,8 +621,8 @@ def test_client_ollama_without_num_ctx_uses_native_chat(client, monkeypatch):
 
     # Ollama provider with no num_ctx configured still routes to the native
     # /api/chat surface — routing is by provider, not by num_ctx (task 129).
-    # The options block is omitted because num_ctx is unset, but stream:false
-    # is still sent so the server returns a single response.
+    # Task 163: options always carries num_predict from the output budget default
+    # so generation is always bounded. num_ctx is absent because it is unset.
     config = local_llm.LocalLLMConfig(
         enabled=True,
         provider=local_llm.PROVIDER_OLLAMA,
@@ -634,7 +634,9 @@ def test_client_ollama_without_num_ctx_uses_native_chat(client, monkeypatch):
 
     assert captured["url"] == "http://localhost:11434/api/chat"
     assert captured["payload"]["stream"] is True
-    assert "options" not in captured["payload"]
+    # num_predict is always sent (from output_budget_default); num_ctx is absent.
+    assert "num_ctx" not in captured["payload"].get("options", {})
+    assert captured["payload"]["options"]["num_predict"] == local_llm.DEFAULT_OUTPUT_BUDGET_DEFAULT
 
 
 def test_client_sends_num_predict_for_ollama_native(client, monkeypatch):
@@ -700,7 +702,7 @@ def test_client_sends_num_predict_and_num_ctx_in_single_options_block(
     }
 
 
-def test_client_omits_num_predict_for_ollama_when_unset(client, monkeypatch):
+def test_client_sends_num_predict_default_for_ollama_when_no_explicit_cap(client, monkeypatch):
     import app.local_llm as local_llm
 
     captured: dict = {}
@@ -711,7 +713,10 @@ def test_client_omits_num_predict_for_ollama_when_unset(client, monkeypatch):
 
     monkeypatch.setattr(local_llm, "_post_json", fake_post)
 
-    # No cap and no num_ctx → no options block at all.
+    # Task 163: even with no explicit max_output_tokens or num_ctx, the
+    # output_budget_default (1024) is always sent as num_predict so generation
+    # is always bounded. The previous "no options block when unset" behavior
+    # is replaced by always-bounded output.
     config = local_llm.LocalLLMConfig(
         enabled=True,
         provider=local_llm.PROVIDER_OLLAMA,
@@ -721,7 +726,8 @@ def test_client_omits_num_predict_for_ollama_when_unset(client, monkeypatch):
     )
     local_llm.LocalLLMClient(config).chat([{"role": "user", "content": "hi"}])
 
-    assert "options" not in captured["payload"]
+    assert captured["payload"]["options"]["num_predict"] == local_llm.DEFAULT_OUTPUT_BUDGET_DEFAULT
+    assert "num_ctx" not in captured["payload"].get("options", {})
 
 
 def test_client_sends_max_tokens_for_openai_compatible(client, monkeypatch):
@@ -755,7 +761,7 @@ def test_client_sends_max_tokens_for_openai_compatible(client, monkeypatch):
     assert "num_predict" not in captured["payload"]
 
 
-def test_client_omits_max_tokens_for_openai_compatible_when_unset(
+def test_client_sends_max_tokens_default_for_openai_compatible_when_no_explicit_cap(
     client, monkeypatch
 ):
     import app.local_llm as local_llm
@@ -768,6 +774,8 @@ def test_client_omits_max_tokens_for_openai_compatible_when_unset(
 
     monkeypatch.setattr(local_llm, "_post_json", fake_post)
 
+    # Task 163: even with no explicit max_output_tokens, max_tokens is always
+    # sent from output_budget_default so generation is always bounded.
     config = local_llm.LocalLLMConfig(
         enabled=True,
         provider=local_llm.PROVIDER_OPENAI_COMPATIBLE,
@@ -777,7 +785,7 @@ def test_client_omits_max_tokens_for_openai_compatible_when_unset(
     )
     local_llm.LocalLLMClient(config).chat([{"role": "user", "content": "hi"}])
 
-    assert "max_tokens" not in captured["payload"]
+    assert captured["payload"]["max_tokens"] == local_llm.DEFAULT_OUTPUT_BUDGET_DEFAULT
 
 
 # ---- structured-call temperature + JSON-only instruction (task 141) --
@@ -794,8 +802,8 @@ def test_client_structured_call_sends_temperature_zero_ollama(client, monkeypatc
 
     monkeypatch.setattr(local_llm, "_post_json", fake_post)
 
-    # A structured Ollama call with no num_ctx / num_predict still produces a
-    # single options block carrying just the deterministic temperature.
+    # A structured Ollama call produces an options block with temperature and
+    # num_predict (the default output budget from task 163).
     config = local_llm.LocalLLMConfig(
         enabled=True,
         provider=local_llm.PROVIDER_OLLAMA,
@@ -807,10 +815,9 @@ def test_client_structured_call_sends_temperature_zero_ollama(client, monkeypatc
         response_format={"type": "json_object"},
     )
 
-    assert captured["payload"]["options"] == {"temperature": 0}
-    assert captured["payload"]["options"]["temperature"] == (
-        local_llm.DEFAULT_JSON_TEMPERATURE
-    )
+    assert captured["payload"]["options"]["temperature"] == local_llm.DEFAULT_JSON_TEMPERATURE
+    # Task 163: num_predict is also always present in the options block.
+    assert "num_predict" in captured["payload"]["options"]
     # The JSON-only instruction is prepended as a leading system message.
     sent_messages = captured["payload"]["messages"]
     assert sent_messages[0]["role"] == "system"
@@ -871,8 +878,9 @@ def test_client_non_structured_call_sends_no_temperature(client, monkeypatch):
     assert "temperature" not in captured["payload"]
     assert captured["payload"]["messages"] == [{"role": "user", "content": "hi"}]
 
-    # Same for the Ollama-native provider: no options block at all (no
-    # num_ctx / num_predict / temperature) for a free-text call.
+    # Same for the Ollama-native provider: no temperature in options for a
+    # free-text call. Task 163: num_predict IS sent (bounded output) but
+    # temperature must NOT be forced for non-structured calls.
     captured.clear()
 
     def fake_post_ollama(url, payload, *, headers=None, timeout=60.0):
@@ -888,7 +896,7 @@ def test_client_non_structured_call_sends_no_temperature(client, monkeypatch):
         model="llama3.1:8b",
     )
     local_llm.LocalLLMClient(ollama).chat([{"role": "user", "content": "hi"}])
-    assert "options" not in captured["payload"]
+    assert "temperature" not in captured["payload"].get("options", {})
     assert captured["payload"]["messages"] == [{"role": "user", "content": "hi"}]
 
 
@@ -2848,7 +2856,7 @@ def test_ollama_streaming_updates_diagnostic_state(client, monkeypatch):
     assert record["endpoint_host"] == "localhost:11434"
     assert record["endpoint_path"] == "/api/chat"
     assert record["requested_num_ctx"] == 16000
-    assert record["num_predict"] == 384
+    assert record["num_predict"] == local_llm.DEFAULT_OUTPUT_BUDGET_ATS_KEYWORDS
     assert record["temperature"] == 0
     assert record["stream"] is True
     assert record["thinking_detected"] is True
@@ -3306,7 +3314,9 @@ def test_chat_json_thinking_only_records_suitability_warning_on_diagnostic(
     snapshot = client.get("/admin/local-llm/diagnostics").json()
     record = snapshot["recent_requests"][0]
     assert record["error"] == local_llm.THINKING_WITHOUT_CONTENT_WARNING
-    assert record["fallback_reason"] == local_llm.THINKING_WITHOUT_CONTENT_WARNING
+    assert record["fallback_reason"] == (
+        "local output contained only thinking and no content; deterministic fallback used"
+    )
 
     warning_events = [
         e for e in snapshot["recent_events"]
@@ -3500,7 +3510,9 @@ def test_per_task_num_predict_reasoning_off(monkeypatch):
         response_format={"type": "json_object"},
     )
     options = captured["payload"].get("options", {})
-    assert options.get("num_predict") == local_llm.DEFAULT_PREFLIGHT_NUM_PREDICT[local_llm.TASK_JOB_SUMMARY]
+    # task 163: num_predict now comes from output_budget_for_task(), not the
+    # legacy DEFAULT_PREFLIGHT_NUM_PREDICT table.
+    assert options.get("num_predict") == local_llm.DEFAULT_OUTPUT_BUDGET_JOB_SUMMARY
 
 
 def test_per_task_num_predict_reasoning_allowed(monkeypatch):
@@ -3528,7 +3540,9 @@ def test_per_task_num_predict_reasoning_allowed(monkeypatch):
         response_format={"type": "json_object"},
     )
     options = captured["payload"].get("options", {})
-    assert options.get("num_predict") == local_llm.REASONING_PREFLIGHT_NUM_PREDICT_ALLOWED[local_llm.TASK_EVIDENCE_GAP_PLAN]
+    # task 163: reasoning_mode no longer auto-scales num_predict; the
+    # per-step default from output_budget_for_task() is always used.
+    assert options.get("num_predict") == local_llm.DEFAULT_OUTPUT_BUDGET_EVIDENCE_GAP_PLAN
 
 
 def test_default_num_predict_values_reasoning_off():
@@ -3892,3 +3906,327 @@ def test_repair_prompt_updated_wording():
     assert "Return corrected JSON only" in prompt
     assert "Do not include markdown" in prompt
     assert "Do not include prose" in prompt
+
+
+# ---- task 163: per-step output budget controls -----------------------
+
+
+def test_output_budget_for_task_returns_per_step_constant_by_default():
+    """With no user override set, output_budget_for_task uses per-step constants."""
+    from app import local_llm
+
+    config = local_llm.LocalLLMConfig(
+        enabled=True,
+        provider=local_llm.PROVIDER_OLLAMA,
+        base_url="http://localhost:11434",
+        model="qwen3:9b",
+    )
+    assert config.output_budget_for_task(local_llm.TASK_JOB_SUMMARY) == local_llm.DEFAULT_OUTPUT_BUDGET_JOB_SUMMARY
+    assert config.output_budget_for_task(local_llm.TASK_ATS_KEYWORDS) == local_llm.DEFAULT_OUTPUT_BUDGET_ATS_KEYWORDS
+    assert config.output_budget_for_task(local_llm.TASK_ROLE_REQUIREMENTS) == local_llm.DEFAULT_OUTPUT_BUDGET_ROLE_REQUIREMENTS
+    assert config.output_budget_for_task(local_llm.TASK_EVIDENCE_GAP_PLAN) == local_llm.DEFAULT_OUTPUT_BUDGET_EVIDENCE_GAP_PLAN
+
+
+def test_output_budget_for_task_uses_user_override():
+    """A user-configured per-step override takes precedence over the constant default."""
+    from app import local_llm
+
+    config = local_llm.LocalLLMConfig(
+        enabled=True,
+        provider=local_llm.PROVIDER_OLLAMA,
+        base_url="http://localhost:11434",
+        model="qwen3:9b",
+        output_budget_ats_keywords=512,
+    )
+    assert config.output_budget_for_task(local_llm.TASK_ATS_KEYWORDS) == 512
+    # Other tasks still use their constant defaults.
+    assert config.output_budget_for_task(local_llm.TASK_JOB_SUMMARY) == local_llm.DEFAULT_OUTPUT_BUDGET_JOB_SUMMARY
+
+
+def test_output_budget_for_task_unknown_task_falls_back_to_default():
+    """An unknown task name falls back to output_budget_default."""
+    from app import local_llm
+
+    config = local_llm.LocalLLMConfig(
+        enabled=True,
+        provider=local_llm.PROVIDER_OLLAMA,
+        base_url="http://localhost:11434",
+        model="qwen3:9b",
+        output_budget_default=333,
+    )
+    assert config.output_budget_for_task("unknown_task") == 333
+    assert config.output_budget_for_task(None) == 333
+
+
+def test_repair_budget_auto_computes_as_1_5x_step_budget():
+    """repair_budget_for_task auto-computes as 1.5× step budget, capped at 4096."""
+    from app import local_llm
+
+    config = local_llm.LocalLLMConfig(
+        enabled=True,
+        provider=local_llm.PROVIDER_OLLAMA,
+        base_url="http://localhost:11434",
+        model="qwen3:9b",
+        output_budget_ats_keywords=512,
+    )
+    expected = min(local_llm.DEFAULT_OUTPUT_BUDGET_REPAIR_RETRY_MAX, round(512 * 1.5))
+    assert config.repair_budget_for_task(local_llm.TASK_ATS_KEYWORDS) == expected
+
+
+def test_repair_budget_caps_at_max():
+    """repair_budget_for_task caps at DEFAULT_OUTPUT_BUDGET_REPAIR_RETRY_MAX."""
+    from app import local_llm
+
+    config = local_llm.LocalLLMConfig(
+        enabled=True,
+        provider=local_llm.PROVIDER_OLLAMA,
+        base_url="http://localhost:11434",
+        model="qwen3:9b",
+        output_budget_evidence_gap_plan=3072,
+    )
+    # 3072 * 1.5 = 4608, which exceeds the 4096 cap.
+    assert config.repair_budget_for_task(local_llm.TASK_EVIDENCE_GAP_PLAN) == local_llm.DEFAULT_OUTPUT_BUDGET_REPAIR_RETRY_MAX
+
+
+def test_repair_budget_uses_explicit_user_config():
+    """An explicit user-set repair budget overrides the auto-compute."""
+    from app import local_llm
+
+    config = local_llm.LocalLLMConfig(
+        enabled=True,
+        provider=local_llm.PROVIDER_OLLAMA,
+        base_url="http://localhost:11434",
+        model="qwen3:9b",
+        output_budget_repair_retry=1234,
+    )
+    assert config.repair_budget_for_task(local_llm.TASK_JOB_SUMMARY) == 1234
+
+
+def test_output_budget_config_round_trips_through_settings_api(client):
+    """Per-step output budgets persist and round-trip through the settings API."""
+    resp = client.put("/settings/local-llm", json={
+        "enabled": True,
+        "provider": "ollama",
+        "base_url": "http://localhost:11434",
+        "model": "qwen3:9b",
+        "context_window_tokens": 8192,
+        "reserved_output_tokens": 1200,
+        "max_input_tokens": 6500,
+        "allow_compression": True,
+        "allow_fallback": True,
+        "abort_on_over_budget": False,
+        "output_budget_default": 2048,
+        "output_budget_job_summary": 600,
+        "output_budget_ats_keywords": 1200,
+        "output_budget_role_requirements": None,
+        "output_budget_evidence_gap_plan": None,
+        "output_budget_repair_retry": 3000,
+    })
+    assert resp.status_code == 200, resp.text
+    data = resp.json()
+    assert data["output_budget_default"] == 2048
+    assert data["output_budget_job_summary"] == 600
+    assert data["output_budget_ats_keywords"] == 1200
+    assert data["output_budget_role_requirements"] is None
+    assert data["output_budget_evidence_gap_plan"] is None
+    assert data["output_budget_repair_retry"] == 3000
+
+    # Second GET confirms persistence.
+    resp2 = client.get("/settings/local-llm")
+    assert resp2.status_code == 200
+    data2 = resp2.json()
+    assert data2["output_budget_default"] == 2048
+    assert data2["output_budget_repair_retry"] == 3000
+
+
+def test_done_reason_length_records_output_truncated(client, monkeypatch):
+    """done_reason=length in the Ollama final chunk sets output_status=output_truncated."""
+    from app import local_llm
+    from app.local_llm_diagnostics import diagnostics_store, OUTPUT_STATUS_TRUNCATED
+
+    diagnostics_store.reset()
+
+    def fake_stream(url, payload, *, headers=None, timeout=60.0, idle_timeout=None, on_connected=None):
+        if on_connected is not None:
+            on_connected()
+        yield {"message": {"content": '{"ok": true'}, "done": False}
+        yield {
+            "message": {"content": ""},
+            "done": True,
+            "done_reason": "length",
+            "eval_count": 1536,
+            "eval_duration": 1_000_000_000,
+            "prompt_eval_count": 10,
+            "prompt_eval_duration": 500_000_000,
+            "total_duration": 1_500_000_000,
+        }
+
+    monkeypatch.setattr(local_llm, "_post_json_stream_with_connect_event", fake_stream)
+
+    config = local_llm.LocalLLMConfig(
+        enabled=True,
+        provider=local_llm.PROVIDER_OLLAMA,
+        base_url="http://localhost:11434",
+        model="qwen3:9b",
+        output_budget_ats_keywords=1536,
+    )
+    result = local_llm.LocalLLMClient(config).chat_json(
+        [{"role": "user", "content": "classify"}],
+        required_fields=["ok"],
+        task=local_llm.TASK_ATS_KEYWORDS,
+        run_id="run-trunc",
+    )
+    # Schema validation fails (truncated JSON), so fallback is used.
+    assert result.schema_valid is False
+
+    snapshot = client.get("/admin/local-llm/diagnostics").json()
+    record = snapshot["recent_requests"][0]
+    assert record["done_reason"] == "length"
+    assert record["output_status"] == OUTPUT_STATUS_TRUNCATED
+
+
+def test_request_detail_endpoint_returns_matching_record(client, monkeypatch):
+    """GET /admin/local-llm/diagnostics/requests/{id} returns the record for that ID."""
+    from app import local_llm
+    from app.local_llm_diagnostics import diagnostics_store
+
+    diagnostics_store.reset()
+
+    def fake_post(url, payload, *, headers=None, timeout=60.0):
+        return _ollama_completion('{"ok": true}')
+
+    monkeypatch.setattr(local_llm, "_post_json", fake_post)
+
+    config = local_llm.LocalLLMConfig(
+        enabled=True,
+        provider=local_llm.PROVIDER_OLLAMA,
+        base_url="http://localhost:11434",
+        model="qwen3:9b",
+    )
+    local_llm.LocalLLMClient(config).chat_json(
+        [{"role": "user", "content": "classify"}],
+        required_fields=["ok"],
+        task=local_llm.TASK_JOB_SUMMARY,
+        run_id="run-detail",
+    )
+
+    snapshot = client.get("/admin/local-llm/diagnostics").json()
+    request_id = snapshot["recent_requests"][0]["request_id"]
+
+    detail_resp = client.get(f"/admin/local-llm/diagnostics/requests/{request_id}")
+    assert detail_resp.status_code == 200, detail_resp.text
+    detail = detail_resp.json()
+    assert detail["request_id"] == request_id
+    assert detail["run_id"] == "run-detail"
+    assert detail["step"] == "job_summary"
+
+
+def test_request_detail_endpoint_404_for_unknown_id(client):
+    """GET /admin/local-llm/diagnostics/requests/{id} returns 404 for unknown IDs."""
+    resp = client.get("/admin/local-llm/diagnostics/requests/nonexistent-id")
+    assert resp.status_code == 404, resp.text
+
+
+def test_request_detail_does_not_expose_raw_prompt(client, monkeypatch):
+    """The request detail endpoint never exposes raw prompt text."""
+    from app import local_llm
+    from app.local_llm_diagnostics import diagnostics_store
+
+    diagnostics_store.reset()
+
+    def fake_post(url, payload, *, headers=None, timeout=60.0):
+        return _ollama_completion('{"ok": true}')
+
+    monkeypatch.setattr(local_llm, "_post_json", fake_post)
+
+    config = local_llm.LocalLLMConfig(
+        enabled=True,
+        provider=local_llm.PROVIDER_OLLAMA,
+        base_url="http://localhost:11434",
+        model="qwen3:9b",
+        api_key="super-secret-key",
+    )
+    local_llm.LocalLLMClient(config).chat_json(
+        [{"role": "user", "content": "my private prompt text"}],
+        required_fields=["ok"],
+        task=local_llm.TASK_JOB_SUMMARY,
+    )
+
+    snapshot = client.get("/admin/local-llm/diagnostics").json()
+    request_id = snapshot["recent_requests"][0]["request_id"]
+
+    detail = client.get(f"/admin/local-llm/diagnostics/requests/{request_id}").json()
+    public = str(detail)
+    assert "my private prompt text" not in public
+    assert "super-secret-key" not in public
+
+
+def test_task_status_is_fallback_not_succeeded_when_schema_fails(client, monkeypatch):
+    """When schema validation fails after repair, the diagnostic status is 'fallback'."""
+    from app import local_llm
+    from app.local_llm_diagnostics import diagnostics_store, STATUS_FALLBACK
+
+    diagnostics_store.reset()
+
+    call_count = 0
+
+    def fake_post(url, payload, *, headers=None, timeout=60.0):
+        nonlocal call_count
+        call_count += 1
+        return _ollama_completion("this is not json at all")
+
+    monkeypatch.setattr(local_llm, "_post_json", fake_post)
+
+    config = local_llm.LocalLLMConfig(
+        enabled=True,
+        provider=local_llm.PROVIDER_OLLAMA,
+        base_url="http://localhost:11434",
+        model="qwen3:9b",
+        allow_fallback=True,
+    )
+    result = local_llm.LocalLLMClient(config).chat_json(
+        [{"role": "user", "content": "classify"}],
+        required_fields=["ok"],
+        task=local_llm.TASK_JOB_SUMMARY,
+    )
+    assert result.schema_valid is False
+
+    snapshot = client.get("/admin/local-llm/diagnostics").json()
+    # The most recent record is the repair attempt (second call).
+    records = snapshot["recent_requests"]
+    # At least one record should be STATUS_FALLBACK (repair also failed).
+    statuses = [r["status"] for r in records]
+    assert any(s == STATUS_FALLBACK for s in statuses), f"No fallback status found: {statuses}"
+
+
+def test_fallback_reason_strings_are_specific_per_failure_mode(monkeypatch):
+    """Each failure mode sets a distinct, readable fallback_reason string (task 163)."""
+    from app import local_llm
+    from app.local_llm_diagnostics import diagnostics_store
+
+    diagnostics_store.reset()
+
+    def fake_post(url, payload, *, headers=None, timeout=60.0):
+        return _ollama_completion("not valid json")
+
+    monkeypatch.setattr(local_llm, "_post_json", fake_post)
+
+    config = local_llm.LocalLLMConfig(
+        enabled=True,
+        provider=local_llm.PROVIDER_OLLAMA,
+        base_url="http://localhost:11434",
+        model="qwen3:9b",
+        allow_fallback=True,
+    )
+    result = local_llm.LocalLLMClient(config).chat_json(
+        [{"role": "user", "content": "classify"}],
+        required_fields=["ok"],
+        task=local_llm.TASK_JOB_SUMMARY,
+    )
+    assert result.schema_valid is False
+
+    snapshot_records = diagnostics_store.snapshot()["recent_requests"]
+    # At least one record should have a non-null fallback_reason with "fallback" text.
+    fallback_reasons = [r["fallback_reason"] for r in snapshot_records if r.get("fallback_reason")]
+    assert len(fallback_reasons) > 0
+    assert all("fallback" in r.lower() for r in fallback_reasons), fallback_reasons

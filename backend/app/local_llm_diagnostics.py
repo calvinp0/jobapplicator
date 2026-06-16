@@ -46,6 +46,8 @@ OUTPUT_STATUS_CONTENT_EMPTY = "content_empty"
 OUTPUT_STATUS_CONTENT_INVALID_JSON = "content_invalid_json"
 OUTPUT_STATUS_CONTENT_SCHEMA_INVALID = "content_schema_invalid"
 OUTPUT_STATUS_CONTENT_VALID = "content_valid"
+# Output was cut off because the model hit its num_predict cap (task 163).
+OUTPUT_STATUS_TRUNCATED = "output_truncated"
 
 
 def utc_now() -> datetime:
@@ -143,6 +145,12 @@ class LocalLLMDiagnosticRecord:
     think_sent: bool = False
     transport_status: str = TRANSPORT_STATUS_NOT_STARTED
     output_status: str = OUTPUT_STATUS_NOT_STARTED
+    # done_reason from the Ollama response: "stop", "length", etc. (task 163).
+    done_reason: Optional[str] = None
+    # Bounded generated-content preview for truncation diagnosis (task 163).
+    # Never stores raw prompts; only the first/last 500 chars of generated output.
+    content_preview_head: Optional[str] = None
+    content_preview_tail: Optional[str] = None
 
     def public_dict(self) -> dict[str, Any]:
         data = asdict(self)
@@ -296,6 +304,11 @@ class LocalLLMDiagnosticStore:
                 )
             if record.eval_count:
                 record.approx_generated_tokens = record.eval_count
+            # Capture done_reason ("stop", "length", etc.) from the final chunk
+            # so truncation detection can use it (task 163).
+            raw_done_reason = body.get("done_reason")
+            if isinstance(raw_done_reason, str) and raw_done_reason:
+                record.done_reason = raw_done_reason
         self.add_event(request_id, run_id, step, "final metrics recorded")
 
     def complete_request(
@@ -403,6 +416,51 @@ class LocalLLMDiagnosticStore:
             if record is None:
                 return
             record.output_status = output_status
+
+    def update_status(
+        self,
+        request_id: str,
+        status: str,
+        *,
+        fallback_used: bool = False,
+        fallback_reason: Optional[str] = None,
+    ) -> None:
+        """Update the task-level status and fallback fields after completion (task 163).
+
+        Called by ``chat_json`` to mark the overall task outcome — succeeded
+        or fallback — without re-running ``complete_request``, which was already
+        called by the inner ``chat()`` call for transport/output tracking.
+        """
+        with self._lock:
+            record = self._records.get(request_id)
+            if record is None:
+                return
+            record.status = status
+            if fallback_used:
+                record.fallback_used = True
+            if fallback_reason is not None:
+                record.fallback_reason = _safe_error(fallback_reason)
+
+    def update_content_preview(
+        self, request_id: str, head: Optional[str], tail: Optional[str]
+    ) -> None:
+        """Store a bounded generated-content preview (task 163).
+
+        ``head`` is the first 500 chars of the generated content (after
+        thinking is stripped); ``tail`` is the last 500 chars when the content
+        is longer than 500 chars. Never stores raw prompts or thinking.
+        """
+        with self._lock:
+            record = self._records.get(request_id)
+            if record is None:
+                return
+            record.content_preview_head = head
+            record.content_preview_tail = tail
+
+    def get_request(self, request_id: str) -> Optional[LocalLLMDiagnosticRecord]:
+        """Return the record for a specific request ID, or None (task 163)."""
+        with self._lock:
+            return self._records.get(request_id)
 
     def record_suitability_warning(self, request_id: str, message: str) -> None:
         """Set ``error`` / ``fallback_reason`` to the suitability warning and emit a timeline event.

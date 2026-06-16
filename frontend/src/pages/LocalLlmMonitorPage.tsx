@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
-import { getLocalLlmDiagnostics } from "../api";
+import { Link, useLocation, useNavigate } from "react-router-dom";
+import { getLocalLlmDiagnostics, getLocalLlmRequestDetail } from "../api";
 import type {
   LocalLlmDiagnosticEvent,
   LocalLlmDiagnosticRecord,
@@ -241,7 +241,110 @@ function EventTimeline({ events }: { events: LocalLlmDiagnosticEvent[] }) {
   );
 }
 
-function RecentRequests({ requests }: { requests: LocalLlmDiagnosticRecord[] }) {
+function isTruncated(record: LocalLlmDiagnosticRecord): boolean {
+  return record.output_status === "output_truncated" || record.done_reason === "length";
+}
+
+function ContentPreview({ record }: { record: LocalLlmDiagnosticRecord }) {
+  const head = record.content_preview_head;
+  const tail = record.content_preview_tail;
+  if (!head && !tail) return null;
+  return (
+    <details className="monitor-content-preview" data-testid="local-llm-content-preview">
+      <summary>Generated output preview</summary>
+      {head ? (
+        <pre className="monitor-preview-block monitor-preview-head">{head}</pre>
+      ) : null}
+      {tail && tail !== head ? (
+        <>
+          <p className="monitor-preview-ellipsis">… (truncated) …</p>
+          <pre className="monitor-preview-block monitor-preview-tail">{tail}</pre>
+        </>
+      ) : null}
+    </details>
+  );
+}
+
+function RequestDetailDrawer({
+  requestId,
+  onClose,
+}: {
+  requestId: string;
+  onClose: () => void;
+}) {
+  const [detail, setDetail] = useState<LocalLlmDiagnosticRecord | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    setDetail(null);
+    setLoadError(null);
+    getLocalLlmRequestDetail(requestId)
+      .then((d) => { if (!cancelled) setDetail(d); })
+      .catch((err) => { if (!cancelled) setLoadError(err instanceof Error ? err.message : "Failed to load"); });
+    return () => { cancelled = true; };
+  }, [requestId]);
+
+  return (
+    <div className="monitor-detail-drawer" data-testid="local-llm-request-detail-drawer">
+      <div className="monitor-detail-header">
+        <span className="monitor-detail-title">Request detail</span>
+        <button
+          type="button"
+          className="monitor-detail-close"
+          aria-label="Close"
+          onClick={onClose}
+        >
+          ✕
+        </button>
+      </div>
+      {loadError ? (
+        <p role="alert" className="form-error">{loadError}</p>
+      ) : !detail ? (
+        <p>Loading…</p>
+      ) : (
+        <div className="monitor-detail-body">
+          {isTruncated(detail) ? (
+            <div
+              className="monitor-truncation-warning"
+              role="alert"
+              data-testid="local-llm-truncation-warning"
+            >
+              <strong>Output truncated:</strong> the model reached the output token
+              limit (done_reason={detail.done_reason ?? "length"}).
+              Increase the per-step budget in Local LLM Settings.
+            </div>
+          ) : null}
+          <FieldList
+            rows={[
+              ["Request ID", detail.request_id],
+              ["Run", detail.run_id ?? "—"],
+              ["Step", detail.step ?? "—"],
+              ["Task status", detail.status],
+              ["Transport", detail.transport_status],
+              ["Output status", detail.output_status],
+              ["Done reason", detail.done_reason ?? "—"],
+              ["Eval count", `${detail.eval_count}`],
+              ["num_predict", valueOrUnknown(detail.num_predict)],
+              ["Fallback used", yesNo(detail.fallback_used)],
+              ["Fallback reason", detail.fallback_reason ?? "—"],
+              ["Error", detail.error ?? "—"],
+            ]}
+          />
+          <ContentPreview record={detail} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function RecentRequests({
+  requests,
+  onSelectRequest,
+}: {
+  requests: LocalLlmDiagnosticRecord[];
+  onSelectRequest: (requestId: string) => void;
+}) {
   return (
     <SectionCard title="Recent local LLM requests" data-testid="local-llm-recent-requests">
       {requests.length === 0 ? (
@@ -257,6 +360,8 @@ function RecentRequests({ requests }: { requests: LocalLlmDiagnosticRecord[] }) 
                 <th>Task status</th>
                 <th>Transport</th>
                 <th>Output</th>
+                <th>Done reason</th>
+                <th>Eval / limit</th>
                 <th>think:false</th>
                 <th>Thinking</th>
                 <th>Content</th>
@@ -265,17 +370,32 @@ function RecentRequests({ requests }: { requests: LocalLlmDiagnosticRecord[] }) 
             </thead>
             <tbody>
               {requests.slice(0, 20).map((request) => (
-                <tr key={request.request_id}>
+                <tr key={request.request_id} className={isTruncated(request) ? "monitor-row-truncated" : ""}>
                   <td>{formatTime(request.started_at)}</td>
                   <td>{request.run_id ?? "unknown"}</td>
                   <td>{request.step ?? "unknown"}</td>
                   <td>{request.status}</td>
                   <td>{request.transport_status ?? "—"}</td>
                   <td>{request.output_status ?? "—"}</td>
+                  <td>{request.done_reason ?? "—"}</td>
+                  <td>
+                    {request.eval_count > 0
+                      ? `${request.eval_count}${request.num_predict != null ? ` / ${request.num_predict}` : ""}`
+                      : "—"}
+                  </td>
                   <td>{yesNo(request.think_sent ?? false)}</td>
                   <td>{yesNo(request.thinking_detected)}</td>
                   <td>{yesNo(request.content_detected)}</td>
-                  <td className="mono">{request.request_id.slice(0, 8)}</td>
+                  <td className="mono">
+                    <button
+                      type="button"
+                      className="monitor-request-id-btn"
+                      onClick={() => onSelectRequest(request.request_id)}
+                      data-testid="local-llm-request-id-btn"
+                    >
+                      {request.request_id.slice(0, 8)}
+                    </button>
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -309,6 +429,22 @@ function DegradedState({
 export function LocalLlmMonitorPage() {
   const [snapshot, setSnapshot] = useState<LocalLlmDiagnosticsSnapshot | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const location = useLocation();
+  const navigate = useNavigate();
+
+  // ?request=<request_id> opens the detail drawer on load (e.g. from ProviderTrace).
+  const drawerRequestId = useMemo(() => {
+    const params = new URLSearchParams(location.search);
+    return params.get("request");
+  }, [location.search]);
+
+  function openDrawer(requestId: string) {
+    navigate(`?request=${encodeURIComponent(requestId)}`, { replace: true });
+  }
+
+  function closeDrawer() {
+    navigate("", { replace: true });
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -351,8 +487,14 @@ export function LocalLlmMonitorPage() {
         <>
           <DegradedState snapshot={snapshot} />
           <EventTimeline events={snapshot.recent_events} />
-          <RecentRequests requests={snapshot.recent_requests} />
+          <RecentRequests
+            requests={snapshot.recent_requests}
+            onSelectRequest={openDrawer}
+          />
         </>
+      ) : null}
+      {drawerRequestId ? (
+        <RequestDetailDrawer requestId={drawerRequestId} onClose={closeDrawer} />
       ) : null}
     </div>
   );

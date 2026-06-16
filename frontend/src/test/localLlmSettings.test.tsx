@@ -167,6 +167,13 @@ function defaultSettings(overrides = {}) {
     api_key_preview: "",
     updated_at: null,
     task_policy: TASK_POLICY,
+    // task 163 output budget defaults
+    output_budget_default: 1024,
+    output_budget_job_summary: null,
+    output_budget_ats_keywords: null,
+    output_budget_role_requirements: null,
+    output_budget_evidence_gap_plan: null,
+    output_budget_repair_retry: null,
     ...overrides,
   };
 }
@@ -603,7 +610,11 @@ describe("SettingsPage – Local LLM card", () => {
     expect(
       within(card).getAllByText(/num_predict/i).length,
     ).toBeGreaterThan(0);
-    expect(within(card).getByText(/max_tokens/i)).toBeInTheDocument();
+    // task 163: max_tokens appears in both max_output_tokens description and
+    // output budget fieldset, so use getAllByText.
+    expect(
+      within(card).getAllByText(/max_tokens/i).length,
+    ).toBeGreaterThan(0);
   });
 
   it("shows the server-reported context after a verified connection test", async () => {

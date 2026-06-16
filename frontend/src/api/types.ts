@@ -792,6 +792,15 @@ export interface LocalLlmSettings {
   api_key_preview: string;
   updated_at: string | null;
   task_policy: LocalLlmTaskPolicy[];
+  // Per-step output budget controls (task 163). Sent as options.num_predict
+  // (Ollama-native) or max_tokens (OpenAI-compatible). Non-null defaults
+  // ensure generation is always bounded.
+  output_budget_default: number;
+  output_budget_job_summary: number | null;
+  output_budget_ats_keywords: number | null;
+  output_budget_role_requirements: number | null;
+  output_budget_evidence_gap_plan: number | null;
+  output_budget_repair_retry: number | null;
 }
 
 export interface LocalLlmSettingsUpdate {
@@ -816,6 +825,13 @@ export interface LocalLlmSettingsUpdate {
   abort_on_over_budget: boolean;
   api_key?: string | null;
   preserve_existing_key?: boolean;
+  // Per-step output budget controls (task 163).
+  output_budget_default?: number;
+  output_budget_job_summary?: number | null;
+  output_budget_ats_keywords?: number | null;
+  output_budget_role_requirements?: number | null;
+  output_budget_evidence_gap_plan?: number | null;
+  output_budget_repair_retry?: number | null;
 }
 
 export interface LocalLlmTestResult {
@@ -906,6 +922,13 @@ export interface LocalLlmDiagnosticRecord {
   think_sent: boolean;
   transport_status: string;
   output_status: string;
+  // Ollama done_reason from the final chunk: "stop" (normal) or "length"
+  // (truncated). null for OpenAI-compatible or incomplete requests (task 163).
+  done_reason: string | null;
+  // Bounded generated-content preview for truncation diagnosis (task 163).
+  // First and last 500 chars of generated output; never raw prompt text.
+  content_preview_head: string | null;
+  content_preview_tail: string | null;
 }
 
 // Result of a raw JSON API probe (task 153). POST /llm/local/probe-json.

@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 
-const { getLocalLlmDiagnosticsMock } = vi.hoisted(() => ({
+const { getLocalLlmDiagnosticsMock, getLocalLlmRequestDetailMock } = vi.hoisted(() => ({
   getLocalLlmDiagnosticsMock: vi.fn(),
+  getLocalLlmRequestDetailMock: vi.fn(),
 }));
 
 vi.mock("../api", async () => {
@@ -11,6 +13,7 @@ vi.mock("../api", async () => {
   return {
     ...actual,
     getLocalLlmDiagnostics: getLocalLlmDiagnosticsMock,
+    getLocalLlmRequestDetail: getLocalLlmRequestDetailMock,
   };
 });
 
@@ -427,6 +430,144 @@ describe("LocalLlmMonitorPage", () => {
     expect(screen.queryByText(/api key/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/private reasoning/i)).not.toBeInTheDocument();
   });
+
+  it("does not show 'succeeded' as task status for a truncation-fallback request", async () => {
+    const fallbackReq = {
+      ...activeRequest,
+      status: "fallback",
+      transport_status: "completed",
+      output_status: "output_truncated",
+      done_reason: "length",
+      fallback_used: true,
+    };
+    getLocalLlmDiagnosticsMock.mockResolvedValue(
+      snapshot({
+        active_request: fallbackReq,
+        active_requests: [fallbackReq],
+        recent_requests: [fallbackReq],
+      }),
+    );
+    renderMonitor();
+
+    const table = await screen.findByTestId("local-llm-recent-requests");
+    expect(within(table).queryByText("succeeded")).not.toBeInTheDocument();
+    expect(within(table).getByText("fallback")).toBeInTheDocument();
+    expect(within(table).getByText("output_truncated")).toBeInTheDocument();
+  });
+});
+
+describe("LocalLlmMonitorPage — request detail drawer (task 163)", () => {
+  const truncatedRequest = {
+    ...activeRequest,
+    status: "fallback",
+    transport_status: "completed",
+    output_status: "output_truncated",
+    done_reason: "length",
+    eval_count: 256,
+    num_predict: 256,
+    fallback_used: true,
+    fallback_reason: "local output truncated at num_predict=256; deterministic fallback used",
+    content_preview_head: '{"key": "value start',
+    content_preview_tail: 'end of content"}',
+  };
+
+  beforeEach(() => {
+    getLocalLlmDiagnosticsMock.mockResolvedValue(
+      snapshot({
+        active_request: truncatedRequest,
+        active_requests: [truncatedRequest],
+        recent_requests: [truncatedRequest],
+      }),
+    );
+    getLocalLlmRequestDetailMock.mockResolvedValue(truncatedRequest);
+  });
+
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("opens the request detail drawer when the request ID button is clicked", async () => {
+    const user = userEvent.setup();
+    renderMonitor();
+
+    const table = await screen.findByTestId("local-llm-recent-requests");
+    await user.click(within(table).getByTestId("local-llm-request-id-btn"));
+
+    expect(await screen.findByTestId("local-llm-request-detail-drawer")).toBeInTheDocument();
+  });
+
+  it("shows request options and metrics in the detail drawer", async () => {
+    const user = userEvent.setup();
+    renderMonitor();
+
+    const table = await screen.findByTestId("local-llm-recent-requests");
+    await user.click(within(table).getByTestId("local-llm-request-id-btn"));
+
+    const drawer = await screen.findByTestId("local-llm-request-detail-drawer");
+    await screen.findByText(truncatedRequest.request_id);
+    expect(within(drawer).getByText("Request ID")).toBeInTheDocument();
+    expect(within(drawer).getByText("output_truncated")).toBeInTheDocument();
+    expect(within(drawer).getByText("Fallback reason")).toBeInTheDocument();
+    expect(within(drawer).getByText(
+      "local output truncated at num_predict=256; deterministic fallback used",
+    )).toBeInTheDocument();
+  });
+
+  it("shows done reason and eval/limit in the detail drawer", async () => {
+    const user = userEvent.setup();
+    renderMonitor();
+
+    const table = await screen.findByTestId("local-llm-recent-requests");
+    await user.click(within(table).getByTestId("local-llm-request-id-btn"));
+
+    const drawer = await screen.findByTestId("local-llm-request-detail-drawer");
+    await screen.findByText(truncatedRequest.request_id);
+    expect(within(drawer).getByText("Done reason")).toBeInTheDocument();
+    expect(within(drawer).getByText("length")).toBeInTheDocument();
+    expect(within(drawer).getByText("Eval count")).toBeInTheDocument();
+    // eval_count=256 and num_predict=256
+    expect(within(drawer).getAllByText("256").length).toBeGreaterThanOrEqual(1);
+    expect(within(drawer).getByText("num_predict")).toBeInTheDocument();
+  });
+
+  it("shows a truncation warning in the detail drawer when output is truncated", async () => {
+    const user = userEvent.setup();
+    renderMonitor();
+
+    const table = await screen.findByTestId("local-llm-recent-requests");
+    await user.click(within(table).getByTestId("local-llm-request-id-btn"));
+
+    const warning = await screen.findByTestId("local-llm-truncation-warning");
+    expect(warning).toHaveAttribute("role", "alert");
+    expect(warning.textContent).toMatch(/truncated/i);
+    expect(warning.textContent).toMatch(/length/);
+  });
+
+  it("shows generated content preview collapsed by default", async () => {
+    const user = userEvent.setup();
+    renderMonitor();
+
+    const table = await screen.findByTestId("local-llm-recent-requests");
+    await user.click(within(table).getByTestId("local-llm-request-id-btn"));
+
+    const preview = await screen.findByTestId("local-llm-content-preview");
+    expect(preview.tagName.toLowerCase()).toBe("details");
+    expect(preview).not.toHaveAttribute("open");
+  });
+
+  it("does not show raw prompt or API key in the detail drawer", async () => {
+    const user = userEvent.setup();
+    renderMonitor();
+
+    const table = await screen.findByTestId("local-llm-recent-requests");
+    await user.click(within(table).getByTestId("local-llm-request-id-btn"));
+
+    await screen.findByTestId("local-llm-request-detail-drawer");
+    await screen.findByText(truncatedRequest.request_id);
+    expect(screen.queryByText(/raw prompt/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/api.?key/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/authorization/i)).not.toBeInTheDocument();
+  });
 });
 
 describe("ProviderTracePanel diagnostics link", () => {
@@ -451,8 +592,10 @@ describe("ProviderTracePanel diagnostics link", () => {
       </MemoryRouter>,
     );
 
+    // task 163: the link now embeds the request ID in the URL so the monitor
+    // opens the detail drawer directly.
     const link = screen.getByRole("link", { name: /open local llm diagnostics/i });
-    expect(link).toHaveAttribute("href", "/admin/local-llm");
-    expect(screen.getByText(/request abc12345/i)).toBeInTheDocument();
+    expect(link).toHaveAttribute("href", expect.stringContaining("/admin/local-llm"));
+    expect(link).toHaveAttribute("href", expect.stringContaining("abc12345-0000"));
   });
 });
