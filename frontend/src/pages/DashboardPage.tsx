@@ -14,6 +14,7 @@ import type {
   ResumeVersion,
 } from "../api";
 import {
+  parseTimestamp,
   runIsActive,
   runNeedsImport,
   runStatusLabel,
@@ -23,15 +24,15 @@ import { buildJobView, type JobView } from "../lib/dashboardJobs";
 import { DashboardActiveJobs } from "../components/dashboard";
 
 function formatTimestamp(value: string | null): string {
-  if (!value) return "—";
-  return new Date(value).toLocaleString();
+  const d = parseTimestamp(value);
+  if (!d) return "—";
+  return d.toLocaleString();
 }
 
 function formatRelative(value: string | null): string {
-  if (!value) return "—";
-  const then = new Date(value).getTime();
-  if (Number.isNaN(then)) return formatTimestamp(value);
-  const diffMs = Date.now() - then;
+  const d = parseTimestamp(value);
+  if (!d) return "—";
+  const diffMs = Date.now() - d.getTime();
   const minutes = Math.round(diffMs / 60000);
   if (minutes < 1) return "just now";
   if (minutes < 60) return `${minutes}m ago`;
@@ -39,7 +40,7 @@ function formatRelative(value: string | null): string {
   if (hours < 24) return `${hours}h ago`;
   const days = Math.round(hours / 24);
   if (days < 14) return `${days}d ago`;
-  return new Date(value).toLocaleDateString();
+  return d.toLocaleDateString();
 }
 
 interface NextAction {
