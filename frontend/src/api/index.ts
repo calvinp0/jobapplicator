@@ -77,6 +77,7 @@ import type {
   WordHandoffStatus,
   WordHandoffTextRead,
   WordResultImportResponse,
+  JobEvidenceSelection,
 } from "./types";
 
 export { API_BASE, ApiError } from "./client";
@@ -154,6 +155,7 @@ export type {
   WordHandoffStatus,
   WordHandoffTextRead,
   WordResultImportResponse,
+  JobEvidenceSelection,
 };
 
 export function getHealth(): Promise<{ status: string }> {
@@ -821,4 +823,22 @@ export function unlinkGmailEmail(
     `/applications/${applicationId}/gmail/linked-emails/${linkedEmailId}`,
     { method: "DELETE" },
   );
+}
+
+// ---- Per-job evidence-source selection (task 158/159) ----
+
+export function getJobEvidenceSelection(
+  jobId: string,
+): Promise<JobEvidenceSelection> {
+  return apiRequest(`/jobs/${jobId}/evidence-selection`);
+}
+
+export function setJobEvidenceSelection(
+  jobId: string,
+  ids: string[],
+): Promise<JobEvidenceSelection> {
+  return apiRequest(`/jobs/${jobId}/evidence-selection`, {
+    method: "PUT",
+    body: { evidence_source_ids: ids },
+  });
 }

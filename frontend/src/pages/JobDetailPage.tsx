@@ -6,6 +6,7 @@ import {
   createRun,
   createWordHandoff,
   getJob,
+  getJobEvidenceSelection,
   getLlmProviderSetting,
   getWordHandoffInstructions,
   getWordHandoffPrompt,
@@ -19,6 +20,7 @@ import {
   listResumeVersions,
   listRevisionFeedbacks,
   listRuns,
+  setJobEvidenceSelection,
 } from "../api";
 import type {
   Application,
@@ -398,6 +400,21 @@ export function JobDetailPage() {
         if (cancelled) return;
         setRevisionFeedbacks([]);
       });
+    // Wrapped in try/catch so older test mocks that omit this export still
+    // render the page. A failed fetch leaves the selection empty, which is
+    // the pre-task-159 default.
+    try {
+      getJobEvidenceSelection(jobId)
+        .then((sel) => {
+          if (cancelled) return;
+          setSelectedEvidenceSourceIds(sel.evidence_source_ids);
+        })
+        .catch(() => {
+          // Leave selection empty on error.
+        });
+    } catch {
+      // getJobEvidenceSelection not available in this test environment.
+    }
     // Wrapped in try/catch because some legacy JobDetailPage test mocks omit
     // this export from `../api`; vitest throws at call-time in that case.
     // A failure here just disables the selector — generation still works
@@ -1047,6 +1064,15 @@ export function JobDetailPage() {
                                     (id) => id !== src.id,
                                   );
                               setSelectedEvidenceSourceIds(next);
+                              if (jobId) {
+                                try {
+                                  setJobEvidenceSelection(jobId, next).catch(
+                                    () => {},
+                                  );
+                                } catch {
+                                  // setJobEvidenceSelection not in this environment.
+                                }
+                              }
                             }}
                           />
                           <span className="evidence-source-name">
