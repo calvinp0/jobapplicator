@@ -971,6 +971,56 @@ describe("GmailEvidence", () => {
     expect(card.textContent ?? "").not.toContain("real-gmail-id-1");
   });
 
+  // ---- Task 162: tz-less timestamp fix ----
+
+  it("renders 'just now' for a tz-less timestamp seconds ago (not N hours ago)", async () => {
+    getGmailStatusMock.mockResolvedValue(connectedStatus());
+    // Fixed UTC instant: the backend emitted this without a Z suffix.
+    const tzLess = "2026-05-22T14:00:00";
+    // Spy on Date.now() to return 10 s after that UTC instant so the
+    // relative diff is deterministic. Using spyOn (not useFakeTimers)
+    // so waitFor's internal setTimeout still works.
+    const frozenNow = new Date("2026-05-22T14:00:10Z").getTime();
+    const nowSpy = vi.spyOn(Date, "now").mockReturnValue(frozenNow);
+    const app = baseApp({ last_gmail_check_at: tzLess });
+
+    renderEvidence(app, noop);
+
+    // The "Last check" dd reads "Checked: just now".
+    // Without parseTimestamp(), a non-UTC engine treats tzLess as local
+    // time and shows "N hours ago" instead.
+    await waitFor(() => {
+      expect(screen.getByText(/^Checked: just now$/i)).toBeInTheDocument();
+    });
+
+    nowSpy.mockRestore();
+  });
+
+  it("suppresses the 'Last check' row when last_gmail_check_at is null", async () => {
+    getGmailStatusMock.mockResolvedValue(connectedStatus());
+    const app = baseApp({ last_gmail_check_at: null });
+
+    renderEvidence(app, noop);
+
+    // The component omits the "Last check" dt/dd pair entirely when the
+    // field is null — verify no "Checked:" text leaks into the DOM.
+    await waitFor(() => {
+      expect(screen.queryByText(/^Checked:/)).not.toBeInTheDocument();
+    });
+  });
+
+  it("renders '—' in the Last check row for an unparseable timestamp", async () => {
+    getGmailStatusMock.mockResolvedValue(connectedStatus());
+    const app = baseApp({ last_gmail_check_at: "not-a-date" });
+
+    renderEvidence(app, noop);
+
+    await waitFor(() => {
+      // formatRelative returns "—" for unparseable values; the dd shows "Checked: —".
+      expect(screen.getByText(/^Checked: —$/)).toBeInTheDocument();
+    });
+  });
+
   it("labels rows from the manual record form as 'Recorded manually'", async () => {
     getGmailStatusMock.mockResolvedValue(connectedStatus());
     listLinkedGmailEmailsMock.mockResolvedValue({

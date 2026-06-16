@@ -23,6 +23,7 @@ import type {
 import {
   emailStatusLabel,
   classificationLabel as sharedClassificationLabel,
+  parseTimestamp,
 } from "../lib/workflow";
 
 interface Props {
@@ -73,16 +74,15 @@ function linkSourceLabel(link: EmailLink): string | null {
 }
 
 function formatReceivedAt(value: string | null | undefined): string | null {
-  if (!value) return null;
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return null;
+  const date = parseTimestamp(value);
+  if (!date) return null;
   return date.toLocaleString();
 }
 
 function formatRelative(value: string | null | undefined): string {
   if (!value) return "—";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "—";
+  const date = parseTimestamp(value);
+  if (!date) return "—";
   const diff = Date.now() - date.getTime();
   const minutes = Math.round(diff / 60000);
   if (minutes < 1) return "just now";
