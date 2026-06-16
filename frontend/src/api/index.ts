@@ -539,6 +539,15 @@ export function getLocalLlmDiagnostics(): Promise<LocalLlmDiagnosticsSnapshot> {
   return apiRequest("/admin/local-llm/diagnostics");
 }
 
+/** Fetch sanitized detail for a single local LLM request by ID (task 163). */
+export function getLocalLlmRequestDetail(
+  requestId: string,
+): Promise<LocalLlmDiagnosticRecord> {
+  return apiRequest(
+    `/admin/local-llm/diagnostics/requests/${encodeURIComponent(requestId)}`,
+  );
+}
+
 /**
  * Run a minimal raw JSON API probe against the configured Ollama endpoint
  * (task 153). Sends a tiny safe request and reports transport status,

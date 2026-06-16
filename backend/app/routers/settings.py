@@ -126,6 +126,15 @@ class LocalLLMSettingsRead(BaseModel):
     api_key_preview: str
     updated_at: str | None
     task_policy: list[LocalLLMTaskPolicy]
+    # Per-step output budget controls (task 163). All are sent to the server
+    # as ``options.num_predict`` (Ollama-native) or ``max_tokens`` (OpenAI-
+    # compatible). Non-null defaults ensure generation is always bounded.
+    output_budget_default: int
+    output_budget_job_summary: int | None
+    output_budget_ats_keywords: int | None
+    output_budget_role_requirements: int | None
+    output_budget_evidence_gap_plan: int | None
+    output_budget_repair_retry: int | None
 
 
 class LocalLLMSettingsUpdate(BaseModel):
@@ -160,6 +169,13 @@ class LocalLLMSettingsUpdate(BaseModel):
     abort_on_over_budget: bool = local_llm.DEFAULT_ABORT_ON_OVER_BUDGET
     api_key: str | None = None
     preserve_existing_key: bool = False
+    # Per-step output budget controls (task 163).
+    output_budget_default: int = local_llm.DEFAULT_OUTPUT_BUDGET_DEFAULT
+    output_budget_job_summary: int | None = None
+    output_budget_ats_keywords: int | None = None
+    output_budget_role_requirements: int | None = None
+    output_budget_evidence_gap_plan: int | None = None
+    output_budget_repair_retry: int | None = None
 
 
 @router.get("/local-llm", response_model=LocalLLMSettingsRead)
@@ -191,6 +207,12 @@ def update_local_llm_settings(
             abort_on_over_budget=payload.abort_on_over_budget,
             api_key=payload.api_key,
             preserve_existing_key=payload.preserve_existing_key,
+            output_budget_default=payload.output_budget_default,
+            output_budget_job_summary=payload.output_budget_job_summary,
+            output_budget_ats_keywords=payload.output_budget_ats_keywords,
+            output_budget_role_requirements=payload.output_budget_role_requirements,
+            output_budget_evidence_gap_plan=payload.output_budget_evidence_gap_plan,
+            output_budget_repair_retry=payload.output_budget_repair_retry,
         )
     except local_llm.LocalLLMValidationError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

@@ -55,10 +55,15 @@ function ProviderTraceRow({ event }: { event: ProviderTraceEvent }) {
       ) : null}
       {details.diagnostic_request_id || event.warning?.toLowerCase().includes("local llm") ? (
         <p className="provider-trace-diagnostics-link">
-          <Link to="/admin/local-llm">Open Local LLM diagnostics</Link>
           {details.diagnostic_request_id ? (
-            <span> request {details.diagnostic_request_id.slice(0, 8)}</span>
-          ) : null}
+            <Link
+              to={`/admin/local-llm?request=${encodeURIComponent(details.diagnostic_request_id)}`}
+            >
+              Open Local LLM diagnostics (request {details.diagnostic_request_id.slice(0, 8)})
+            </Link>
+          ) : (
+            <Link to="/admin/local-llm">Open Local LLM diagnostics</Link>
+          )}
         </p>
       ) : null}
       {hasAdvancedDetails(event) ? (

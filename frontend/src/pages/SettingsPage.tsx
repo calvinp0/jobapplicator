@@ -593,6 +593,15 @@ function LocalLlmCard() {
   const [abortOnOverBudget, setAbortOnOverBudget] = useState(false);
   const [apiKey, setApiKey] = useState("");
   const [allowedTasks, setAllowedTasks] = useState<Record<string, boolean>>({});
+  // Per-step output budget controls (task 163). All are strings so blank = null
+  // (use the per-step constant default). output_budget_default is always a
+  // number (never blank).
+  const [outputBudgetDefault, setOutputBudgetDefault] = useState(1024);
+  const [outputBudgetJobSummary, setOutputBudgetJobSummary] = useState("");
+  const [outputBudgetAtsKeywords, setOutputBudgetAtsKeywords] = useState("");
+  const [outputBudgetRoleRequirements, setOutputBudgetRoleRequirements] = useState("");
+  const [outputBudgetEvidenceGapPlan, setOutputBudgetEvidenceGapPlan] = useState("");
+  const [outputBudgetRepairRetry, setOutputBudgetRepairRetry] = useState("");
 
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -685,6 +694,12 @@ function LocalLlmCard() {
     setAbortOnOverBudget(data.abort_on_over_budget ?? false);
     setAllowedTasks(data.allowed_tasks);
     setApiKey("");
+    setOutputBudgetDefault(data.output_budget_default ?? 1024);
+    setOutputBudgetJobSummary(data.output_budget_job_summary != null ? String(data.output_budget_job_summary) : "");
+    setOutputBudgetAtsKeywords(data.output_budget_ats_keywords != null ? String(data.output_budget_ats_keywords) : "");
+    setOutputBudgetRoleRequirements(data.output_budget_role_requirements != null ? String(data.output_budget_role_requirements) : "");
+    setOutputBudgetEvidenceGapPlan(data.output_budget_evidence_gap_plan != null ? String(data.output_budget_evidence_gap_plan) : "");
+    setOutputBudgetRepairRetry(data.output_budget_repair_retry != null ? String(data.output_budget_repair_retry) : "");
   }
 
   useEffect(() => {
@@ -755,6 +770,12 @@ function LocalLlmCard() {
         allowed_tasks: allowedTasks,
         api_key: apiKey ? apiKey : null,
         preserve_existing_key: !apiKey,
+        output_budget_default: outputBudgetDefault,
+        output_budget_job_summary: outputBudgetJobSummary.trim() === "" ? null : Number(outputBudgetJobSummary),
+        output_budget_ats_keywords: outputBudgetAtsKeywords.trim() === "" ? null : Number(outputBudgetAtsKeywords),
+        output_budget_role_requirements: outputBudgetRoleRequirements.trim() === "" ? null : Number(outputBudgetRoleRequirements),
+        output_budget_evidence_gap_plan: outputBudgetEvidenceGapPlan.trim() === "" ? null : Number(outputBudgetEvidenceGapPlan),
+        output_budget_repair_retry: outputBudgetRepairRetry.trim() === "" ? null : Number(outputBudgetRepairRetry),
       });
       applySettings(updated);
       setSaveSuccess("Saved.");
@@ -1320,6 +1341,109 @@ function LocalLlmCard() {
               }}
             />
           </label>
+
+          <fieldset className="field" data-testid="output-budget-fieldset">
+            <legend>
+              <SettingInfo label="Output budget" id="output-budget-info">
+                Per-step limits on how many tokens the local model may generate,
+                sent as <code>num_predict</code> (Ollama-native) or{" "}
+                <code>max_tokens</code> (OpenAI-compatible). Non-null defaults
+                ensure generation is always bounded. Leave a per-step field blank
+                to use that step&apos;s built-in default. The repair-retry budget
+                auto-computes as 1.5&times; the step budget (capped at 4096) when
+                left blank.
+              </SettingInfo>
+            </legend>
+            <label className="field" htmlFor="output-budget-default-ctrl">
+              <span>Default (all steps)</span>
+              <input
+                id="output-budget-default-ctrl"
+                type="number"
+                min={1}
+                value={outputBudgetDefault}
+                data-testid="output-budget-default"
+                onChange={(e) => {
+                  setOutputBudgetDefault(Number(e.target.value));
+                  clearFeedback();
+                }}
+              />
+            </label>
+            <label className="field" htmlFor="output-budget-job-summary-ctrl">
+              <span>Job summary (default: 768)</span>
+              <input
+                id="output-budget-job-summary-ctrl"
+                type="number"
+                min={1}
+                value={outputBudgetJobSummary}
+                placeholder="768"
+                data-testid="output-budget-job-summary"
+                onChange={(e) => {
+                  setOutputBudgetJobSummary(e.target.value);
+                  clearFeedback();
+                }}
+              />
+            </label>
+            <label className="field" htmlFor="output-budget-ats-keywords-ctrl">
+              <span>ATS keywords (default: 1536)</span>
+              <input
+                id="output-budget-ats-keywords-ctrl"
+                type="number"
+                min={1}
+                value={outputBudgetAtsKeywords}
+                placeholder="1536"
+                data-testid="output-budget-ats-keywords"
+                onChange={(e) => {
+                  setOutputBudgetAtsKeywords(e.target.value);
+                  clearFeedback();
+                }}
+              />
+            </label>
+            <label className="field" htmlFor="output-budget-role-requirements-ctrl">
+              <span>Role requirements (default: 2048)</span>
+              <input
+                id="output-budget-role-requirements-ctrl"
+                type="number"
+                min={1}
+                value={outputBudgetRoleRequirements}
+                placeholder="2048"
+                data-testid="output-budget-role-requirements"
+                onChange={(e) => {
+                  setOutputBudgetRoleRequirements(e.target.value);
+                  clearFeedback();
+                }}
+              />
+            </label>
+            <label className="field" htmlFor="output-budget-evidence-gap-plan-ctrl">
+              <span>Evidence gap plan (default: 3072)</span>
+              <input
+                id="output-budget-evidence-gap-plan-ctrl"
+                type="number"
+                min={1}
+                value={outputBudgetEvidenceGapPlan}
+                placeholder="3072"
+                data-testid="output-budget-evidence-gap-plan"
+                onChange={(e) => {
+                  setOutputBudgetEvidenceGapPlan(e.target.value);
+                  clearFeedback();
+                }}
+              />
+            </label>
+            <label className="field" htmlFor="output-budget-repair-retry-ctrl">
+              <span>Repair retry (blank = 1.5× step, max 4096)</span>
+              <input
+                id="output-budget-repair-retry-ctrl"
+                type="number"
+                min={1}
+                value={outputBudgetRepairRetry}
+                placeholder="Auto (1.5× step budget, max 4096)"
+                data-testid="output-budget-repair-retry"
+                onChange={(e) => {
+                  setOutputBudgetRepairRetry(e.target.value);
+                  clearFeedback();
+                }}
+              />
+            </label>
+          </fieldset>
 
           <label className="field" htmlFor="reasoning-mode-ctrl" data-testid="reasoning-mode-select">
             <SettingInfo label="Reasoning mode" id="reasoning-mode-info">

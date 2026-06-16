@@ -48,7 +48,9 @@ from .local_llm_diagnostics import (
     OUTPUT_STATUS_CONTENT_SCHEMA_INVALID,
     OUTPUT_STATUS_CONTENT_VALID,
     OUTPUT_STATUS_THINKING_ONLY,
+    OUTPUT_STATUS_TRUNCATED,
     STATUS_FAILED,
+    STATUS_FALLBACK,
     STATUS_SUCCEEDED,
     TIMEOUT_CONNECT,
     TIMEOUT_GENERATION,
@@ -254,11 +256,27 @@ TASK_RESUME_TAILORING = "resume_tailoring"
 TASK_CLAIM_AUDIT = "claim_audit"
 TASK_RECRUITER_REVIEW = "recruiter_review"
 
-# Per-task num_predict defaults for Ollama-native structured JSON calls.
-# Two tables: ``off`` (reasoning_mode=off, think:false sent) uses smaller
-# budgets because the model doesn't spend tokens on thinking. ``allowed``
-# (reasoning_mode=allowed) uses larger budgets so the model can finish
-# thinking *and* still produce content (task 153).
+# ---- Output budget defaults (task 163) ------------------------------
+#
+# Per-step output token caps sent as ``options.num_predict`` to the Ollama
+# server (and ``max_tokens`` for the OpenAI-compatible surface). Values are
+# the recommended defaults displayed in Local LLM Settings; users can
+# override them per-step. All are non-null: unlimited output is never the
+# default, as an uncapped model can run arbitrarily long on a bad request.
+#
+# These replace the internal-only ``DEFAULT_PREFLIGHT_NUM_PREDICT`` table
+# (which was invisible to users) with user-visible and configurable settings.
+DEFAULT_OUTPUT_BUDGET_DEFAULT = 1024
+DEFAULT_OUTPUT_BUDGET_JOB_SUMMARY = 768
+DEFAULT_OUTPUT_BUDGET_ATS_KEYWORDS = 1536
+DEFAULT_OUTPUT_BUDGET_ROLE_REQUIREMENTS = 2048
+DEFAULT_OUTPUT_BUDGET_EVIDENCE_GAP_PLAN = 3072
+# Repair retry: auto-computed as step budget * 1.5, capped at 4096, unless
+# the user sets an explicit value.
+DEFAULT_OUTPUT_BUDGET_REPAIR_RETRY_MAX = 4096
+
+# Kept for backward compatibility (used when output_budget_default is not yet
+# persisted for pre-163 configs, and as a fallback for reasoning_mode=allowed).
 DEFAULT_PREFLIGHT_NUM_PREDICT: dict[str, int] = {
     TASK_JOB_SUMMARY: 512,
     TASK_ATS_KEYWORDS: 384,
@@ -380,6 +398,18 @@ class LocalLLMConfig:
     abort_on_over_budget: bool = DEFAULT_ABORT_ON_OVER_BUDGET
     api_key: Optional[str] = None
     updated_at: Optional[str] = None
+    # ---- Per-step output budget controls (task 163) ----------------------
+    # User-visible and configurable per-step ``num_predict`` caps. All have
+    # non-null defaults so generation is always bounded. ``None`` per-step
+    # means "use the default budget" (not "unlimited").
+    output_budget_default: int = DEFAULT_OUTPUT_BUDGET_DEFAULT
+    output_budget_job_summary: Optional[int] = None
+    output_budget_ats_keywords: Optional[int] = None
+    output_budget_role_requirements: Optional[int] = None
+    output_budget_evidence_gap_plan: Optional[int] = None
+    # When None, repair retry budget is auto-computed as step_budget * 1.5
+    # capped at DEFAULT_OUTPUT_BUDGET_REPAIR_RETRY_MAX.
+    output_budget_repair_retry: Optional[int] = None
 
     @property
     def context_budget(self) -> ContextBudget:
@@ -403,6 +433,44 @@ class LocalLLMConfig:
         if self.provider == PROVIDER_OLLAMA:
             return DEFAULT_OLLAMA_TIMEOUT_SECONDS
         return self.timeout_seconds
+
+    def output_budget_for_task(self, task: Optional[str]) -> int:
+        """Return the ``num_predict`` cap for ``task`` (task 163).
+
+        Priority: per-step user config → per-step constant default →
+        ``output_budget_default``. The global ``max_output_tokens`` override
+        is handled by the caller before this is called, so it is not checked
+        here.
+        """
+        _per_step_defaults: dict[str, int] = {
+            TASK_JOB_SUMMARY: DEFAULT_OUTPUT_BUDGET_JOB_SUMMARY,
+            TASK_ATS_KEYWORDS: DEFAULT_OUTPUT_BUDGET_ATS_KEYWORDS,
+            TASK_ROLE_REQUIREMENTS: DEFAULT_OUTPUT_BUDGET_ROLE_REQUIREMENTS,
+            TASK_EVIDENCE_GAP_PLAN: DEFAULT_OUTPUT_BUDGET_EVIDENCE_GAP_PLAN,
+        }
+        if task:
+            per_step = {
+                TASK_JOB_SUMMARY: self.output_budget_job_summary,
+                TASK_ATS_KEYWORDS: self.output_budget_ats_keywords,
+                TASK_ROLE_REQUIREMENTS: self.output_budget_role_requirements,
+                TASK_EVIDENCE_GAP_PLAN: self.output_budget_evidence_gap_plan,
+            }.get(task)
+            if per_step is not None:
+                return per_step
+            if task in _per_step_defaults:
+                return _per_step_defaults[task]
+        return self.output_budget_default
+
+    def repair_budget_for_task(self, task: Optional[str]) -> int:
+        """Return the ``num_predict`` cap for a repair-retry call (task 163).
+
+        When a user has configured an explicit repair budget, use it.
+        Otherwise auto-compute as 1.5 × the step budget, capped at 4096.
+        """
+        if self.output_budget_repair_retry is not None:
+            return self.output_budget_repair_retry
+        step_budget = self.output_budget_for_task(task)
+        return min(DEFAULT_OUTPUT_BUDGET_REPAIR_RETRY_MAX, round(step_budget * 1.5))
 
 
 def default_config() -> LocalLLMConfig:
@@ -432,6 +500,28 @@ def _local_provider_label(config: LocalLLMConfig) -> str:
 
 
 # ---- Persistence -----------------------------------------------------
+
+
+def _coerce_output_budget(raw: Any, default: int) -> int:
+    """Coerce a stored output budget to a positive integer, falling back to default."""
+    if raw is None:
+        return default
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        return default
+    return value if value > 0 else default
+
+
+def _coerce_optional_output_budget(raw: Any) -> Optional[int]:
+    """Coerce a stored optional output budget to a positive int or None."""
+    if raw is None:
+        return None
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        return None
+    return value if value > 0 else None
 
 
 def _load_row() -> Optional[dict[str, Any]]:
@@ -518,6 +608,24 @@ def get_config() -> LocalLLMConfig:
         ),
         api_key=api_key,
         updated_at=raw.get("updated_at"),
+        output_budget_default=_coerce_output_budget(
+            raw.get("output_budget_default"), DEFAULT_OUTPUT_BUDGET_DEFAULT
+        ),
+        output_budget_job_summary=_coerce_optional_output_budget(
+            raw.get("output_budget_job_summary")
+        ),
+        output_budget_ats_keywords=_coerce_optional_output_budget(
+            raw.get("output_budget_ats_keywords")
+        ),
+        output_budget_role_requirements=_coerce_optional_output_budget(
+            raw.get("output_budget_role_requirements")
+        ),
+        output_budget_evidence_gap_plan=_coerce_optional_output_budget(
+            raw.get("output_budget_evidence_gap_plan")
+        ),
+        output_budget_repair_retry=_coerce_optional_output_budget(
+            raw.get("output_budget_repair_retry")
+        ),
     )
 
 
@@ -541,6 +649,12 @@ def save_config(
     abort_on_over_budget: bool = DEFAULT_ABORT_ON_OVER_BUDGET,
     api_key: Optional[str] = None,
     preserve_existing_key: bool = False,
+    output_budget_default: int = DEFAULT_OUTPUT_BUDGET_DEFAULT,
+    output_budget_job_summary: Optional[int] = None,
+    output_budget_ats_keywords: Optional[int] = None,
+    output_budget_role_requirements: Optional[int] = None,
+    output_budget_evidence_gap_plan: Optional[int] = None,
+    output_budget_repair_retry: Optional[int] = None,
 ) -> LocalLLMConfig:
     """Validate and persist the local LLM config.
 
@@ -671,6 +785,12 @@ def save_config(
         "abort_on_over_budget": bool(abort_on_over_budget),
         "api_key": incoming_key,
         "updated_at": updated_at,
+        "output_budget_default": int(output_budget_default) if output_budget_default > 0 else DEFAULT_OUTPUT_BUDGET_DEFAULT,
+        "output_budget_job_summary": output_budget_job_summary,
+        "output_budget_ats_keywords": output_budget_ats_keywords,
+        "output_budget_role_requirements": output_budget_role_requirements,
+        "output_budget_evidence_gap_plan": output_budget_evidence_gap_plan,
+        "output_budget_repair_retry": output_budget_repair_retry,
     }
     serialized = json.dumps(payload, sort_keys=True)
     with SessionLocal() as session:
@@ -704,6 +824,12 @@ def save_config(
         abort_on_over_budget=bool(abort_on_over_budget),
         api_key=incoming_key,
         updated_at=updated_at,
+        output_budget_default=int(output_budget_default) if output_budget_default > 0 else DEFAULT_OUTPUT_BUDGET_DEFAULT,
+        output_budget_job_summary=output_budget_job_summary,
+        output_budget_ats_keywords=output_budget_ats_keywords,
+        output_budget_role_requirements=output_budget_role_requirements,
+        output_budget_evidence_gap_plan=output_budget_evidence_gap_plan,
+        output_budget_repair_retry=output_budget_repair_retry,
     )
 
 
@@ -772,6 +898,12 @@ def get_settings_view() -> dict[str, Any]:
         "api_key_preview": API_KEY_PREVIEW_MASK if config.api_key else "",
         "updated_at": config.updated_at,
         "task_policy": task_policy_view(),
+        "output_budget_default": config.output_budget_default,
+        "output_budget_job_summary": config.output_budget_job_summary,
+        "output_budget_ats_keywords": config.output_budget_ats_keywords,
+        "output_budget_role_requirements": config.output_budget_role_requirements,
+        "output_budget_evidence_gap_plan": config.output_budget_evidence_gap_plan,
+        "output_budget_repair_retry": config.output_budget_repair_retry,
     }
 
 
@@ -1606,6 +1738,55 @@ def _probe_failure_message(kind: str, detail: Optional[str]) -> str:
     return f"Connection test failed. {detail}"
 
 
+# ---- Truncation detection helpers (task 163) -------------------------
+
+
+def _is_truncated(request_id: Optional[str], reason: Optional[str]) -> bool:
+    """Return True when the diagnostic record indicates the output was cut off.
+
+    Checks (in order):
+    1. ``done_reason == "length"`` from the Ollama response.
+    2. ``eval_count >= num_predict`` (model hit the token cap).
+    3. The validation error is "Unterminated string" (truncated JSON) AND
+       eval_count is within 5% of num_predict.
+    """
+    if not request_id:
+        return False
+    record = diagnostics_store.get_request(request_id)
+    if record is None:
+        return False
+    if record.done_reason == "length":
+        return True
+    num_predict = record.num_predict
+    eval_count = record.eval_count
+    if num_predict and eval_count and eval_count >= num_predict:
+        return True
+    if (
+        reason
+        and "Unterminated string" in reason
+        and num_predict
+        and eval_count
+        and eval_count >= num_predict * 0.95
+    ):
+        return True
+    return False
+
+
+def _get_record_num_predict(request_id: Optional[str]) -> Optional[int]:
+    """Return the num_predict value from the diagnostic record, or None."""
+    if not request_id:
+        return None
+    record = diagnostics_store.get_request(request_id)
+    return record.num_predict if record else None
+
+
+def _store_content_preview(request_id: str, content: str) -> None:
+    """Store first/last 500 chars of generated content for truncation diagnosis (task 163)."""
+    head = content[:500]
+    tail = content[-500:] if len(content) > 500 else None
+    diagnostics_store.update_content_preview(request_id, head, tail)
+
+
 class LocalLLMClient:
     """A tiny local chat client with two provider surfaces.
 
@@ -1674,6 +1855,7 @@ class LocalLLMClient:
         task: Optional[str] = None,
         run_id: Optional[str] = None,
         estimated_input_tokens: Optional[int] = None,
+        num_predict_override: Optional[int] = None,
     ) -> LLMCallResult:
         """Send a chat-completions request and return the result."""
         prompt_text = "\n\n".join(
@@ -1722,16 +1904,15 @@ class LocalLLMClient:
 
         if self.config.provider == PROVIDER_OLLAMA:
             url = self._ollama_native_chat_url()
-            num_predict = self.config.max_output_tokens
-            if num_predict is None and task:
-                # Pick from the reasoning-mode-appropriate table. ``off`` uses
-                # the smaller bounded defaults; ``allowed`` uses larger budgets
-                # so the model can finish thinking and still produce content
-                # (task 153).
-                if self.config.reasoning_mode == REASONING_MODE_ALLOWED:
-                    num_predict = REASONING_PREFLIGHT_NUM_PREDICT_ALLOWED.get(task)
-                else:
-                    num_predict = DEFAULT_PREFLIGHT_NUM_PREDICT.get(task)
+            # Priority: caller override (e.g. repair retry) → explicit global
+            # override → per-step user budget (task 163). The per-step budget
+            # always resolves to a non-null value so generation is always bounded.
+            if num_predict_override is not None:
+                num_predict = num_predict_override
+            else:
+                num_predict = self.config.max_output_tokens
+                if num_predict is None:
+                    num_predict = self.config.output_budget_for_task(task)
             payload: dict[str, Any] = {
                 "model": self.config.model,
                 "messages": outbound_messages,
@@ -1775,9 +1956,13 @@ class LocalLLMClient:
                 payload["think"] = False
         else:
             url = self._chat_url()
-            num_predict = self.config.max_output_tokens
-            if num_predict is None and task:
-                num_predict = DEFAULT_PREFLIGHT_NUM_PREDICT.get(task)
+            # Same budget priority for the OpenAI-compatible surface (task 163).
+            if num_predict_override is not None:
+                num_predict = num_predict_override
+            else:
+                num_predict = self.config.max_output_tokens
+                if num_predict is None:
+                    num_predict = self.config.output_budget_for_task(task)
             # The OpenAI-compatible surface has no portable native
             # disable-reasoning flag, so the JSON-only instruction is carried in
             # the shared ``outbound_messages`` system message above (for every
@@ -2188,8 +2373,11 @@ class LocalLLMClient:
         """Chat and validate the reply as JSON with ``required_fields``.
 
         On a schema-validation failure the call is retried *once* with a
-        repair prompt. The returned result records ``schema_valid`` and
-        whether a repair (``repaired``) was used, and is logged.
+        repair prompt that uses a slightly larger output budget. The returned
+        result records ``schema_valid`` and whether a repair (``repaired``) was
+        used, and is logged. Truncated output (done_reason=length or eval_count
+        >= num_predict) is classified as ``output_truncated`` with a clear
+        fallback reason (task 163).
         """
         result = self.chat(
             messages,
@@ -2221,6 +2409,11 @@ class LocalLLMClient:
         if self.config.thinking_mode == THINKING_MODE_HIDE:
             result.content = cleaned
 
+        # Store bounded content preview for the first call so operators can
+        # inspect truncated JSON without seeing the full prompt (task 163).
+        if result.diagnostic_request_id and cleaned:
+            _store_content_preview(result.diagnostic_request_id, cleaned)
+
         # Thinking-only check (task 149): if the model returned reasoning but
         # no answer — empty content after stripping — that is a model-suitability
         # failure, not a generic schema error. Return now so the operator sees the
@@ -2235,6 +2428,12 @@ class LocalLLMClient:
                 diagnostics_store.update_output_status(
                     result.diagnostic_request_id, OUTPUT_STATUS_THINKING_ONLY
                 )
+                diagnostics_store.update_status(
+                    result.diagnostic_request_id,
+                    STATUS_FALLBACK,
+                    fallback_used=True,
+                    fallback_reason="local output contained only thinking and no content; deterministic fallback used",
+                )
             _log_call(result)
             return result
 
@@ -2245,7 +2444,21 @@ class LocalLLMClient:
             _log_call(result)
             return result
 
-        # One repair attempt: feed the (cleaned) bad reply back with the reason.
+        # First call produced invalid JSON: update output status before repair.
+        if result.diagnostic_request_id:
+            # Check truncation on first-call failure (task 163).
+            if _is_truncated(result.diagnostic_request_id, reason):
+                diagnostics_store.update_output_status(
+                    result.diagnostic_request_id, OUTPUT_STATUS_TRUNCATED
+                )
+            else:
+                diagnostics_store.update_output_status(
+                    result.diagnostic_request_id, OUTPUT_STATUS_CONTENT_SCHEMA_INVALID
+                )
+
+        # One repair attempt: feed the (cleaned) bad reply back with the reason,
+        # using a larger output budget so a truncation-recovery has more room.
+        repair_num_predict = self.config.repair_budget_for_task(task)
         repair_messages = [
             *messages,
             {"role": "assistant", "content": cleaned or ""},
@@ -2258,6 +2471,7 @@ class LocalLLMClient:
             task=task,
             run_id=run_id,
             estimated_input_tokens=estimated_input_tokens,
+            num_predict_override=repair_num_predict,
         )
         retry.repaired = True
         if not retry.ok:
@@ -2269,6 +2483,11 @@ class LocalLLMClient:
         cleaned_retry = strip_thinking(retry.content)
         if self.config.thinking_mode == THINKING_MODE_HIDE:
             retry.content = cleaned_retry
+
+        # Store content preview for the repair call too (task 163).
+        if retry.diagnostic_request_id and cleaned_retry:
+            _store_content_preview(retry.diagnostic_request_id, cleaned_retry)
+
         # Same thinking-only suitability check for the repair result (task 149).
         if retry.thinking_returned and not (cleaned_retry or "").strip():
             retry.schema_valid = False
@@ -2280,16 +2499,57 @@ class LocalLLMClient:
                 diagnostics_store.update_output_status(
                     retry.diagnostic_request_id, OUTPUT_STATUS_THINKING_ONLY
                 )
+                diagnostics_store.update_status(
+                    retry.diagnostic_request_id,
+                    STATUS_FALLBACK,
+                    fallback_used=True,
+                    fallback_reason="local output contained only thinking and no content; deterministic fallback used",
+                )
             _log_call(retry)
             return retry
         data2, reason2 = validate_json_payload(cleaned_retry, required_fields)
         retry.parsed = data2
         retry.schema_valid = reason2 is None
         if reason2 is not None:
-            retry.error = f"schema validation failed after repair: {reason2}"
+            # Determine the specific fallback reason (task 163).
+            is_trunc = retry.diagnostic_request_id and _is_truncated(
+                retry.diagnostic_request_id, reason2
+            )
+            if is_trunc:
+                num_predict_used = _get_record_num_predict(retry.diagnostic_request_id)
+                fallback_reason = (
+                    f"local output truncated at num_predict={num_predict_used}; "
+                    "deterministic fallback used"
+                )
+                retry.error = (
+                    f"Local LLM output was truncated at num_predict={num_predict_used} "
+                    "before valid JSON completed. Increase max output tokens or reduce "
+                    "the requested output size."
+                )
+                if retry.diagnostic_request_id:
+                    diagnostics_store.update_output_status(
+                        retry.diagnostic_request_id, OUTPUT_STATUS_TRUNCATED
+                    )
+            elif "invalid JSON" in (reason2 or ""):
+                fallback_reason = "local output was not valid JSON; deterministic fallback used"
+                retry.error = f"schema validation failed after repair: {reason2}"
+                if retry.diagnostic_request_id:
+                    diagnostics_store.update_output_status(
+                        retry.diagnostic_request_id, OUTPUT_STATUS_CONTENT_INVALID_JSON
+                    )
+            else:
+                fallback_reason = "local output parsed as JSON but failed schema validation; deterministic fallback used"
+                retry.error = f"schema validation failed after repair: {reason2}"
+                if retry.diagnostic_request_id:
+                    diagnostics_store.update_output_status(
+                        retry.diagnostic_request_id, OUTPUT_STATUS_CONTENT_SCHEMA_INVALID
+                    )
             if retry.diagnostic_request_id:
-                diagnostics_store.update_output_status(
-                    retry.diagnostic_request_id, OUTPUT_STATUS_CONTENT_SCHEMA_INVALID
+                diagnostics_store.update_status(
+                    retry.diagnostic_request_id,
+                    STATUS_FALLBACK,
+                    fallback_used=True,
+                    fallback_reason=fallback_reason,
                 )
         elif retry.diagnostic_request_id:
             diagnostics_store.update_output_status(
