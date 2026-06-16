@@ -260,4 +260,62 @@ describe("DashboardPage", () => {
       expect(screen.getByRole("alert")).toHaveTextContent(/backend exploded/i),
     );
   });
+
+  it("shows the correct local time for a tz-less in-flight run created_at timestamp", async () => {
+    // Tz-less backend timestamp — JS new Date() would treat this as local time without the fix.
+    // With the fix (parseTimestamp appends Z) it is correctly parsed as UTC.
+    const tzlessTs = "2026-05-22T11:00:01";
+    listRunsMock.mockResolvedValue([
+      {
+        ...runs[0],
+        created_at: tzlessTs,
+        started_at: tzlessTs,
+      },
+    ]);
+
+    renderPage();
+
+    await waitFor(() =>
+      expect(
+        screen.getByRole("heading", { level: 2, name: /application cockpit/i }),
+      ).toBeInTheDocument(),
+    );
+
+    // The fix parses as UTC (appends Z), so the displayed time must match Date("...Z").toLocaleString().
+    // In a non-UTC timezone, new Date("...") (no Z) differs from new Date("...Z"), proving the fix matters.
+    const expectedTime = new Date(`${tzlessTs}Z`).toLocaleString();
+    expect(document.body.textContent).toContain(expectedTime);
+  });
+
+  it("shows 'just now' for a tz-less activity run created_at that is moments old", async () => {
+    // Produce a tz-less string that represents 2026-05-22T14:00:00 UTC.
+    const tzlessCreatedAt = "2026-05-22T14:00:00";
+    // Spy on Date.now() to return 10 seconds after that UTC instant.
+    // Using spyOn (not useFakeTimers) so waitFor's setTimeout still works.
+    const frozenNow = new Date("2026-05-22T14:00:10Z").getTime();
+    const nowSpy = vi.spyOn(Date, "now").mockReturnValue(frozenNow);
+
+    listRunsMock.mockResolvedValue([
+      {
+        ...runs[0],
+        // tz-less created_at — without the fix JS treats it as local time;
+        // in a non-UTC timezone the diff is off by the UTC offset → "Nh ago" instead of "just now".
+        created_at: tzlessCreatedAt,
+        started_at: tzlessCreatedAt,
+      },
+    ]);
+
+    renderPage();
+
+    await waitFor(() =>
+      expect(
+        screen.getByRole("heading", { level: 2, name: /application cockpit/i }),
+      ).toBeInTheDocument(),
+    );
+
+    // Recent activity for the tailoring run must show "just now", not "Nh ago".
+    expect(screen.getAllByText("just now").length).toBeGreaterThan(0);
+
+    nowSpy.mockRestore();
+  });
 });
