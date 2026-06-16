@@ -7,3 +7,5 @@ export { SettingsGroup } from "./SettingsGroup";
 export { Button, ButtonLink } from "./Button";
 export type { ButtonVariant, ButtonSize } from "./Button";
 export { Toolbar, ToolbarGroup, FilterChips } from "./Toolbar";
+export { SettingInfo } from "./SettingInfo";
+export type { SettingInfoProps } from "./SettingInfo";
