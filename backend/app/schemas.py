@@ -125,6 +125,20 @@ class JobRead(_ORMModel):
     updated_at: datetime
 
 
+# ---- Job evidence selection (task 157, ADR-011) ----
+
+class JobEvidenceSelectionRead(BaseModel):
+    """Persisted evidence-source selection for a job workspace."""
+
+    evidence_source_ids: list[str]
+
+
+class JobEvidenceSelectionUpdate(BaseModel):
+    """Write payload for updating a job's persisted evidence-source selection."""
+
+    evidence_source_ids: list[str]
+
+
 # ---- MasterResume ----
 
 class MasterResumeCreate(BaseModel):
