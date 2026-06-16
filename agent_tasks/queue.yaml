@@ -3229,7 +3229,7 @@ tasks:
     file: "agent_tasks/163-add-local-llm-output-budget-and-request-details.md"
     branch: "agent/163-add-local-llm-output-budget-and-request-details"
     worktree: "agent-163-add-local-llm-output-budget-and-request-details"
-    status: "ready"
+    status: "done"
     depends_on: []
     verification:
       - "python -m pytest backend/tests/test_local_llm.py"
