@@ -34,7 +34,7 @@ import type {
   MasterResume,
 } from "../api";
 import { extractApiDetail } from "../lib/api-errors";
-import { Button, PageHeader, SettingsGroup } from "../components/ui";
+import { Button, PageHeader, SettingInfo, SettingsGroup } from "../components/ui";
 
 const DEFAULT_REDIRECT_URI = "http://localhost:8000/gmail/oauth/callback";
 const DEFAULT_TOKEN_PATH = "candidate_context/gmail/token.json";
@@ -999,9 +999,26 @@ function LocalLlmCard() {
             </select>
           </label>
 
-          <label className="field">
-            <span>Local LLM endpoint</span>
+          <label className="field" htmlFor="local-llm-endpoint-ctrl">
+            <SettingInfo label="Local LLM endpoint" id="local-llm-endpoint-info">
+              {provider === "ollama" ? (
+                <>
+                  Ollama provider: use the server base URL like{" "}
+                  <code>http://localhost:11434</code>. The backend calls Ollama&apos;s
+                  native <code>/api/chat</code> endpoint.
+                </>
+              ) : (
+                <>
+                  OpenAI-compatible provider: use a base URL like{" "}
+                  <code>http://localhost:11434/v1</code> (the backend appends{" "}
+                  <code>/chat/completions</code>). For Ollama&apos;s
+                  OpenAI-compatible surface the base URL <strong>must</strong>{" "}
+                  include <code>/v1</code>.
+                </>
+              )}
+            </SettingInfo>
             <input
+              id="local-llm-endpoint-ctrl"
               type="text"
               value={baseUrl}
               placeholder={
@@ -1017,23 +1034,6 @@ function LocalLlmCard() {
               }}
             />
           </label>
-          <p className="settings-helper">
-            {provider === "ollama" ? (
-              <>
-                Ollama provider: use the server base URL like{" "}
-                <code>http://localhost:11434</code>. The backend calls Ollama&apos;s
-                native <code>/api/chat</code> endpoint.
-              </>
-            ) : (
-              <>
-                OpenAI-compatible provider: use a base URL like{" "}
-                <code>http://localhost:11434/v1</code> (the backend appends{" "}
-                <code>/chat/completions</code>). For Ollama&apos;s
-                OpenAI-compatible surface the base URL <strong>must</strong>{" "}
-                include <code>/v1</code>.
-              </>
-            )}
-          </p>
 
           <label className="field">
             <span>Model name</span>
@@ -1218,7 +1218,12 @@ function LocalLlmCard() {
           </label>
 
           <label className="field">
-            <span>JobApplicator context budget</span>
+            <SettingInfo label="JobApplicator context budget" id="context-budget-info">
+              This budget only changes how JobApplicator sizes its prompts. It
+              does not change the running model server&apos;s context window —
+              the server keeps its own context unless configured separately
+              (e.g. Ollama <code>num_ctx</code>).
+            </SettingInfo>
             <input
               type="number"
               min={512}
@@ -1231,12 +1236,6 @@ function LocalLlmCard() {
               }}
             />
           </label>
-          <p className="settings-helper">
-            This budget only changes how JobApplicator sizes its prompts. It
-            does not change the running model server&apos;s context window —
-            the server keeps its own context unless configured separately
-            (e.g. Ollama <code>num_ctx</code>).
-          </p>
 
           <label className="field">
             <span>Reserved output tokens</span>
@@ -1268,9 +1267,14 @@ function LocalLlmCard() {
 
           {provider === "ollama" ? (
             <>
-              <label className="field">
-                <span>Ollama context length (num_ctx, optional)</span>
+              <label className="field" htmlFor="num-ctx-ctrl">
+                <SettingInfo label="Ollama context length (num_ctx, optional)" id="num-ctx-info">
+                  Sets the Ollama server&apos;s running context length so the
+                  model actually runs at that size. Leave blank to keep the
+                  server&apos;s own default.
+                </SettingInfo>
                 <input
+                  id="num-ctx-ctrl"
                   type="number"
                   min={1}
                   value={numCtx}
@@ -1281,11 +1285,6 @@ function LocalLlmCard() {
                   }}
                 />
               </label>
-              <p className="settings-helper">
-                Sets the Ollama server&apos;s running context length so the
-                model actually runs at that size. Leave blank to keep the
-                server&apos;s own default.
-              </p>
             </>
           ) : null}
 
@@ -1301,9 +1300,16 @@ function LocalLlmCard() {
             </p>
           ) : null}
 
-          <label className="field">
-            <span>Max output tokens (optional)</span>
+          <label className="field" htmlFor="max-output-tokens-ctrl">
+            <SettingInfo label="Max output tokens (optional)" id="max-output-tokens-info">
+              Optional cap on how much a local model may generate per call, sent
+              as the provider&apos;s own field — Ollama <code>num_predict</code> /
+              OpenAI-compatible <code>max_tokens</code>. It bounds generation at
+              the source before the deterministic fallback. Leave blank to use the
+              server&apos;s own limit.
+            </SettingInfo>
             <input
+              id="max-output-tokens-ctrl"
               type="number"
               min={1}
               value={maxOutputTokens}
@@ -1314,17 +1320,19 @@ function LocalLlmCard() {
               }}
             />
           </label>
-          <p className="settings-helper">
-            Optional cap on how much a local model may generate per call, sent
-            as the provider&apos;s own field — Ollama <code>num_predict</code> /
-            OpenAI-compatible <code>max_tokens</code>. It bounds generation at
-            the source before the deterministic fallback. Leave blank to use the
-            server&apos;s own limit.
-          </p>
 
-          <label className="field" data-testid="reasoning-mode-select">
-            <span>Reasoning mode</span>
+          <label className="field" htmlFor="reasoning-mode-ctrl" data-testid="reasoning-mode-select">
+            <SettingInfo label="Reasoning mode" id="reasoning-mode-info">
+              For Ollama-native requests, <strong>Off</strong> sends top-level{" "}
+              <code>think: false</code>. This is different from the Ollama CLI{" "}
+              <code>--hidethinking</code> flag — that hides thinking in the CLI
+              but does not automatically apply to HTTP API calls.{" "}
+              <strong>Allowed</strong> lets the model reason freely; larger{" "}
+              <code>num_predict</code> budgets are used automatically so the
+              model can finish thinking and still produce content.
+            </SettingInfo>
             <select
+              id="reasoning-mode-ctrl"
               value={reasoningMode}
               onChange={(e) => {
                 setReasoningMode(e.target.value);
@@ -1335,18 +1343,15 @@ function LocalLlmCard() {
               <option value="allowed">Allowed</option>
             </select>
           </label>
-          <p className="settings-helper">
-            For Ollama-native requests, <strong>Off</strong> sends top-level{" "}
-            <code>think: false</code>. This is different from the Ollama CLI{" "}
-            <code>--hidethinking</code> flag — that hides thinking in the CLI
-            but does not automatically apply to HTTP API calls.{" "}
-            <strong>Allowed</strong> lets the model reason freely; larger{" "}
-            <code>num_predict</code> budgets are used automatically so the
-            model can finish thinking and still produce content.
-          </p>
 
           <fieldset className="field" data-testid="thinking-mode-fieldset">
-            <legend>Reasoning output handling</legend>
+            <legend>
+              <SettingInfo label="Reasoning output handling" id="thinking-mode-info">
+                Controls how <code>&lt;think&gt;</code> blocks in content are handled.{" "}
+                <strong>Strip</strong> removes them before JSON parsing.{" "}
+                <strong>Hide</strong> additionally keeps them out of logs and artifacts.
+              </SettingInfo>
+            </legend>
             <label className="field-inline">
               <input
                 type="radio"
@@ -1387,11 +1392,6 @@ function LocalLlmCard() {
               <span>No thinking (legacy)</span>
             </label>
           </fieldset>
-          <p className="settings-helper">
-            Controls how <code>&lt;think&gt;</code> blocks in content are handled.{" "}
-            <strong>Strip</strong> removes them before JSON parsing.{" "}
-            <strong>Hide</strong> additionally keeps them out of logs and artifacts.
-          </p>
 
           <dl className="run-meta">
             <dt>JobApplicator context budget</dt>
