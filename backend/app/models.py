@@ -163,6 +163,10 @@ class Job(Base):
     created_from_capture_id: Mapped[Optional[str]] = mapped_column(
         String(36), ForeignKey("job_captures.id"), nullable=True
     )
+    # Task 157 (ADR-011): ordered list of selected evidence-source ids stored
+    # as JSON text. NULL on pre-existing rows; always surfaced as list[str]
+    # via the ``evidence_source_ids`` property below.
+    evidence_selection: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_now)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_now, onupdate=_now
@@ -179,6 +183,21 @@ class Job(Base):
     applications: Mapped[list["Application"]] = relationship(
         back_populates="job", cascade="all, delete-orphan"
     )
+
+    @property
+    def evidence_source_ids(self) -> list[str]:
+        """Decode ``evidence_selection`` JSON text into a list of string ids.
+
+        Returns an empty list when the column is NULL, empty, or invalid JSON.
+        Stale ids are retained; callers resolve them against live sources.
+        """
+        if not self.evidence_selection:
+            return []
+        try:
+            decoded = json.loads(self.evidence_selection)
+        except (TypeError, ValueError):
+            return []
+        return decoded if isinstance(decoded, list) else []
 
 
 class MasterResume(Base):

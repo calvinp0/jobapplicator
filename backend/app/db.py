@@ -144,11 +144,18 @@ def ensure_runtime_columns() -> None:
         # Task 110: Jobs carry the same canonical/source URL pair as the
         # capture they were promoted from so the workspace UI can show the
         # clean URL while keeping the original recoverable.
+        # Task 157 (ADR-011): ``evidence_selection`` stores the per-job
+        # evidence-source selection as a JSON-encoded list of string ids.
+        # NULL on pre-existing rows; the model property normalizes to [].
         for col_name, ddl in (
             ("source_url", "ALTER TABLE jobs ADD COLUMN source_url VARCHAR(2048)"),
             (
                 "canonical_url",
                 "ALTER TABLE jobs ADD COLUMN canonical_url VARCHAR(2048)",
+            ),
+            (
+                "evidence_selection",
+                "ALTER TABLE jobs ADD COLUMN evidence_selection TEXT",
             ),
         ):
             if col_name not in existing_job_cols:
