@@ -3185,7 +3185,7 @@ tasks:
     file: "agent_tasks/160-frontend-activity-monitor-local-time.md"
     branch: "agent/160-frontend-activity-monitor-local-time"
     worktree: "agent-160-frontend-activity-monitor-local-time"
-    status: "ready"
+    status: "done"
     depends_on: []
     verification:
       - "cd frontend && npm test -- --run"
