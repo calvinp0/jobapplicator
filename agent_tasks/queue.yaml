@@ -3113,7 +3113,7 @@ tasks:
     file: "agent_tasks/156-adr-per-job-evidence-selection.md"
     branch: "agent/156-adr-per-job-evidence-selection"
     worktree: "agent-156-adr-per-job-evidence-selection"
-    status: "ready"
+    status: "done"
     depends_on: []
     verification:
       - "test -f docs/adr/011-per-job-evidence-selection.md"
@@ -3130,7 +3130,7 @@ tasks:
     file: "agent_tasks/157-backend-job-evidence-selection-model.md"
     branch: "agent/157-backend-job-evidence-selection-model"
     worktree: "agent-157-backend-job-evidence-selection-model"
-    status: "planned"
+    status: "ready"
     depends_on:
       - "156-adr-per-job-evidence-selection"
     verification:
