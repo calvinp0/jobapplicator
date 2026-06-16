@@ -3166,7 +3166,7 @@ tasks:
     file: "agent_tasks/159-frontend-remember-job-evidence-selection.md"
     branch: "agent/159-frontend-remember-job-evidence-selection"
     worktree: "agent-159-frontend-remember-job-evidence-selection"
-    status: "ready"
+    status: "done"
     depends_on:
       - "158-backend-job-evidence-selection-api"
     verification:
