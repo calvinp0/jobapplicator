@@ -3179,3 +3179,51 @@ tasks:
       - "frontend/src/test/**"
       - "agent_tasks/159-frontend-remember-job-evidence-selection.md"
       - "agent_tasks/queue.yaml"
+
+  - id: "160-frontend-activity-monitor-local-time"
+    title: "Fix activity monitor relative time for tz-less timestamps"
+    file: "agent_tasks/160-frontend-activity-monitor-local-time.md"
+    branch: "agent/160-frontend-activity-monitor-local-time"
+    worktree: "agent-160-frontend-activity-monitor-local-time"
+    status: "ready"
+    depends_on: []
+    verification:
+      - "cd frontend && npm test -- --run"
+      - "cd frontend && npm run build"
+    allowed_paths:
+      - "frontend/src/components/activity/ActivityItem.tsx"
+      - "frontend/src/test/activityItem.test.tsx"
+      - "agent_tasks/160-frontend-activity-monitor-local-time.md"
+      - "agent_tasks/queue.yaml"
+
+  - id: "161-frontend-dashboard-inflight-run-local-time"
+    title: "Fix dashboard in-flight and recent timestamps for tz-less values"
+    file: "agent_tasks/161-frontend-dashboard-inflight-run-local-time.md"
+    branch: "agent/161-frontend-dashboard-inflight-run-local-time"
+    worktree: "agent-161-frontend-dashboard-inflight-run-local-time"
+    status: "ready"
+    depends_on: []
+    verification:
+      - "cd frontend && npm test -- --run"
+      - "cd frontend && npm run build"
+    allowed_paths:
+      - "frontend/src/pages/DashboardPage.tsx"
+      - "frontend/src/test/dashboardPage.test.tsx"
+      - "agent_tasks/161-frontend-dashboard-inflight-run-local-time.md"
+      - "agent_tasks/queue.yaml"
+
+  - id: "162-frontend-gmail-evidence-local-time"
+    title: "Fix Gmail evidence timestamps for tz-less values"
+    file: "agent_tasks/162-frontend-gmail-evidence-local-time.md"
+    branch: "agent/162-frontend-gmail-evidence-local-time"
+    worktree: "agent-162-frontend-gmail-evidence-local-time"
+    status: "ready"
+    depends_on: []
+    verification:
+      - "cd frontend && npm test -- --run"
+      - "cd frontend && npm run build"
+    allowed_paths:
+      - "frontend/src/components/GmailEvidence.tsx"
+      - "frontend/src/test/gmailEvidence.test.tsx"
+      - "agent_tasks/162-frontend-gmail-evidence-local-time.md"
+      - "agent_tasks/queue.yaml"
