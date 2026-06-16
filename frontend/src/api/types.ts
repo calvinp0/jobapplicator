@@ -1053,3 +1053,10 @@ export interface GmailOAuthSettingsUpdate {
   gmail_token_path?: string | null;
   preserve_existing_secret?: boolean;
 }
+
+// Per-job evidence-source selection (task 157/158/159).
+// Mirrors the { "evidence_source_ids": [...] } shape from
+// GET/PUT /jobs/{job_id}/evidence-selection.
+export interface JobEvidenceSelection {
+  evidence_source_ids: string[];
+}
