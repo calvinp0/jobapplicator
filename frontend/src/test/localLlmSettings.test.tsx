@@ -222,6 +222,7 @@ describe("SettingsPage – Local LLM card", () => {
 
     const endpoint = within(card).getByLabelText(
       /local llm endpoint/i,
+      { selector: "input" },
     ) as HTMLInputElement;
     const model = within(card).getByLabelText(/model name/i) as HTMLInputElement;
 
@@ -344,7 +345,7 @@ describe("SettingsPage – Local LLM card", () => {
     expect(enabled.checked).toBe(true);
 
     expect(
-      (within(card).getByLabelText(/local llm endpoint/i) as HTMLInputElement)
+      (within(card).getByLabelText(/local llm endpoint/i, { selector: "input" }) as HTMLInputElement)
         .value,
     ).toBe("http://localhost:1234/v1");
     expect(
@@ -390,6 +391,7 @@ describe("SettingsPage – Local LLM card", () => {
   });
 
   it("labels the budget control honestly and explains the distinction", async () => {
+    const user = userEvent.setup();
     renderPage();
     const card = await waitFor(() => getCard());
 
@@ -398,6 +400,11 @@ describe("SettingsPage – Local LLM card", () => {
     expect(
       within(card).queryByLabelText(/context window tokens/i),
     ).toBeNull();
+    // Explanation is in the callout — reveal it first.
+    const trigger = within(card).getByRole("button", {
+      name: /about jobapplicator context budget/i,
+    });
+    await user.hover(trigger);
     expect(
       within(card).getByText(
         /does not change the running model server/i,
@@ -458,23 +465,23 @@ describe("SettingsPage – Local LLM card", () => {
 
     // Default provider is openai_compatible: no num_ctx control.
     expect(
-      within(card).queryByLabelText(/ollama context length/i),
+      within(card).queryByLabelText(/ollama context length/i, { selector: "input" }),
     ).toBeNull();
 
     await user.selectOptions(
-      within(card).getByLabelText(/provider/i),
+      within(card).getByLabelText(/provider/i, { selector: "select" }),
       "ollama",
     );
     expect(
-      within(card).getByLabelText(/ollama context length/i),
+      within(card).getByLabelText(/ollama context length/i, { selector: "input" }),
     ).toBeInTheDocument();
 
     await user.selectOptions(
-      within(card).getByLabelText(/provider/i),
+      within(card).getByLabelText(/provider/i, { selector: "select" }),
       "openai_compatible",
     );
     expect(
-      within(card).queryByLabelText(/ollama context length/i),
+      within(card).queryByLabelText(/ollama context length/i, { selector: "input" }),
     ).toBeNull();
   });
 
@@ -492,6 +499,7 @@ describe("SettingsPage – Local LLM card", () => {
 
     const numCtxInput = within(card).getByLabelText(
       /ollama context length/i,
+      { selector: "input" },
     ) as HTMLInputElement;
     expect(numCtxInput.value).toBe("16384");
 
@@ -517,7 +525,7 @@ describe("SettingsPage – Local LLM card", () => {
     renderPage();
     const card = await waitFor(() => getCard());
 
-    await user.clear(within(card).getByLabelText(/ollama context length/i));
+    await user.clear(within(card).getByLabelText(/ollama context length/i, { selector: "input" }));
     await user.click(within(card).getByRole("button", { name: /^save$/i }));
 
     await waitFor(() =>
@@ -540,6 +548,7 @@ describe("SettingsPage – Local LLM card", () => {
 
     const maxOutputInput = within(card).getByLabelText(
       /max output tokens/i,
+      { selector: "input" },
     ) as HTMLInputElement;
     expect(maxOutputInput.value).toBe("512");
 
@@ -567,7 +576,7 @@ describe("SettingsPage – Local LLM card", () => {
     renderPage();
     const card = await waitFor(() => getCard());
 
-    await user.clear(within(card).getByLabelText(/max output tokens/i));
+    await user.clear(within(card).getByLabelText(/max output tokens/i, { selector: "input" }));
     await user.click(within(card).getByRole("button", { name: /^save$/i }));
 
     await waitFor(() =>
@@ -579,12 +588,18 @@ describe("SettingsPage – Local LLM card", () => {
   });
 
   it("explains the max output tokens field maps to the provider-native cap", async () => {
+    const user = userEvent.setup();
     renderPage();
     const card = await waitFor(() => getCard());
 
     expect(
-      within(card).getByLabelText(/max output tokens/i),
+      within(card).getByLabelText(/max output tokens/i, { selector: "input" }),
     ).toBeInTheDocument();
+    // Explanation is in the callout — reveal it first.
+    const trigger = within(card).getByRole("button", {
+      name: /about max output tokens/i,
+    });
+    await user.hover(trigger);
     expect(
       within(card).getAllByText(/num_predict/i).length,
     ).toBeGreaterThan(0);
@@ -670,7 +685,7 @@ describe("SettingsPage – Local LLM card", () => {
     ).toHaveTextContent(/cannot verify the server.s real context/i);
 
     await user.selectOptions(
-      within(card).getByLabelText(/provider/i),
+      within(card).getByLabelText(/provider/i, { selector: "select" }),
       "ollama",
     );
     expect(within(card).queryByTestId("openai-context-note")).toBeNull();
@@ -823,7 +838,7 @@ describe("SettingsPage – Local LLM card", () => {
     ).toBeNull();
 
     await user.selectOptions(
-      within(card).getByLabelText(/provider/i),
+      within(card).getByLabelText(/provider/i, { selector: "select" }),
       "ollama",
     );
     expect(within(card).getByTestId("local-llm-pull")).toBeInTheDocument();
@@ -1155,6 +1170,7 @@ describe("SettingsPage – Local LLM card", () => {
 
     const selectEl = within(card).getByLabelText(
       /reasoning mode/i,
+      { selector: "select" },
     ) as HTMLSelectElement;
     expect(selectEl).toBeInTheDocument();
     expect(selectEl.value).toBe("off");
@@ -1174,6 +1190,7 @@ describe("SettingsPage – Local LLM card", () => {
 
     const selectEl = within(card).getByLabelText(
       /reasoning mode/i,
+      { selector: "select" },
     ) as HTMLSelectElement;
     expect(selectEl.value).toBe("allowed");
   });
@@ -1187,7 +1204,7 @@ describe("SettingsPage – Local LLM card", () => {
     renderPage();
     const card = await waitFor(() => getCard());
 
-    const selectEl = within(card).getByLabelText(/reasoning mode/i);
+    const selectEl = within(card).getByLabelText(/reasoning mode/i, { selector: "select" });
     await user.selectOptions(selectEl, "allowed");
     await user.click(within(card).getByRole("button", { name: /^save$/i }));
 
@@ -1200,13 +1217,41 @@ describe("SettingsPage – Local LLM card", () => {
   });
 
   it("shows helper text explaining top-level think:false and --hidethinking distinction", async () => {
+    const user = userEvent.setup();
     renderPage();
     const card = await waitFor(() => getCard());
 
-    // The helper text must mention top-level think: false (the API param).
+    // Explanation is in the Reasoning mode callout — reveal it first.
+    const trigger = within(card).getByRole("button", {
+      name: /about reasoning mode/i,
+    });
+    await user.hover(trigger);
+    // The callout must mention top-level think: false (the API param).
     expect(within(card).getByText(/think: false/i)).toBeInTheDocument();
     // It must also mention --hidethinking to distinguish it from the CLI flag.
     expect(within(card).getByText(/--hidethinking/i)).toBeInTheDocument();
+  });
+
+  it("Reasoning mode explanation is in a hover callout, not visible by default", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const card = await waitFor(() => getCard());
+
+    const trigger = within(card).getByRole("button", {
+      name: /about reasoning mode/i,
+    });
+    // Callout is hidden before any interaction.
+    const calloutId = trigger.getAttribute("aria-describedby")!;
+    const callout = document.getElementById(calloutId)!;
+    expect(callout).toHaveAttribute("hidden");
+    expect(within(card).queryByRole("tooltip")).toBeNull();
+
+    // Hovering the trigger reveals the callout with the explanation.
+    await user.hover(trigger);
+    expect(callout).not.toHaveAttribute("hidden");
+    expect(within(card).getByRole("tooltip")).toBeInTheDocument();
+    expect(callout).toHaveTextContent(/think: false/i);
+    expect(callout).toHaveTextContent(/--hidethinking/i);
   });
 
   // ---- JSON API probe (task 153) ----
