@@ -3230,8 +3230,7 @@ tasks:
     branch: "agent/163-add-local-llm-output-budget-and-request-details"
     worktree: "agent-163-add-local-llm-output-budget-and-request-details"
     status: "ready"
-    depends_on:
-      - "162-fix-ollama-thinking-and-json-probe"
+    depends_on: []
     verification:
       - "python -m pytest backend/tests/test_local_llm.py"
       - "python -m pytest backend/tests"
