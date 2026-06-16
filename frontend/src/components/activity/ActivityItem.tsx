@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
 import type { ActivityItem as ActivityItemModel } from "../../api";
+import { parseTimestamp } from "../../lib/workflow";
 
 /**
  * Coarse "time since" label for an activity row. Kept deliberately fuzzy
@@ -9,8 +10,9 @@ import type { ActivityItem as ActivityItemModel } from "../../api";
  */
 function elapsedLabel(startedAt?: string | null): string | null {
   if (!startedAt) return null;
-  const started = new Date(startedAt).getTime();
-  if (Number.isNaN(started)) return null;
+  const parsed = parseTimestamp(startedAt);
+  if (!parsed) return null;
+  const started = parsed.getTime();
   const diffMs = Date.now() - started;
   if (diffMs < 0) return null;
   const mins = Math.floor(diffMs / 60_000);
