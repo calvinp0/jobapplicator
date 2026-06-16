@@ -3107,3 +3107,75 @@ tasks:
       - "frontend/src/test/llmProviderSettings.test.tsx"
       - "agent_tasks/155-local-llm-settings-hover-callouts.md"
       - "agent_tasks/queue.yaml"
+
+  - id: "156-adr-per-job-evidence-selection"
+    title: "Add ADR-011 for per-job evidence-source selection persistence"
+    file: "agent_tasks/156-adr-per-job-evidence-selection.md"
+    branch: "agent/156-adr-per-job-evidence-selection"
+    worktree: "agent-156-adr-per-job-evidence-selection"
+    status: "ready"
+    depends_on: []
+    verification:
+      - "test -f docs/adr/011-per-job-evidence-selection.md"
+      - "grep -q ADR-004 docs/adr/011-per-job-evidence-selection.md"
+      - "grep -q ADR-006 docs/adr/011-per-job-evidence-selection.md"
+      - "grep -qi per-job docs/adr/011-per-job-evidence-selection.md"
+    allowed_paths:
+      - "docs/adr/011-per-job-evidence-selection.md"
+      - "agent_tasks/156-adr-per-job-evidence-selection.md"
+      - "agent_tasks/queue.yaml"
+
+  - id: "157-backend-job-evidence-selection-model"
+    title: "Add backend model and schema for per-job evidence selection"
+    file: "agent_tasks/157-backend-job-evidence-selection-model.md"
+    branch: "agent/157-backend-job-evidence-selection-model"
+    worktree: "agent-157-backend-job-evidence-selection-model"
+    status: "planned"
+    depends_on:
+      - "156-adr-per-job-evidence-selection"
+    verification:
+      - "python -m pytest backend/tests"
+      - "python -m pytest"
+    allowed_paths:
+      - "backend/app/models.py"
+      - "backend/app/schemas.py"
+      - "backend/app/db.py"
+      - "backend/tests/**"
+      - "agent_tasks/157-backend-job-evidence-selection-model.md"
+      - "agent_tasks/queue.yaml"
+
+  - id: "158-backend-job-evidence-selection-api"
+    title: "Add backend API to read and update a job's evidence selection"
+    file: "agent_tasks/158-backend-job-evidence-selection-api.md"
+    branch: "agent/158-backend-job-evidence-selection-api"
+    worktree: "agent-158-backend-job-evidence-selection-api"
+    status: "planned"
+    depends_on:
+      - "157-backend-job-evidence-selection-model"
+    verification:
+      - "python -m pytest backend/tests/test_api.py"
+      - "python -m pytest"
+    allowed_paths:
+      - "backend/app/routers/jobs.py"
+      - "backend/tests/**"
+      - "agent_tasks/158-backend-job-evidence-selection-api.md"
+      - "agent_tasks/queue.yaml"
+
+  - id: "159-frontend-remember-job-evidence-selection"
+    title: "Remember each job's evidence-source selection in the workspace"
+    file: "agent_tasks/159-frontend-remember-job-evidence-selection.md"
+    branch: "agent/159-frontend-remember-job-evidence-selection"
+    worktree: "agent-159-frontend-remember-job-evidence-selection"
+    status: "planned"
+    depends_on:
+      - "158-backend-job-evidence-selection-api"
+    verification:
+      - "cd frontend && npm test -- --run"
+      - "cd frontend && npm run build"
+    allowed_paths:
+      - "frontend/src/pages/JobDetailPage.tsx"
+      - "frontend/src/api/index.ts"
+      - "frontend/src/api/types.ts"
+      - "frontend/src/test/**"
+      - "agent_tasks/159-frontend-remember-job-evidence-selection.md"
+      - "agent_tasks/queue.yaml"
