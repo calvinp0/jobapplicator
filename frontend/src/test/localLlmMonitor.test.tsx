@@ -234,6 +234,147 @@ describe("LocalLlmMonitorPage", () => {
     expect(screen.queryByTestId("local-llm-suitability-warning")).not.toBeInTheDocument();
   });
 
+  it("shows Thinking control, Transport status, and Output status in live generation", async () => {
+    const withStatuses = {
+      ...activeRequest,
+      think_sent: true,
+      transport_status: "completed",
+      output_status: "content_valid",
+    };
+    getLocalLlmDiagnosticsMock.mockResolvedValue(
+      snapshot({
+        active_request: withStatuses,
+        active_requests: [withStatuses],
+        recent_requests: [withStatuses],
+      }),
+    );
+    renderMonitor();
+
+    const live = await screen.findByTestId("local-llm-live-generation");
+    expect(within(live).getByText("Thinking control")).toBeInTheDocument();
+    expect(within(live).getByText("top-level think:false sent")).toBeInTheDocument();
+    expect(within(live).getByText("Transport status")).toBeInTheDocument();
+    expect(within(live).getByText("completed")).toBeInTheDocument();
+    expect(within(live).getByText("Output status")).toBeInTheDocument();
+    expect(within(live).getByText("content_valid")).toBeInTheDocument();
+  });
+
+  it("shows 'not sent' for Thinking control when think_sent is false", async () => {
+    const withoutThink = {
+      ...activeRequest,
+      think_sent: false,
+      transport_status: "completed",
+      output_status: "thinking_only",
+    };
+    getLocalLlmDiagnosticsMock.mockResolvedValue(
+      snapshot({
+        active_request: withoutThink,
+        active_requests: [withoutThink],
+        recent_requests: [withoutThink],
+      }),
+    );
+    renderMonitor();
+
+    const live = await screen.findByTestId("local-llm-live-generation");
+    expect(within(live).getByText("not sent")).toBeInTheDocument();
+    expect(within(live).getByText("thinking_only")).toBeInTheDocument();
+  });
+
+  it("shows task status and transport/output status in the recent requests table", async () => {
+    const req = {
+      ...activeRequest,
+      status: "fallback",
+      think_sent: false,
+      transport_status: "completed",
+      output_status: "thinking_only",
+    };
+    getLocalLlmDiagnosticsMock.mockResolvedValue(
+      snapshot({
+        active_request: req,
+        active_requests: [req],
+        recent_requests: [req],
+      }),
+    );
+    renderMonitor();
+
+    const table = await screen.findByTestId("local-llm-recent-requests");
+    expect(within(table).getByText("fallback")).toBeInTheDocument();
+    expect(within(table).getByText("completed")).toBeInTheDocument();
+    expect(within(table).getByText("thinking_only")).toBeInTheDocument();
+    // The table header labels match the spec
+    expect(within(table).getByText("Task status")).toBeInTheDocument();
+    expect(within(table).getByText("Transport")).toBeInTheDocument();
+    expect(within(table).getByText("Output")).toBeInTheDocument();
+  });
+
+  it("shows the suitability warning clearly for a thinking-only fallback", async () => {
+    const thinkingOnly = {
+      ...activeRequest,
+      thinking_detected: true,
+      content_detected: false,
+      think_sent: false,
+      transport_status: "completed",
+      output_status: "thinking_only",
+      status: "fallback",
+      fallback_reason:
+        "model emitted reasoning but no content; use Reasoning mode: off or increase num_predict",
+    };
+    getLocalLlmDiagnosticsMock.mockResolvedValue(
+      snapshot({
+        active_request: thinkingOnly,
+        active_requests: [thinkingOnly],
+        recent_requests: [thinkingOnly],
+      }),
+    );
+    renderMonitor();
+
+    const active = await screen.findByTestId("local-llm-active-request");
+    const warning = within(active).getByTestId("local-llm-suitability-warning");
+    expect(warning).toHaveAttribute("role", "alert");
+    expect(warning.textContent).toMatch(/reasoning mode/i);
+  });
+
+  it("deduplicates 'thinking stream started' per request_id even with different event_ids", async () => {
+    const thinkingEvents = [
+      {
+        event_id: "chunk-event-1",
+        request_id: activeRequest.request_id,
+        run_id: "run-1",
+        step: "ats_keywords",
+        created_at: "2026-06-15T09:14:53Z",
+        message: "thinking stream started",
+        kind: "info",
+      },
+      {
+        event_id: "chunk-event-2",
+        request_id: activeRequest.request_id,
+        run_id: "run-1",
+        step: "ats_keywords",
+        created_at: "2026-06-15T09:14:54Z",
+        message: "thinking stream started",
+        kind: "info",
+      },
+      {
+        event_id: "chunk-event-3",
+        request_id: activeRequest.request_id,
+        run_id: "run-1",
+        step: "ats_keywords",
+        created_at: "2026-06-15T09:14:55Z",
+        message: "thinking stream started",
+        kind: "info",
+      },
+    ];
+    getLocalLlmDiagnosticsMock.mockResolvedValue(
+      snapshot({ recent_events: thinkingEvents }),
+    );
+    renderMonitor();
+
+    const timeline = await screen.findByTestId("local-llm-event-timeline");
+    const items = within(timeline).getAllByText("thinking stream started");
+    // Despite 3 events (all with different event_ids), only one is rendered.
+    expect(items).toHaveLength(1);
+  });
+
   it("deduplicates events with the same event_id in the timeline", async () => {
     const dupeEvents = [
       {

@@ -17,6 +17,7 @@ import {
   listMasterResumes,
   pullLocalLlmModel,
   resetLocalData,
+  runLocalLlmJsonProbe,
   setGmailOAuthSettings,
   setLlmProviderSetting,
   setLocalLlmSettings,
@@ -27,6 +28,7 @@ import type {
   GmailOAuthSettings,
   GmailStatusResponse,
   LlmProvider,
+  LocalLlmJsonProbeResult,
   LocalLlmPullEvent,
   LocalLlmSettings,
   MasterResume,
@@ -580,9 +582,12 @@ function LocalLlmCard() {
   // Optional output cap (task 140). Same blank-means-unset string handling as
   // numCtx so an empty field round-trips as null ("use the server's limit").
   const [maxOutputTokens, setMaxOutputTokens] = useState("");
-  // Reasoning control (task 151). Unknown/missing backend values fall back to
+  // Reasoning control (task 131). Unknown/missing backend values fall back to
   // the safe default so the form never breaks on a future enum extension.
   const [thinkingMode, setThinkingMode] = useState("strip_thinking");
+  // Reasoning mode (task 153): off (default) sends top-level think:false;
+  // allowed lets the model reason freely.
+  const [reasoningMode, setReasoningMode] = useState("off");
   const [allowCompression, setAllowCompression] = useState(true);
   const [allowFallback, setAllowFallback] = useState(true);
   const [abortOnOverBudget, setAbortOnOverBudget] = useState(false);
@@ -620,6 +625,12 @@ function LocalLlmCard() {
   // only "Confirm pull" sends the request. ``pullStatus`` / ``pullProgress``
   // are driven by the streamed progress events; ``pullResult`` is the terminal
   // state; ``pullError`` carries a request-level failure (e.g. a 409 refusal).
+  // JSON API probe (task 153). ``isProbing`` while the request is in-flight;
+  // ``probeResult`` holds the last result; ``probeError`` a request-level error.
+  const [isProbing, setIsProbing] = useState(false);
+  const [probeResult, setProbeResult] = useState<LocalLlmJsonProbeResult | null>(null);
+  const [probeError, setProbeError] = useState<string | null>(null);
+
   const [pullConfirming, setPullConfirming] = useState(false);
   const [isPulling, setIsPulling] = useState(false);
   const [pullStatus, setPullStatus] = useState<string | null>(null);
@@ -664,6 +675,10 @@ function LocalLlmCard() {
     const knownModes = ["strip_thinking", "hide_thinking", "no_thinking"];
     setThinkingMode(
       knownModes.includes(data.thinking_mode) ? data.thinking_mode : "strip_thinking",
+    );
+    const knownReasoningModes = ["off", "allowed"];
+    setReasoningMode(
+      knownReasoningModes.includes(data.reasoning_mode) ? data.reasoning_mode : "off",
     );
     setAllowCompression(data.allow_compression ?? true);
     setAllowFallback(data.allow_fallback ?? true);
@@ -733,6 +748,7 @@ function LocalLlmCard() {
         num_ctx: parsedNumCtx,
         max_output_tokens: parsedMaxOutputTokens,
         thinking_mode: thinkingMode,
+        reasoning_mode: reasoningMode,
         allow_compression: allowCompression,
         allow_fallback: allowFallback,
         abort_on_over_budget: abortOnOverBudget,
@@ -830,6 +846,20 @@ function LocalLlmCard() {
       setModelsError(extractApiDetail(err));
     } finally {
       setIsListingModels(false);
+    }
+  }
+
+  async function handleRunJsonProbe() {
+    setIsProbing(true);
+    setProbeResult(null);
+    setProbeError(null);
+    try {
+      const result = await runLocalLlmJsonProbe();
+      setProbeResult(result);
+    } catch (err: unknown) {
+      setProbeError(extractApiDetail(err));
+    } finally {
+      setIsProbing(false);
     }
   }
 
@@ -1292,8 +1322,31 @@ function LocalLlmCard() {
             server&apos;s own limit.
           </p>
 
-          <fieldset className="field" data-testid="reasoning-mode-fieldset">
-            <legend>Reasoning control</legend>
+          <label className="field" data-testid="reasoning-mode-select">
+            <span>Reasoning mode</span>
+            <select
+              value={reasoningMode}
+              onChange={(e) => {
+                setReasoningMode(e.target.value);
+                clearFeedback();
+              }}
+            >
+              <option value="off">Off (default)</option>
+              <option value="allowed">Allowed</option>
+            </select>
+          </label>
+          <p className="settings-helper">
+            For Ollama-native requests, <strong>Off</strong> sends top-level{" "}
+            <code>think: false</code>. This is different from the Ollama CLI{" "}
+            <code>--hidethinking</code> flag — that hides thinking in the CLI
+            but does not automatically apply to HTTP API calls.{" "}
+            <strong>Allowed</strong> lets the model reason freely; larger{" "}
+            <code>num_predict</code> budgets are used automatically so the
+            model can finish thinking and still produce content.
+          </p>
+
+          <fieldset className="field" data-testid="thinking-mode-fieldset">
+            <legend>Reasoning output handling</legend>
             <label className="field-inline">
               <input
                 type="radio"
@@ -1305,7 +1358,7 @@ function LocalLlmCard() {
                   clearFeedback();
                 }}
               />
-              <span>Allowed (default)</span>
+              <span>Strip (default)</span>
             </label>
             <label className="field-inline">
               <input
@@ -1318,7 +1371,7 @@ function LocalLlmCard() {
                   clearFeedback();
                 }}
               />
-              <span>Hidden</span>
+              <span>Hide</span>
             </label>
             <label className="field-inline">
               <input
@@ -1331,17 +1384,13 @@ function LocalLlmCard() {
                   clearFeedback();
                 }}
               />
-              <span>Disabled (best-effort)</span>
+              <span>No thinking (legacy)</span>
             </label>
           </fieldset>
           <p className="settings-helper">
-            <strong>Allowed</strong> is the safe default — the model may reason;
-            reasoning text is stripped before JSON parsing.{" "}
-            <strong>Hidden</strong> additionally keeps reasoning out of logs and
-            persisted artifacts. <strong>Disabled</strong> asks the model not to
-            reason (best-effort — a reasoning-tuned model may still emit a
-            thinking block; stripping is the reliable backstop regardless of
-            this setting).
+            Controls how <code>&lt;think&gt;</code> blocks in content are handled.{" "}
+            <strong>Strip</strong> removes them before JSON parsing.{" "}
+            <strong>Hide</strong> additionally keeps them out of logs and artifacts.
           </p>
 
           <dl className="run-meta">
@@ -1518,10 +1567,101 @@ function LocalLlmCard() {
             >
               {isTesting ? "Testing…" : "Test connection"}
             </button>
+            <button
+              type="button"
+              onClick={handleRunJsonProbe}
+              disabled={isProbing}
+              data-testid="run-json-probe-button"
+            >
+              {isProbing ? "Probing…" : "Run JSON API probe"}
+            </button>
             <button type="submit" disabled={isSaving}>
               {isSaving ? "Saving…" : "Save"}
             </button>
           </div>
+
+          {probeError ? (
+            <p role="alert" className="error" data-testid="probe-error">
+              {probeError}
+            </p>
+          ) : null}
+
+          {probeResult ? (
+            <div
+              className="local-llm-probe-result"
+              data-testid="json-probe-result"
+            >
+              <h4>JSON API probe</h4>
+              <section>
+                <h5>Request</h5>
+                <dl className="monitor-fields">
+                  <div className="monitor-field"><dt>Provider</dt><dd>{probeResult.provider}</dd></div>
+                  <div className="monitor-field"><dt>Endpoint</dt><dd>{probeResult.endpoint_host} {probeResult.endpoint_path}</dd></div>
+                  <div className="monitor-field"><dt>Model</dt><dd>{probeResult.model}</dd></div>
+                  <div className="monitor-field"><dt>Stream</dt><dd>{probeResult.stream ? "true" : "false"}</dd></div>
+                  <div className="monitor-field"><dt>Top-level think</dt><dd>{probeResult.think_sent ? "false" : "not sent"}</dd></div>
+                  {probeResult.num_ctx != null ? <div className="monitor-field"><dt>num_ctx</dt><dd>{probeResult.num_ctx}</dd></div> : null}
+                  <div className="monitor-field"><dt>num_predict</dt><dd>{probeResult.num_predict}</dd></div>
+                  <div className="monitor-field"><dt>temperature</dt><dd>{probeResult.temperature}</dd></div>
+                </dl>
+              </section>
+              <section>
+                <h5>HTTP</h5>
+                <dl className="monitor-fields">
+                  <div className="monitor-field"><dt>Status</dt><dd>{probeResult.http_status != null ? `${probeResult.http_status}` : "—"}</dd></div>
+                  <div className="monitor-field"><dt>Reached server</dt><dd>{probeResult.reached_server ? "yes" : "no"}</dd></div>
+                  <div className="monitor-field"><dt>Completed</dt><dd>{probeResult.completed ? "yes" : "no"}</dd></div>
+                  <div className="monitor-field"><dt>Done reason</dt><dd>{probeResult.done_reason ?? "—"}</dd></div>
+                  {probeResult.total_duration_ms != null ? (
+                    <div className="monitor-field"><dt>Total duration</dt><dd>{(probeResult.total_duration_ms / 1000).toFixed(2)}s</dd></div>
+                  ) : null}
+                </dl>
+              </section>
+              <section>
+                <h5>Response fields</h5>
+                <dl className="monitor-fields">
+                  <div className="monitor-field"><dt>message.thinking</dt><dd>{probeResult.thinking_present ? "present" : "absent"}</dd></div>
+                  <div className="monitor-field"><dt>message.content</dt><dd>{probeResult.content_present ? "present" : "empty"}</dd></div>
+                  <div className="monitor-field"><dt>content length</dt><dd>{probeResult.content_length} chars</dd></div>
+                  <div className="monitor-field"><dt>content JSON valid</dt><dd>{probeResult.content_json_valid ? "yes" : "no"}</dd></div>
+                </dl>
+              </section>
+              {probeResult.parsed_content ? (
+                <section>
+                  <h5>Parsed content</h5>
+                  <pre className="probe-json">{JSON.stringify(probeResult.parsed_content, null, 2)}</pre>
+                </section>
+              ) : null}
+              {(probeResult.prompt_eval_count != null || probeResult.eval_count != null) ? (
+                <section>
+                  <h5>Metrics</h5>
+                  <dl className="monitor-fields">
+                    {probeResult.prompt_eval_count != null ? <div className="monitor-field"><dt>prompt_eval_count</dt><dd>{probeResult.prompt_eval_count}</dd></div> : null}
+                    {probeResult.eval_count != null ? <div className="monitor-field"><dt>eval_count</dt><dd>{probeResult.eval_count}</dd></div> : null}
+                    {probeResult.prompt_eval_duration_ms != null ? <div className="monitor-field"><dt>prompt_eval_duration</dt><dd>{(probeResult.prompt_eval_duration_ms / 1000).toFixed(2)}s</dd></div> : null}
+                    {probeResult.eval_duration_ms != null ? <div className="monitor-field"><dt>eval_duration</dt><dd>{(probeResult.eval_duration_ms / 1000).toFixed(2)}s</dd></div> : null}
+                  </dl>
+                </section>
+              ) : null}
+              <section>
+                <h5>Conclusion</h5>
+                <p className="probe-conclusion">{probeResult.conclusion}</p>
+              </section>
+              <section>
+                <h5>Copy curl command</h5>
+                <pre className="probe-curl">{probeResult.curl_command}</pre>
+                <button
+                  type="button"
+                  data-testid="copy-curl-button"
+                  onClick={() => {
+                    void navigator.clipboard.writeText(probeResult.curl_command);
+                  }}
+                >
+                  Copy curl command
+                </button>
+              </section>
+            </div>
+          ) : null}
         </form>
       )}
     </section>

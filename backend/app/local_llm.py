@@ -44,12 +44,19 @@ from .context_budget import (
 )
 from .db import SessionLocal
 from .local_llm_diagnostics import (
+    OUTPUT_STATUS_CONTENT_INVALID_JSON,
+    OUTPUT_STATUS_CONTENT_SCHEMA_INVALID,
+    OUTPUT_STATUS_CONTENT_VALID,
+    OUTPUT_STATUS_THINKING_ONLY,
     STATUS_FAILED,
     STATUS_SUCCEEDED,
     TIMEOUT_CONNECT,
     TIMEOUT_GENERATION,
     TIMEOUT_READ,
     TIMEOUT_STALLED,
+    TRANSPORT_STATUS_COMPLETED,
+    TRANSPORT_STATUS_FAILED,
+    TRANSPORT_STATUS_TIMEOUT,
     diagnostics_store,
 )
 from .llm_providers import CLAUDE_CODE_PROVIDER_ID
@@ -101,12 +108,9 @@ OLLAMA_STREAM_IDLE_TIMEOUT_ENV = "LOCAL_LLM_OLLAMA_STREAM_IDLE_TIMEOUT_SECONDS"
 # prose makes :func:`validate_json_payload` fail and discards an otherwise
 # usable answer. ``thinking_mode`` controls how that reasoning is handled:
 #
-# - ``no_thinking``  — ask the model not to reason at all. Best-effort only:
-#   for the Ollama-native provider we send the documented ``think: false``
-#   option. (The "reply with ONLY the JSON object, no reasoning" system prompt
-#   is no longer special to this mode — every structured call now carries it
-#   regardless of ``thinking_mode``; see ``_JSON_ONLY_SYSTEM_PROMPT``.) A
-#   reasoning-tuned model may ignore both, so the strip step below is the
+# - ``no_thinking``  — ask the model not to reason at all. Kept for backward
+#   compatibility; superseded by ``reasoning_mode`` (task 153) for the
+#   Ollama-native top-level ``think: false`` signal. Stripping is still the
 #   reliable backstop.
 # - ``strip_thinking`` — allow the model to think but remove the thinking
 #   text from the content *before* parsing. This is the safe default.
@@ -126,6 +130,30 @@ SUPPORTED_THINKING_MODES = (
 # Default to stripping so existing users recover reasoning-model answers
 # without reconfiguring.
 DEFAULT_THINKING_MODE = THINKING_MODE_STRIP
+
+# ---- Reasoning mode (task 153) ---------------------------------------
+#
+# ``reasoning_mode`` is the user-facing setting that controls whether
+# Ollama-native structured JSON calls send a top-level ``think: false``
+# flag. This is separate from ``thinking_mode``, which governs how
+# ``<think>`` blocks in the *content* are handled after the fact.
+#
+# - ``off`` (default) — send top-level ``think: false`` for Ollama-native
+#   structured JSON tasks. This is the fast, predictable path: the model
+#   spends no budget on reasoning and returns content directly. Different
+#   from the Ollama CLI ``--hidethinking`` flag (which hides thinking in the
+#   CLI but does not automatically apply to HTTP API calls).
+# - ``allowed`` — do not send ``think: false``; the model may reason. Use
+#   larger ``num_predict`` budgets to avoid a thinking-only output where the
+#   model exhausts its budget on reasoning before producing content.
+#
+# Note: ``think: false`` must be a **top-level** sibling of ``model``,
+# ``messages``, and ``stream`` in the Ollama ``/api/chat`` request. Placing
+# it under ``options`` has no effect and produces thinking-only output.
+REASONING_MODE_OFF = "off"
+REASONING_MODE_ALLOWED = "allowed"
+SUPPORTED_REASONING_MODES = (REASONING_MODE_OFF, REASONING_MODE_ALLOWED)
+DEFAULT_REASONING_MODE = REASONING_MODE_OFF
 
 # Removes ``<think>...</think>`` and the ``<thinking>...</thinking>`` variant,
 # case-insensitively and across newlines (``DOTALL``). The closing tag is
@@ -194,6 +222,17 @@ def _normalize_thinking_mode(raw: Any) -> str:
     return DEFAULT_THINKING_MODE
 
 
+def _normalize_reasoning_mode(raw: Any) -> str:
+    """Coerce a stored/incoming reasoning mode to a known value (task 153).
+
+    A missing or unrecognized value falls back to ``off`` so a fresh install
+    or hand-edited settings row sends ``think: false`` by default.
+    """
+    if isinstance(raw, str) and raw in SUPPORTED_REASONING_MODES:
+        return raw
+    return DEFAULT_REASONING_MODE
+
+
 # ---- Task policy -----------------------------------------------------
 #
 # Task ids are the canonical strings recorded in run metadata. The risk
@@ -215,11 +254,23 @@ TASK_RESUME_TAILORING = "resume_tailoring"
 TASK_CLAIM_AUDIT = "claim_audit"
 TASK_RECRUITER_REVIEW = "recruiter_review"
 
+# Per-task num_predict defaults for Ollama-native structured JSON calls.
+# Two tables: ``off`` (reasoning_mode=off, think:false sent) uses smaller
+# budgets because the model doesn't spend tokens on thinking. ``allowed``
+# (reasoning_mode=allowed) uses larger budgets so the model can finish
+# thinking *and* still produce content (task 153).
 DEFAULT_PREFLIGHT_NUM_PREDICT: dict[str, int] = {
     TASK_JOB_SUMMARY: 512,
     TASK_ATS_KEYWORDS: 384,
-    TASK_ROLE_REQUIREMENTS: 512,
-    TASK_EVIDENCE_GAP_PLAN: 768,
+    TASK_ROLE_REQUIREMENTS: 768,
+    TASK_EVIDENCE_GAP_PLAN: 1024,
+}
+
+REASONING_PREFLIGHT_NUM_PREDICT_ALLOWED: dict[str, int] = {
+    TASK_JOB_SUMMARY: 1536,
+    TASK_ATS_KEYWORDS: 1536,
+    TASK_ROLE_REQUIREMENTS: 2048,
+    TASK_EVIDENCE_GAP_PLAN: 3072,
 }
 
 RISK_LOW = "low"
@@ -321,6 +372,9 @@ class LocalLLMConfig:
     # stripping ``<think>`` blocks before JSON parsing so a reasoning model's
     # structured answer is recovered instead of discarded (task 131).
     thinking_mode: str = DEFAULT_THINKING_MODE
+    # Whether Ollama-native structured JSON calls send top-level ``think: false``
+    # (task 153). ``off`` (default) sends it; ``allowed`` does not.
+    reasoning_mode: str = DEFAULT_REASONING_MODE
     allow_compression: bool = DEFAULT_ALLOW_COMPRESSION
     allow_fallback: bool = DEFAULT_ALLOW_FALLBACK
     abort_on_over_budget: bool = DEFAULT_ABORT_ON_OVER_BUDGET
@@ -454,6 +508,7 @@ def get_config() -> LocalLLMConfig:
         num_ctx=num_ctx,
         max_output_tokens=max_output_tokens,
         thinking_mode=_normalize_thinking_mode(raw.get("thinking_mode")),
+        reasoning_mode=_normalize_reasoning_mode(raw.get("reasoning_mode")),
         allow_compression=bool(
             raw.get("allow_compression", DEFAULT_ALLOW_COMPRESSION)
         ),
@@ -480,6 +535,7 @@ def save_config(
     num_ctx: Optional[int] = None,
     max_output_tokens: Optional[int] = None,
     thinking_mode: str = DEFAULT_THINKING_MODE,
+    reasoning_mode: str = DEFAULT_REASONING_MODE,
     allow_compression: bool = DEFAULT_ALLOW_COMPRESSION,
     allow_fallback: bool = DEFAULT_ALLOW_FALLBACK,
     abort_on_over_budget: bool = DEFAULT_ABORT_ON_OVER_BUDGET,
@@ -578,6 +634,16 @@ def save_config(
             + ", ".join(SUPPORTED_THINKING_MODES)
         )
 
+    # ``reasoning_mode`` controls whether Ollama-native structured JSON calls
+    # send top-level ``think: false`` (task 153). An empty value falls back to
+    # ``off``; an unrecognized value is a hard error.
+    reasoning_mode = (reasoning_mode or "").strip() or DEFAULT_REASONING_MODE
+    if reasoning_mode not in SUPPORTED_REASONING_MODES:
+        raise LocalLLMValidationError(
+            f"unsupported reasoning_mode {reasoning_mode!r}; supported: "
+            + ", ".join(SUPPORTED_REASONING_MODES)
+        )
+
     # Resolve the API key: an empty incoming key with preserve flag keeps
     # whatever was previously stored.
     incoming_key = (api_key or "").strip() or None
@@ -599,6 +665,7 @@ def save_config(
         "num_ctx": num_ctx,
         "max_output_tokens": max_output_tokens,
         "thinking_mode": thinking_mode,
+        "reasoning_mode": reasoning_mode,
         "allow_compression": bool(allow_compression),
         "allow_fallback": bool(allow_fallback),
         "abort_on_over_budget": bool(abort_on_over_budget),
@@ -631,6 +698,7 @@ def save_config(
         num_ctx=num_ctx,
         max_output_tokens=max_output_tokens,
         thinking_mode=thinking_mode,
+        reasoning_mode=reasoning_mode,
         allow_compression=bool(allow_compression),
         allow_fallback=bool(allow_fallback),
         abort_on_over_budget=bool(abort_on_over_budget),
@@ -696,6 +764,7 @@ def get_settings_view() -> dict[str, Any]:
         "num_ctx": config.num_ctx,
         "max_output_tokens": config.max_output_tokens,
         "thinking_mode": config.thinking_mode,
+        "reasoning_mode": config.reasoning_mode,
         "allow_compression": config.allow_compression,
         "allow_fallback": config.allow_fallback,
         "abort_on_over_budget": config.abort_on_over_budget,
@@ -784,10 +853,12 @@ def validate_json_payload(
 def _repair_prompt(required_fields: list[str], reason: str) -> str:
     fields = ", ".join(required_fields)
     return (
-        "Your previous reply was not valid. Reason: "
-        f"{reason}. Reply again with ONLY a single JSON object containing "
-        f"these required fields: {fields}. Do not include any prose, "
-        "markdown fences, or explanation."
+        "Your previous response was invalid for this schema.\n\n"
+        f"Validation error:\n{reason}\n\n"
+        f"Required fields: {fields}\n\n"
+        "Return corrected JSON only.\n"
+        "Do not include markdown.\n"
+        "Do not include prose."
     )
 
 
@@ -1652,8 +1723,15 @@ class LocalLLMClient:
         if self.config.provider == PROVIDER_OLLAMA:
             url = self._ollama_native_chat_url()
             num_predict = self.config.max_output_tokens
-            if num_predict is None and task in DEFAULT_PREFLIGHT_NUM_PREDICT:
-                num_predict = DEFAULT_PREFLIGHT_NUM_PREDICT[task or ""]
+            if num_predict is None and task:
+                # Pick from the reasoning-mode-appropriate table. ``off`` uses
+                # the smaller bounded defaults; ``allowed`` uses larger budgets
+                # so the model can finish thinking and still produce content
+                # (task 153).
+                if self.config.reasoning_mode == REASONING_MODE_ALLOWED:
+                    num_predict = REASONING_PREFLIGHT_NUM_PREDICT_ALLOWED.get(task)
+                else:
+                    num_predict = DEFAULT_PREFLIGHT_NUM_PREDICT.get(task)
             payload: dict[str, Any] = {
                 "model": self.config.model,
                 "messages": outbound_messages,
@@ -1666,6 +1744,10 @@ class LocalLLMClient:
             # is created once and shared — a cap set alongside num_ctx and a
             # structured-call temperature yield a single options block carrying
             # every applicable key.
+            # IMPORTANT: ``think`` must NOT go here; it must be a top-level key
+            # (sibling of ``model``/``messages``/``stream``). Putting it under
+            # ``options`` has no effect and causes the model to spend the full
+            # budget on thinking (task 153).
             options: dict[str, Any] = {}
             if self.config.num_ctx is not None:
                 options["num_ctx"] = self.config.num_ctx
@@ -1682,20 +1764,20 @@ class LocalLLMClient:
                 # than OpenAI's ``response_format``; ``"json"`` is the
                 # supported structured-output value.
                 payload["format"] = "json"
-            # No-thinking: Ollama's native API accepts a top-level ``think``
-            # flag that asks the model not to emit reasoning. This is a
-            # provider-specific option that only the Ollama-native surface
-            # understands, so it is sent *only* here. Disabling reasoning is
-            # best-effort — a reasoning-tuned model may ignore it — so the
-            # strip step in ``chat_json`` remains the reliable backstop
-            # (task 131).
-            if self.config.thinking_mode == THINKING_MODE_NO_THINKING:
+            # Reasoning mode: when ``off``, send top-level ``think: false`` to
+            # ask Ollama not to emit reasoning. This is a top-level key — NOT
+            # under ``options`` — and only applies to the Ollama-native surface.
+            # ``reasoning_mode == "allowed"`` omits the flag so the model may
+            # reason freely (task 153). Disabling reasoning is best-effort — a
+            # reasoning-tuned model may ignore it — so the strip step in
+            # ``chat_json`` remains the reliable backstop.
+            if self.config.reasoning_mode == REASONING_MODE_OFF:
                 payload["think"] = False
         else:
             url = self._chat_url()
             num_predict = self.config.max_output_tokens
-            if num_predict is None and task in DEFAULT_PREFLIGHT_NUM_PREDICT:
-                num_predict = DEFAULT_PREFLIGHT_NUM_PREDICT[task or ""]
+            if num_predict is None and task:
+                num_predict = DEFAULT_PREFLIGHT_NUM_PREDICT.get(task)
             # The OpenAI-compatible surface has no portable native
             # disable-reasoning flag, so the JSON-only instruction is carried in
             # the shared ``outbound_messages`` system message above (for every
@@ -1731,6 +1813,11 @@ class LocalLLMClient:
         )
 
         start = time.monotonic()
+        think_sent_flag = (
+            self.config.provider == PROVIDER_OLLAMA
+            and self.config.reasoning_mode == REASONING_MODE_OFF
+            and response_format is not None
+        )
         diagnostic = diagnostics_store.create_request(
             run_id=run_id,
             step=task,
@@ -1750,6 +1837,7 @@ class LocalLLMClient:
                 DEFAULT_JSON_TEMPERATURE if response_format is not None else None
             ),
             stream=self.config.provider == PROVIDER_OLLAMA,
+            think_sent=think_sent_flag,
         )
         try:
             if self.config.provider == PROVIDER_OLLAMA:
@@ -1773,6 +1861,7 @@ class LocalLLMClient:
                 diagnostic.request_id,
                 status=STATUS_FAILED,
                 error=f"HTTP {exc.code} from {url}: {exc.reason}",
+                transport_status=TRANSPORT_STATUS_FAILED,
             )
             return LLMCallResult(
                 ok=False,
@@ -1803,6 +1892,7 @@ class LocalLLMClient:
                 status=STATUS_FAILED,
                 error=msg,
                 timeout_kind=timeout_kind,
+                transport_status=TRANSPORT_STATUS_FAILED,
             )
             return LLMCallResult(
                 ok=False,
@@ -1825,6 +1915,7 @@ class LocalLLMClient:
                 status=STATUS_FAILED,
                 error=error,
                 timeout_kind=TIMEOUT_STALLED,
+                transport_status=TRANSPORT_STATUS_TIMEOUT,
             )
             return LLMCallResult(
                 ok=False,
@@ -1876,6 +1967,7 @@ class LocalLLMClient:
                 status=STATUS_FAILED,
                 error=error,
                 timeout_kind=timeout_kind,
+                transport_status=TRANSPORT_STATUS_TIMEOUT,
             )
             return LLMCallResult(
                 ok=False,
@@ -1891,6 +1983,7 @@ class LocalLLMClient:
                 diagnostic.request_id,
                 status=STATUS_FAILED,
                 error=f"invalid response from {url}: {exc}",
+                transport_status=TRANSPORT_STATUS_FAILED,
             )
             return LLMCallResult(
                 ok=False,
@@ -1909,6 +2002,8 @@ class LocalLLMClient:
                 diagnostic.request_id,
                 status=STATUS_FAILED,
                 error="response missing choices[0].message.content",
+                transport_status=TRANSPORT_STATUS_COMPLETED,
+                output_status="content_empty",
             )
             return LLMCallResult(
                 ok=False,
@@ -1937,6 +2032,8 @@ class LocalLLMClient:
         diagnostics_store.complete_request(
             diagnostic.request_id,
             status=STATUS_SUCCEEDED,
+            transport_status=TRANSPORT_STATUS_COMPLETED,
+            output_status=OUTPUT_STATUS_CONTENT_VALID,
         )
         return LLMCallResult(
             ok=True,
@@ -2135,6 +2232,9 @@ class LocalLLMClient:
                 diagnostics_store.record_suitability_warning(
                     result.diagnostic_request_id, THINKING_WITHOUT_CONTENT_WARNING
                 )
+                diagnostics_store.update_output_status(
+                    result.diagnostic_request_id, OUTPUT_STATUS_THINKING_ONLY
+                )
             _log_call(result)
             return result
 
@@ -2177,6 +2277,9 @@ class LocalLLMClient:
                 diagnostics_store.record_suitability_warning(
                     retry.diagnostic_request_id, THINKING_WITHOUT_CONTENT_WARNING
                 )
+                diagnostics_store.update_output_status(
+                    retry.diagnostic_request_id, OUTPUT_STATUS_THINKING_ONLY
+                )
             _log_call(retry)
             return retry
         data2, reason2 = validate_json_payload(cleaned_retry, required_fields)
@@ -2184,6 +2287,14 @@ class LocalLLMClient:
         retry.schema_valid = reason2 is None
         if reason2 is not None:
             retry.error = f"schema validation failed after repair: {reason2}"
+            if retry.diagnostic_request_id:
+                diagnostics_store.update_output_status(
+                    retry.diagnostic_request_id, OUTPUT_STATUS_CONTENT_SCHEMA_INVALID
+                )
+        elif retry.diagnostic_request_id:
+            diagnostics_store.update_output_status(
+                retry.diagnostic_request_id, OUTPUT_STATUS_CONTENT_VALID
+            )
         _log_call(retry)
         return retry
 
@@ -2439,3 +2550,255 @@ class LocalLLMClient:
             latency_ms=result.latency_ms,
             error=result.error,
         )
+
+
+# ---- JSON API probe (task 153) ---------------------------------------
+
+
+_PROBE_MESSAGE_CONTENT = 'Return only this JSON: {"ok": true}'
+_PROBE_NUM_PREDICT = 128
+
+
+@dataclass
+class JsonProbeResult:
+    """Result of a raw JSON API probe against an Ollama-native endpoint.
+
+    The probe sends a minimal ``{"ok": true}`` request and records transport
+    status, whether thinking/content were present, and whether the content
+    was valid JSON. The ``curl_command`` is a sanitized equivalent suitable
+    for copying to a terminal — it never contains API keys, resume content,
+    or authorization headers.
+    """
+
+    provider: str
+    endpoint_host: str
+    endpoint_path: str
+    model: str
+    stream: bool
+    think_sent: bool
+    num_ctx: Optional[int]
+    num_predict: int
+    temperature: int
+    http_status: Optional[int]
+    reached_server: bool
+    completed: bool
+    done_reason: Optional[str]
+    total_duration_ms: Optional[int]
+    thinking_present: bool
+    content_present: bool
+    content_length: int
+    content_json_valid: bool
+    parsed_content: Optional[dict[str, Any]]
+    prompt_eval_count: Optional[int]
+    eval_count: Optional[int]
+    prompt_eval_duration_ms: Optional[int]
+    eval_duration_ms: Optional[int]
+    conclusion: str
+    curl_command: str
+    error: Optional[str] = None
+    error_kind: Optional[str] = None
+
+
+def _probe_curl_command(
+    endpoint_url: str,
+    model: str,
+    *,
+    think_sent: bool,
+    num_ctx: Optional[int],
+    num_predict: int,
+    temperature: int,
+) -> str:
+    """Build a sanitized curl command for the probe request.
+
+    Never includes API keys, authorization headers, resume content, or
+    full prompt text — only the minimal safe probe payload.
+    """
+    options: dict[str, Any] = {"num_predict": num_predict, "temperature": temperature}
+    if num_ctx is not None:
+        options["num_ctx"] = num_ctx
+    payload: dict[str, Any] = {
+        "model": model,
+        "messages": [{"role": "user", "content": _PROBE_MESSAGE_CONTENT}],
+        "stream": False,
+        "options": options,
+    }
+    if think_sent:
+        payload["think"] = False
+    import shlex
+    body = json.dumps(payload)
+    return (
+        f"curl {shlex.quote(endpoint_url)}\\\n"
+        f"  -H 'Content-Type: application/json'\\\n"
+        f"  -d '{body}'"
+    )
+
+
+def run_json_probe(config: Optional[LocalLLMConfig] = None) -> JsonProbeResult:
+    """Run a minimal JSON API probe against the configured Ollama endpoint.
+
+    Sends a tiny safe request (``Return only this JSON: {"ok": true}``) using
+    the current config's reasoning_mode and options. Returns a structured
+    result covering transport status, thinking/content detection, JSON
+    validity, and a sanitized curl command (task 153).
+
+    Only supported for the Ollama-native provider. Never includes resume
+    content, API keys, or authorization headers in the curl command.
+    """
+    cfg = config if config is not None else get_config()
+
+    base = cfg.base_url.rstrip("/")
+    if base.endswith("/v1"):
+        base = base[: -len("/v1")]
+    endpoint_url = f"{base}/api/chat"
+    from .local_llm_diagnostics import split_endpoint
+    endpoint_host, endpoint_path = split_endpoint(endpoint_url)
+
+    think_sent = cfg.reasoning_mode == REASONING_MODE_OFF
+    num_ctx = cfg.num_ctx
+    num_predict = _PROBE_NUM_PREDICT
+    temperature = DEFAULT_JSON_TEMPERATURE
+
+    curl_cmd = _probe_curl_command(
+        endpoint_url,
+        cfg.model,
+        think_sent=think_sent,
+        num_ctx=num_ctx,
+        num_predict=num_predict,
+        temperature=temperature,
+    )
+
+    options: dict[str, Any] = {"num_predict": num_predict, "temperature": temperature}
+    if num_ctx is not None:
+        options["num_ctx"] = num_ctx
+    payload: dict[str, Any] = {
+        "model": cfg.model,
+        "messages": [{"role": "user", "content": _PROBE_MESSAGE_CONTENT}],
+        "stream": False,
+        "options": options,
+    }
+    if think_sent:
+        payload["think"] = False
+
+    headers: dict[str, str] = {}
+    if cfg.api_key:
+        headers["Authorization"] = f"Bearer {cfg.api_key}"
+
+    http_status: Optional[int] = None
+    reached_server = False
+    completed = False
+    done_reason: Optional[str] = None
+    total_duration_ms: Optional[int] = None
+    thinking_present = False
+    content_present = False
+    content_length = 0
+    content_json_valid = False
+    parsed_content: Optional[dict[str, Any]] = None
+    prompt_eval_count: Optional[int] = None
+    eval_count: Optional[int] = None
+    prompt_eval_duration_ms: Optional[int] = None
+    eval_duration_ms: Optional[int] = None
+    error: Optional[str] = None
+    error_kind: Optional[str] = None
+
+    start = time.monotonic()
+    try:
+        body = _post_json(
+            endpoint_url,
+            payload,
+            headers=headers,
+            timeout=float(cfg.effective_timeout_seconds),
+        )
+        reached_server = True
+        elapsed_ms = int((time.monotonic() - start) * 1000)
+        http_status = 200
+
+        if isinstance(body, dict):
+            completed = True
+            done_reason = body.get("done_reason")
+            total_ns = _coerce_optional_int(body.get("total_duration"))
+            total_duration_ms = round(total_ns / 1e6) if total_ns else elapsed_ms
+            prompt_eval_count = _coerce_optional_int(body.get("prompt_eval_count"))
+            eval_count = _coerce_optional_int(body.get("eval_count"))
+            peval_ns = _coerce_optional_int(body.get("prompt_eval_duration"))
+            prompt_eval_duration_ms = round(peval_ns / 1e6) if peval_ns else None
+            eval_ns = _coerce_optional_int(body.get("eval_duration"))
+            eval_duration_ms = round(eval_ns / 1e6) if eval_ns else None
+
+            message = body.get("message")
+            if isinstance(message, dict):
+                thinking = message.get("thinking")
+                content = message.get("content")
+                if isinstance(thinking, str) and thinking.strip():
+                    thinking_present = True
+                if isinstance(content, str) and content.strip():
+                    content_present = True
+                    content_length = len(content.strip())
+                    try:
+                        data = json.loads(content.strip())
+                        if isinstance(data, dict):
+                            content_json_valid = True
+                            parsed_content = data
+                    except (json.JSONDecodeError, ValueError):
+                        pass
+
+    except urllib.error.HTTPError as exc:
+        reached_server = True
+        http_status = exc.code
+        kind, msg = classify_endpoint_error(exc, base_url=endpoint_url)
+        error = msg
+        error_kind = kind
+    except (urllib.error.URLError, TimeoutError) as exc:
+        kind, msg = classify_endpoint_error(exc, base_url=endpoint_url)
+        error = msg
+        error_kind = kind
+    except Exception as exc:  # noqa: BLE001
+        error = f"probe failed: {exc}"
+        error_kind = ENDPOINT_ERROR_UNEXPECTED
+
+    if error:
+        conclusion = f"Probe failed: {error}"
+    elif thinking_present and not content_present:
+        conclusion = (
+            "The model spent the full output budget on thinking and produced no content. "
+            "Use Reasoning mode: off, which sends top-level think:false, "
+            "or increase num_predict for reasoning mode."
+        )
+    elif content_present and content_json_valid:
+        conclusion = (
+            "This model can return valid JSON over the Ollama HTTP API"
+            + (" with top-level think:false." if think_sent else " (reasoning mode: allowed).")
+        )
+    elif content_present and not content_json_valid:
+        conclusion = "Content was returned but was not valid JSON."
+    else:
+        conclusion = "No content was returned. Check the model and endpoint."
+
+    return JsonProbeResult(
+        provider=_local_provider_label(cfg),
+        endpoint_host=endpoint_host,
+        endpoint_path=endpoint_path,
+        model=cfg.model,
+        stream=False,
+        think_sent=think_sent,
+        num_ctx=num_ctx,
+        num_predict=num_predict,
+        temperature=temperature,
+        http_status=http_status,
+        reached_server=reached_server,
+        completed=completed,
+        done_reason=done_reason,
+        total_duration_ms=total_duration_ms,
+        thinking_present=thinking_present,
+        content_present=content_present,
+        content_length=content_length,
+        content_json_valid=content_json_valid,
+        parsed_content=parsed_content,
+        prompt_eval_count=prompt_eval_count,
+        eval_count=eval_count,
+        prompt_eval_duration_ms=prompt_eval_duration_ms,
+        eval_duration_ms=eval_duration_ms,
+        conclusion=conclusion,
+        curl_command=curl_cmd,
+        error=error,
+        error_kind=error_kind,
+    )

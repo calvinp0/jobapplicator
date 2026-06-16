@@ -9,6 +9,7 @@ const {
   testLocalLlmConnectionMock,
   listLocalLlmModelsMock,
   pullLocalLlmModelMock,
+  runLocalLlmJsonProbeMock,
   ApiErrorMock,
 } = vi.hoisted(() => {
   class ApiErrorMock extends Error {
@@ -27,6 +28,7 @@ const {
     testLocalLlmConnectionMock: vi.fn(),
     listLocalLlmModelsMock: vi.fn(),
     pullLocalLlmModelMock: vi.fn(),
+    runLocalLlmJsonProbeMock: vi.fn(),
     ApiErrorMock,
   };
 });
@@ -87,6 +89,7 @@ vi.mock("../api", () => ({
   testLocalLlmConnection: testLocalLlmConnectionMock,
   listLocalLlmModels: listLocalLlmModelsMock,
   pullLocalLlmModel: pullLocalLlmModelMock,
+  runLocalLlmJsonProbe: runLocalLlmJsonProbeMock,
   ApiError: ApiErrorMock,
 }));
 
@@ -583,8 +586,8 @@ describe("SettingsPage – Local LLM card", () => {
       within(card).getByLabelText(/max output tokens/i),
     ).toBeInTheDocument();
     expect(
-      within(card).getByText(/num_predict/i),
-    ).toBeInTheDocument();
+      within(card).getAllByText(/num_predict/i).length,
+    ).toBeGreaterThan(0);
     expect(within(card).getByText(/max_tokens/i)).toBeInTheDocument();
   });
 
@@ -982,32 +985,32 @@ describe("SettingsPage – Local LLM card", () => {
     expect(result).toHaveTextContent(/file does not exist/i);
   });
 
-  // ---- Reasoning-mode control (task 151) ----
+  // ---- Reasoning output handling (thinking_mode) control (task 151 / updated task 153) ----
 
-  it("renders the three reasoning-mode radio options with Allowed selected by default", async () => {
+  it("renders the three thinking-mode radio options with Strip selected by default", async () => {
     renderPage();
     const card = await waitFor(() => getCard());
 
-    const fieldset = within(card).getByTestId("reasoning-mode-fieldset");
-    const allowed = within(fieldset).getByRole("radio", {
-      name: /allowed \(default\)/i,
+    const fieldset = within(card).getByTestId("thinking-mode-fieldset");
+    const strip = within(fieldset).getByRole("radio", {
+      name: /strip \(default\)/i,
     }) as HTMLInputElement;
-    const hidden = within(fieldset).getByRole("radio", {
-      name: /hidden/i,
+    const hide = within(fieldset).getByRole("radio", {
+      name: /^hide$/i,
     }) as HTMLInputElement;
-    const disabled = within(fieldset).getByRole("radio", {
-      name: /disabled/i,
+    const noThinking = within(fieldset).getByRole("radio", {
+      name: /no thinking/i,
     }) as HTMLInputElement;
 
-    expect(allowed).toBeInTheDocument();
-    expect(hidden).toBeInTheDocument();
-    expect(disabled).toBeInTheDocument();
-    expect(allowed.checked).toBe(true);
-    expect(hidden.checked).toBe(false);
-    expect(disabled.checked).toBe(false);
+    expect(strip).toBeInTheDocument();
+    expect(hide).toBeInTheDocument();
+    expect(noThinking).toBeInTheDocument();
+    expect(strip.checked).toBe(true);
+    expect(hide.checked).toBe(false);
+    expect(noThinking.checked).toBe(false);
   });
 
-  it("loads a saved thinking_mode value (hide_thinking → Hidden selected)", async () => {
+  it("loads a saved thinking_mode value (hide_thinking → Hide selected)", async () => {
     getLocalLlmSettingsMock.mockResolvedValue(
       defaultSettings({ thinking_mode: "hide_thinking" }),
     );
@@ -1015,19 +1018,19 @@ describe("SettingsPage – Local LLM card", () => {
     renderPage();
     const card = await waitFor(() => getCard());
 
-    const fieldset = within(card).getByTestId("reasoning-mode-fieldset");
-    const hidden = within(fieldset).getByRole("radio", {
-      name: /hidden/i,
+    const fieldset = within(card).getByTestId("thinking-mode-fieldset");
+    const hide = within(fieldset).getByRole("radio", {
+      name: /^hide$/i,
     }) as HTMLInputElement;
-    const allowed = within(fieldset).getByRole("radio", {
-      name: /allowed/i,
+    const strip = within(fieldset).getByRole("radio", {
+      name: /strip/i,
     }) as HTMLInputElement;
 
-    expect(hidden.checked).toBe(true);
-    expect(allowed.checked).toBe(false);
+    expect(hide.checked).toBe(true);
+    expect(strip.checked).toBe(false);
   });
 
-  it("loads no_thinking and maps it to Disabled selected", async () => {
+  it("loads no_thinking and maps it to No thinking (legacy) selected", async () => {
     getLocalLlmSettingsMock.mockResolvedValue(
       defaultSettings({ thinking_mode: "no_thinking" }),
     );
@@ -1035,14 +1038,14 @@ describe("SettingsPage – Local LLM card", () => {
     renderPage();
     const card = await waitFor(() => getCard());
 
-    const fieldset = within(card).getByTestId("reasoning-mode-fieldset");
-    const disabled = within(fieldset).getByRole("radio", {
-      name: /disabled/i,
+    const fieldset = within(card).getByTestId("thinking-mode-fieldset");
+    const noThinking = within(fieldset).getByRole("radio", {
+      name: /no thinking/i,
     }) as HTMLInputElement;
-    expect(disabled.checked).toBe(true);
+    expect(noThinking.checked).toBe(true);
   });
 
-  it("falls back to Allowed for an unknown thinking_mode value", async () => {
+  it("falls back to Strip for an unknown thinking_mode value", async () => {
     getLocalLlmSettingsMock.mockResolvedValue(
       defaultSettings({ thinking_mode: "future_unknown_mode" }),
     );
@@ -1050,11 +1053,11 @@ describe("SettingsPage – Local LLM card", () => {
     renderPage();
     const card = await waitFor(() => getCard());
 
-    const fieldset = within(card).getByTestId("reasoning-mode-fieldset");
-    const allowed = within(fieldset).getByRole("radio", {
-      name: /allowed/i,
+    const fieldset = within(card).getByTestId("thinking-mode-fieldset");
+    const strip = within(fieldset).getByRole("radio", {
+      name: /strip/i,
     }) as HTMLInputElement;
-    expect(allowed.checked).toBe(true);
+    expect(strip.checked).toBe(true);
   });
 
   it("sends the selected thinking_mode value when saving", async () => {
@@ -1066,9 +1069,9 @@ describe("SettingsPage – Local LLM card", () => {
     renderPage();
     const card = await waitFor(() => getCard());
 
-    const fieldset = within(card).getByTestId("reasoning-mode-fieldset");
+    const fieldset = within(card).getByTestId("thinking-mode-fieldset");
     await user.click(
-      within(fieldset).getByRole("radio", { name: /disabled/i }),
+      within(fieldset).getByRole("radio", { name: /no thinking/i }),
     );
     await user.click(within(card).getByRole("button", { name: /^save$/i }));
 
@@ -1080,7 +1083,7 @@ describe("SettingsPage – Local LLM card", () => {
     );
   });
 
-  it("saves strip_thinking when Allowed is selected", async () => {
+  it("saves strip_thinking when Strip is selected", async () => {
     const user = userEvent.setup();
     getLocalLlmSettingsMock.mockResolvedValue(
       defaultSettings({ thinking_mode: "hide_thinking" }),
@@ -1092,9 +1095,9 @@ describe("SettingsPage – Local LLM card", () => {
     renderPage();
     const card = await waitFor(() => getCard());
 
-    const fieldset = within(card).getByTestId("reasoning-mode-fieldset");
+    const fieldset = within(card).getByTestId("thinking-mode-fieldset");
     await user.click(
-      within(fieldset).getByRole("radio", { name: /allowed/i }),
+      within(fieldset).getByRole("radio", { name: /strip/i }),
     );
     await user.click(within(card).getByRole("button", { name: /^save$/i }));
 
@@ -1142,5 +1145,221 @@ describe("SettingsPage – Local LLM card", () => {
     await user.click(pullMissing);
     expect(within(card).getByTestId("pull-confirm")).toBeInTheDocument();
     expect(pullLocalLlmModelMock).not.toHaveBeenCalled();
+  });
+
+  // ---- Reasoning mode control (task 153) ----
+
+  it("renders the Reasoning mode select with Off and Allowed options, Off selected by default", async () => {
+    renderPage();
+    const card = await waitFor(() => getCard());
+
+    const selectEl = within(card).getByLabelText(
+      /reasoning mode/i,
+    ) as HTMLSelectElement;
+    expect(selectEl).toBeInTheDocument();
+    expect(selectEl.value).toBe("off");
+
+    const options = Array.from(selectEl.options).map((o) => o.value);
+    expect(options).toContain("off");
+    expect(options).toContain("allowed");
+  });
+
+  it("loads a saved reasoning_mode value (allowed → Allowed selected)", async () => {
+    getLocalLlmSettingsMock.mockResolvedValue(
+      defaultSettings({ reasoning_mode: "allowed" }),
+    );
+
+    renderPage();
+    const card = await waitFor(() => getCard());
+
+    const selectEl = within(card).getByLabelText(
+      /reasoning mode/i,
+    ) as HTMLSelectElement;
+    expect(selectEl.value).toBe("allowed");
+  });
+
+  it("sends the selected reasoning_mode value when saving", async () => {
+    const user = userEvent.setup();
+    setLocalLlmSettingsMock.mockResolvedValue(
+      defaultSettings({ reasoning_mode: "allowed" }),
+    );
+
+    renderPage();
+    const card = await waitFor(() => getCard());
+
+    const selectEl = within(card).getByLabelText(/reasoning mode/i);
+    await user.selectOptions(selectEl, "allowed");
+    await user.click(within(card).getByRole("button", { name: /^save$/i }));
+
+    await waitFor(() =>
+      expect(setLocalLlmSettingsMock).toHaveBeenCalledTimes(1),
+    );
+    expect(setLocalLlmSettingsMock.mock.calls[0][0].reasoning_mode).toBe(
+      "allowed",
+    );
+  });
+
+  it("shows helper text explaining top-level think:false and --hidethinking distinction", async () => {
+    renderPage();
+    const card = await waitFor(() => getCard());
+
+    // The helper text must mention top-level think: false (the API param).
+    expect(within(card).getByText(/think: false/i)).toBeInTheDocument();
+    // It must also mention --hidethinking to distinguish it from the CLI flag.
+    expect(within(card).getByText(/--hidethinking/i)).toBeInTheDocument();
+  });
+
+  // ---- JSON API probe (task 153) ----
+
+  function successProbeResult() {
+    return {
+      provider: "Ollama",
+      endpoint_host: "100.104.129.123:11434",
+      endpoint_path: "/api/chat",
+      model: "qwen3.5:9b",
+      stream: false,
+      think_sent: true,
+      num_ctx: 16000,
+      num_predict: 128,
+      temperature: 0,
+      http_status: 200,
+      reached_server: true,
+      completed: true,
+      done_reason: "stop",
+      total_duration_ms: 480,
+      thinking_present: false,
+      content_present: true,
+      content_length: 12,
+      content_json_valid: true,
+      parsed_content: { ok: true },
+      prompt_eval_count: 22,
+      eval_count: 6,
+      prompt_eval_duration_ms: 100,
+      eval_duration_ms: 260,
+      conclusion:
+        "This model can return valid JSON over the Ollama HTTP API with top-level think:false.",
+      curl_command:
+        "curl http://100.104.129.123:11434/api/chat -H 'Content-Type: application/json' -d '{\"model\":\"qwen3.5:9b\"}'",
+      error: null,
+      error_kind: null,
+    };
+  }
+
+  it("shows the Run JSON API probe button", async () => {
+    renderPage();
+    const card = await waitFor(() => getCard());
+
+    expect(
+      within(card).getByTestId("run-json-probe-button"),
+    ).toBeInTheDocument();
+    expect(
+      within(card).getByRole("button", { name: /run json api probe/i }),
+    ).toBeInTheDocument();
+  });
+
+  it("renders the probe result with request, response fields, metrics, and conclusion", async () => {
+    const user = userEvent.setup();
+    runLocalLlmJsonProbeMock.mockResolvedValue(successProbeResult());
+
+    renderPage();
+    const card = await waitFor(() => getCard());
+
+    await user.click(
+      within(card).getByRole("button", { name: /run json api probe/i }),
+    );
+
+    const result = await within(card).findByTestId("json-probe-result");
+
+    function fieldValue(container: HTMLElement, label: string): string {
+      const dt = within(container).getByText(label);
+      const field = dt.closest(".monitor-field");
+      return field?.querySelector("dd")?.textContent ?? "";
+    }
+
+    // Request section
+    expect(fieldValue(result, "Provider")).toMatch(/ollama/i);
+    expect(fieldValue(result, "Endpoint")).toBe("100.104.129.123:11434 /api/chat");
+    expect(fieldValue(result, "Model")).toBe("qwen3.5:9b");
+    // think_sent=true renders the top-level think flag as "false" (the value sent)
+    expect(fieldValue(result, "Top-level think")).toBe("false");
+
+    // HTTP section
+    expect(fieldValue(result, "Reached server")).toBe("yes");
+    expect(fieldValue(result, "Done reason")).toBe("stop");
+
+    // Response fields
+    expect(fieldValue(result, "message.thinking")).toBe("absent");
+    expect(fieldValue(result, "message.content")).toBe("present");
+
+    // Metrics
+    expect(fieldValue(result, "prompt_eval_count")).toBe("22");
+    expect(fieldValue(result, "eval_count")).toBe("6");
+
+    // Conclusion
+    expect(
+      within(result).getByText(/can return valid json/i),
+    ).toBeInTheDocument();
+  });
+
+  it("renders the copy curl button and the curl command after a probe", async () => {
+    const user = userEvent.setup();
+    runLocalLlmJsonProbeMock.mockResolvedValue(successProbeResult());
+
+    renderPage();
+    const card = await waitFor(() => getCard());
+
+    await user.click(
+      within(card).getByRole("button", { name: /run json api probe/i }),
+    );
+
+    await within(card).findByTestId("json-probe-result");
+
+    const copyBtn = within(card).getByTestId("copy-curl-button");
+    expect(copyBtn).toBeInTheDocument();
+    expect(copyBtn).toHaveTextContent(/copy curl command/i);
+    // The curl command text is rendered in a <pre> next to the button.
+    expect(within(card).getByText(/curl http:\/\/100\.104/i)).toBeInTheDocument();
+  });
+
+  it("shows a thinking-only probe result with fallback conclusion", async () => {
+    const user = userEvent.setup();
+    runLocalLlmJsonProbeMock.mockResolvedValue({
+      ...successProbeResult(),
+      think_sent: false,
+      done_reason: "length",
+      thinking_present: true,
+      content_present: false,
+      content_length: 0,
+      content_json_valid: false,
+      parsed_content: null,
+      conclusion:
+        "The model spent the full output budget on thinking and produced no content. Use Reasoning mode: off, which sends top-level think:false, or increase num_predict for reasoning mode.",
+    });
+
+    renderPage();
+    const card = await waitFor(() => getCard());
+
+    await user.click(
+      within(card).getByRole("button", { name: /run json api probe/i }),
+    );
+
+    const result = await within(card).findByTestId("json-probe-result");
+
+    function fieldValue2(container: HTMLElement, label: string): string {
+      const dt = within(container).getByText(label);
+      const field = dt.closest(".monitor-field");
+      return field?.querySelector("dd")?.textContent ?? "";
+    }
+
+    // think_sent=false renders as "not sent"
+    expect(fieldValue2(result, "Top-level think")).toBe("not sent");
+    // thinking present, content empty
+    expect(fieldValue2(result, "message.thinking")).toBe("present");
+    expect(fieldValue2(result, "message.content")).toBe("empty");
+    // done_reason
+    expect(fieldValue2(result, "Done reason")).toBe("length");
+    // Fallback conclusion clearly mentions thinking budget and Reasoning mode
+    expect(within(result).getByText(/full output budget on thinking/i)).toBeInTheDocument();
+    expect(within(result).getByText(/reasoning mode/i)).toBeInTheDocument();
   });
 });

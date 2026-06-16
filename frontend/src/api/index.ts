@@ -43,6 +43,7 @@ import type {
   JobCaptureConfirm,
   LlmProvider,
   LlmProviderSetting,
+  LocalLlmJsonProbeResult,
   LocalLlmModelsResult,
   LocalLlmDiagnosticEvent,
   LocalLlmDiagnosticRecord,
@@ -119,6 +120,7 @@ export type {
   JobCaptureConfirm,
   LlmProvider,
   LlmProviderSetting,
+  LocalLlmJsonProbeResult,
   LocalLlmModelsResult,
   LocalLlmDiagnosticEvent,
   LocalLlmDiagnosticRecord,
@@ -533,6 +535,15 @@ export function listLocalLlmModels(
 
 export function getLocalLlmDiagnostics(): Promise<LocalLlmDiagnosticsSnapshot> {
   return apiRequest("/admin/local-llm/diagnostics");
+}
+
+/**
+ * Run a minimal raw JSON API probe against the configured Ollama endpoint
+ * (task 153). Sends a tiny safe request and reports transport status,
+ * thinking/content detection, JSON validity, and a sanitized curl command.
+ */
+export function runLocalLlmJsonProbe(): Promise<LocalLlmJsonProbeResult> {
+  return apiRequest("/llm/local/probe-json", { method: "POST", body: "" });
 }
 
 /**

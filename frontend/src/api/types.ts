@@ -780,6 +780,11 @@ export interface LocalLlmSettings {
   // hide_thinking, no_thinking. Unknown/missing values fall back to
   // strip_thinking in the UI.
   thinking_mode: string;
+  // Reasoning mode (task 153). Values: off (default), allowed.
+  // off sends top-level think:false for Ollama-native structured JSON calls;
+  // allowed does not. Distinct from thinking_mode (which controls <think>
+  // block stripping).
+  reasoning_mode: string;
   allow_compression: boolean;
   allow_fallback: boolean;
   abort_on_over_budget: boolean;
@@ -804,6 +809,8 @@ export interface LocalLlmSettingsUpdate {
   // Reasoning control (task 131). Omit to keep the backend default
   // (strip_thinking); backend rejects unrecognized values.
   thinking_mode?: string;
+  // Reasoning mode (task 153). Omit to keep the backend default (off).
+  reasoning_mode?: string;
   allow_compression: boolean;
   allow_fallback: boolean;
   abort_on_over_budget: boolean;
@@ -894,6 +901,44 @@ export interface LocalLlmDiagnosticRecord {
   fallback_reason: string | null;
   error: string | null;
   timeout_kind: string | null;
+  // Granular status fields (task 153): separate transport and output from
+  // overall task status so HTTP completion ≠ task success.
+  think_sent: boolean;
+  transport_status: string;
+  output_status: string;
+}
+
+// Result of a raw JSON API probe (task 153). POST /llm/local/probe-json.
+// Reports transport status, thinking/content detection, JSON validity,
+// and a sanitized copyable curl command.
+export interface LocalLlmJsonProbeResult {
+  provider: string;
+  endpoint_host: string;
+  endpoint_path: string;
+  model: string;
+  stream: boolean;
+  think_sent: boolean;
+  num_ctx: number | null;
+  num_predict: number;
+  temperature: number;
+  http_status: number | null;
+  reached_server: boolean;
+  completed: boolean;
+  done_reason: string | null;
+  total_duration_ms: number | null;
+  thinking_present: boolean;
+  content_present: boolean;
+  content_length: number;
+  content_json_valid: boolean;
+  parsed_content: Record<string, unknown> | null;
+  prompt_eval_count: number | null;
+  eval_count: number | null;
+  prompt_eval_duration_ms: number | null;
+  eval_duration_ms: number | null;
+  conclusion: string;
+  curl_command: string;
+  error: string | null;
+  error_kind: string | null;
 }
 
 export interface LocalLlmDiagnosticEvent {
