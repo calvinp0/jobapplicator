@@ -64,7 +64,36 @@ Forbidden behavior:
 - auto-submitting applications
 - auto-messaging recruiters
 
+## Job Discovery
 
+The user can have the app look for new postings on the job boards of companies they chose. This removes the search step; it does not change what happens to a posting afterwards.
+
+Polling a fixed, user-curated watchlist of vendor-published board endpoints is not "scraping job sites at scale". It is bounded by the list the user wrote, reads one endpoint per company per run, and never searches or follows links.
+
+The Job Intake forbidden list (autonomous browsing, background crawling) governs capture. Polling the watchlist is neither: it follows no links and reads only the listed boards.
+
+Allowed discovery behavior:
+- keep a watchlist of company boards hosted on Greenhouse, Lever or Ashby
+- read only the public, unauthenticated endpoints those vendors publish for their job boards
+- run on an explicit user click ("find new jobs")
+- optionally poll on a schedule; scheduled polling is off by default and has a minimum interval of 60 minutes
+- make one request per board per run
+
+Required discovery behavior:
+- every discovered posting lands as an unconfirmed capture
+- the user confirms or dismisses each one; a job exists only after confirmation
+- discovered postings are never auto-confirmed
+
+Forbidden discovery behavior:
+- crawling search results or following links between postings
+- LinkedIn, Indeed, or any source that needs a login or forbids automated access
+- profile/contact harvesting
+- auto-clicking Easy Apply
+- auto-attaching files
+- auto-submitting applications
+- auto-messaging recruiters
+
+See `docs/adr/012-assisted-job-discovery.md` and `docs/contracts/job_discovery.md`.
 
 ## Resume Tailoring
 
@@ -100,7 +129,7 @@ The app tracks:
 
 ## Non-Goals
 
-- No autonomous job searching.
+- No autonomous job searching beyond polling the public job boards on the user's own watchlist (see Job Discovery and ADR-012).
 - No automatic Easy Apply clicking.
 - No automatic resume attachment.
 - No automatic submission.
