@@ -3248,7 +3248,7 @@ tasks:
     file: "agent_tasks/164-fix-worker-heartbeat-test.md"
     branch: "agent/164-fix-worker-heartbeat-test"
     worktree: "agent-164-fix-worker-heartbeat-test"
-    status: "ready"
+    status: "done"
     depends_on: []
     verification:
       - "for i in $(seq 20); do python -m pytest backend/tests/test_run_progress.py -q || exit 1; done"
