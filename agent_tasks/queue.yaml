@@ -3283,7 +3283,7 @@ tasks:
     file: "agent_tasks/166-isolate-claude-worker-invocation.md"
     branch: "agent/166-isolate-claude-worker-invocation"
     worktree: "agent-166-isolate-claude-worker-invocation"
-    status: "ready"
+    status: "done"
     depends_on:
       - "165-claude-worker-timeout"
     verification:
@@ -3303,7 +3303,7 @@ tasks:
     file: "agent_tasks/167-evidence-curator-drafts.md"
     branch: "agent/167-evidence-curator-drafts"
     worktree: "agent-167-evidence-curator-drafts"
-    status: "planned"
+    status: "ready"
     depends_on:
       - "166-isolate-claude-worker-invocation"
     verification:
