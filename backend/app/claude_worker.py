@@ -948,6 +948,9 @@ def invoke_claude_run(
     )
     heartbeat_interval = _heartbeat_interval_seconds()
     timeout_seconds = _claude_timeout_seconds()
+    timeout_label = (
+        _format_seconds(timeout_seconds) if timeout_seconds is not None else ""
+    )
     timed_out = False
     heartbeat_stop = threading.Event()
     heartbeat_thread: Optional[threading.Thread] = None
@@ -1017,7 +1020,6 @@ def invoke_claude_run(
                     returncode = process.wait(timeout=timeout_seconds)
                 except subprocess.TimeoutExpired:
                     timed_out = True
-                    timeout_label = _format_seconds(timeout_seconds or 0)
                     _append_progress(
                         log_path,
                         f"claude timed out after {timeout_label}s; "
@@ -1059,7 +1061,6 @@ def invoke_claude_run(
 
     docx_duration_ms: Optional[int] = None
     if timed_out:
-        timeout_label = _format_seconds(timeout_seconds or 0)
         _append_progress(log_path, f"claude timed out after {timeout_label}s")
         _append_progress(log_path, "marking run failed")
         _append_progress_line(

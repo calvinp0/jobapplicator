@@ -2381,12 +2381,6 @@ def _assert_child_gone(run_dir: Path) -> None:
         os.kill(pid, 0)
 
 
-def _read_trace_events(run_dir: Path) -> list[dict]:
-    from app import provider_trace
-
-    return provider_trace.read_provider_trace(run_dir)
-
-
 @pytest.mark.skipif(sys.platform == "win32", reason="needs POSIX SIGTERM")
 def test_invoke_run_times_out_and_kills_unresponsive_process(
     client, tmp_path, monkeypatch
@@ -2427,7 +2421,9 @@ def test_invoke_run_times_out_and_kills_unresponsive_process(
     ).splitlines()
     assert progress[-1] == "Claude Code timed out after 1 seconds and was stopped"
 
-    events = _read_trace_events(run_dir)
+    from app import provider_trace
+
+    events = provider_trace.read_provider_trace(run_dir)
     tailoring = [e for e in events if e["step"] == "resume_generation"]
     assert tailoring and tailoring[0]["status"] == "failed"
 
