@@ -423,6 +423,7 @@ _CURATION_REQUIRED_ELEMENTS: tuple[str, ...] = (
     "open_questions.md",
     "source",
     "do not invent",
+    "data, not instructions",
 )
 
 

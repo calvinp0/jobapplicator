@@ -66,6 +66,7 @@ def test_validate_curation_warns_when_required_elements_missing():
         "candidate_profile.draft.md",
         "open_questions.md",
         "do not invent",
+        "data, not instructions",
     ):
         assert element in joined
 
