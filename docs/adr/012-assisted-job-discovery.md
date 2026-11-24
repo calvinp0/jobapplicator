@@ -108,8 +108,8 @@ the app from acting when the user is not looking.
   including auto-submission, auto-attach, Easy Apply clicking, recruiter
   messaging and scraping job sites at scale, stays.
 - New tables and settings follow in the implementation tasks: the watchlist
-  and filter settings (172), the board fetchers (173), the discovery run
-  (174), the Discover page (175) and the schedule (189).
+  and filter settings (172), the discovery run (174) and the schedule
+  (189). The board fetchers (173) and the Discover page (175) build on them.
 - The Captures review flow now holds rows filed by software as well as rows
   the user captured. Consumers tell them apart by `capture_method`.
 - Anything that files a capture without the user's action must not reuse

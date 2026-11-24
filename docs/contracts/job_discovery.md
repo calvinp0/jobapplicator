@@ -27,6 +27,11 @@ Examples use neutral placeholders (`Example Corp`, `example-co`,
   turn nearly every ATS posting straight into a `Job`.
 - Submission stays manual (ADR-003). Discovery does not prefill, attach or
   submit anything.
+- The browser extension's no-polling rule in
+  [`browser_extension_capture.md`](browser_extension_capture.md) still
+  applies to the extension. Discovery is a separate provider on the backend:
+  it follows no links and reads only the boards on the watchlist, so it is not
+  "background crawling" or "autonomous browsing".
 
 ## Providers
 
@@ -154,6 +159,9 @@ Rules for fetchers:
 - A posting that lacks an id, a title or a usable URL cannot be filed or
   deduped. The fetcher leaves it out of `postings`. A response that is not
   the expected shape at all is `bad_payload`.
+- A posting whose `url` is longer than 2048 characters, or whose
+  `external_job_id` is longer than 256, is also left out of `postings`, so it
+  never counts toward `fetched`.
 - A fetcher makes the requests for a board and nothing else. It makes no
   per-posting request. If a vendor's list response does not carry
   descriptions, the posting is filed with `description_text = ""` and the
@@ -247,7 +255,8 @@ Notes:
 - Text values are cut to the `JobCapture` column limits: `title`, `company`
   and `location` to 512 characters, `external_job_id` to 256. `source_url`,
   `canonical_url` and `external_url` hold 2048. A posting whose URL or id
-  exceeds its limit counts as malformed (see Normalized posting).
+  exceeds its limit never reaches filing: the fetcher leaves it out (see
+  Normalized posting).
 - The run row exists before captures are filed, so `discovery_run_id` is
   always a real run id.
 - `JobCaptureRead` gains `dismissed_at` (task 172). Consumers tell
@@ -276,12 +285,19 @@ Further rules:
 The match on provider and id does not exist in the code today. Task 174 adds
 it.
 
+Coupling with task 176: the provider and id match against extension captures
+works only if task 176 produces the same `external_job_id` form as the
+fetchers (including any `<board_token>:<id>` prefix). Until it does, the
+canonical URL is the only dedupe between discovered postings and extension
+captures.
+
 ## Lifecycle of a discovered capture
 
 1. `ats_board_poll` capture, `user_confirmed = false`, `dismissed_at = null`.
    It appears in the Captures review flow.
 2. Either:
-   - `POST /captures/{id}/confirm` (unchanged) creates the `Job` from the
+   - `POST /captures/{id}/confirm` (unchanged except for the dismissed-capture
+     `409` below) creates the `Job` from the
      capture and sets `user_confirmed = true`. The user can edit fields in
      the confirm body, and `description_text` must be non-empty by then.
    - `POST /captures/{id}/dismiss` (task 172) sets `dismissed_at` to the

@@ -70,6 +70,8 @@ The user can have the app look for new postings on the job boards of companies t
 
 Polling a fixed, user-curated watchlist of vendor-published board endpoints is not "scraping job sites at scale". It is bounded by the list the user wrote, reads one endpoint per company per run, and never searches or follows links.
 
+The Job Intake forbidden list (autonomous browsing, background crawling) governs capture. Polling the watchlist is neither: it follows no links and reads only the listed boards.
+
 Allowed discovery behavior:
 - keep a watchlist of company boards hosted on Greenhouse, Lever or Ashby
 - read only the public, unauthenticated endpoints those vendors publish for their job boards
