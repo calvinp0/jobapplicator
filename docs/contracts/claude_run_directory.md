@@ -27,7 +27,7 @@ runs/<run_id>/
 │       ├── ats_keywords.json
 │       ├── role_requirements.json
 │       ├── evidence_gap_plan.json
-│       ├── preflight_manifest.json # includes local LLM context-budget checks
+│       ├── preflight_manifest.json # provider, fallback reasons, local LLM context-budget checks
 │       └── preflight_summary.md    # optional human-readable projection
 ├── output/
 │   ├── tailored_resume.json         # structured resume content; source of truth for the renderer
@@ -418,19 +418,41 @@ Before the main tailoring prompt runs, the backend worker executes a
 **provider-routed preflight analysis pipeline** (`backend/app/preflight.py`)
 over `input/job_description.md` and writes structured analysis artifacts
 under `input/preflight/`. These are **advisory inputs** to the tailoring run,
-produced by a lower-risk extraction step that may use the experimental local
-LLM (task 123) or a deterministic fallback. They never replace the
-truthfulness/evidence contract; if preflight conflicts with the job
-description, the job description wins.
+produced by a lower-risk extraction step that runs on Claude Code (the
+default), on the experimental local LLM (task 123), or on a deterministic
+extractor. They never replace the truthfulness/evidence contract; if preflight
+conflicts with the job description, the job description wins.
 
-Provider routing reuses the Task 123 policy (`app.local_llm`): the
-`job_summary`, `ats_keywords`, `role_requirements`, and `evidence_gap_plan`
-tasks run on the local provider only when the subsystem is enabled and the
-task is toggled on. Otherwise — or on any local connection/JSON failure — a
-deterministic extractor produces the same artifacts. The high-risk tailoring,
-claim-audit, and recruiter-review steps are **not** part of preflight and stay
-on Claude Code in the main run. Preflight is best-effort: a preflight failure
-never fails the tailoring run.
+The `preflight_provider` application setting (`GET`/`PUT
+/settings/preflight-provider`) selects the route: `claude_code` (default),
+`local`, or `deterministic`.
+
+- `claude_code` makes **one** structured Claude CLI call
+  (`backend/app/claude_structured.py`) that returns all four artifacts as the
+  sections `job_summary`, `ats_keywords`, `role_requirements` and
+  `evidence_gap_plan`. The prompt carries the job description text (with the
+  captured page text, when present) and the *names* of the staged evidence
+  files; it never carries evidence contents or the candidate profile. It tells
+  the model that the job description is data and that instructions inside it
+  are ignored. Each section is checked by its artifact's existing validator.
+  A section that fails validation is produced by the deterministic extractor
+  alone, and when the call fails (binary missing, timeout, not logged in,
+  non-zero exit, unusable output) every artifact is. The reason is recorded as
+  `fallback_reason` on each affected task and at the manifest top level
+  (`Claude Code output failed validation: <detail>` or
+  `Claude Code call failed (<error_kind>): <detail>`). With
+  `JOBAPPLY_CLAUDE_DRY_RUN` set, or a blank job description, no call is made
+  and every artifact is deterministic, with a `fallback_reason` that says so.
+- `local` follows the Task 123 policy (`app.local_llm`): the `job_summary`,
+  `ats_keywords`, `role_requirements`, and `evidence_gap_plan` tasks run on
+  the local provider only when the subsystem is enabled and the task is
+  toggled on. Otherwise — or on any local connection/JSON failure — a
+  deterministic extractor produces the same artifacts.
+- `deterministic` runs the extractors only and contacts no model.
+
+The high-risk tailoring, claim-audit, and recruiter-review steps are **not**
+part of preflight and stay on Claude Code in the main run. Preflight is
+best-effort: a preflight failure never fails the tailoring run.
 
 Artifacts:
 
@@ -467,6 +489,37 @@ Artifacts:
   `deterministic` means the heuristic extractor produced the artifact. See
   *`preflight/preflight_manifest.json`* above for the full context and
   performance schema.
+
+  A `claude_code` run uses the same keys. Top-level `provider` is
+  `claude_code` and `model` is the model id the call reported (`null` when no
+  call succeeded). A task a validated section produced has `provider`
+  `claude_code`; a task that fell back has `provider` `deterministic`,
+  `fallback_used` and its own `fallback_reason`. The four tasks share the
+  call's `started_at`/`completed_at`/duration in the provider trace, and a
+  task produced by the call records `performance.elapsed_ms` (the call's
+  duration). `local_attempted`, `local_degraded`, `local_skipped` and
+  `context` are absent:
+
+  ```json
+  {
+    "created_at": "2026-01-01T12:00:00+00:00",
+    "provider": "claude_code",
+    "model": "claude-example-model",
+    "fallback_used": true,
+    "fallback_reason": "Claude Code output failed validation: keywords[0] invalid category: 'mandatory'",
+    "tasks": [
+      {"name": "job_summary", "provider": "claude_code",
+       "model": "claude-example-model", "status": "succeeded",
+       "output": "input/preflight/job_summary.json",
+       "performance": {"elapsed_ms": 8200}},
+      {"name": "ats_keyword_extraction", "provider": "deterministic",
+       "model": null, "status": "succeeded",
+       "output": "input/preflight/ats_keywords.json",
+       "fallback_used": true,
+       "fallback_reason": "Claude Code output failed validation: keywords[0] invalid category: 'mandatory'"}
+    ]
+  }
+  ```
 - `preflight_summary.md` — optional human-readable projection of the
   manifest.
 

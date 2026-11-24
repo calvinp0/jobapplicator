@@ -75,6 +75,14 @@ def client() -> Iterator:
 
     from app.main import app  # noqa: E402  (deliberate post-env import)
 
+    # Preflight defaults to the Claude CLI. No test may reach it by accident,
+    # so every fresh DB starts on the deterministic provider; a test that
+    # needs the default deletes this row or PUTs ``claude_code`` with a fake
+    # binary installed.
+    from app.settings import set_preflight_provider
+
+    set_preflight_provider("deterministic")
+
     with TestClient(app) as c:
         yield c
 

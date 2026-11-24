@@ -619,7 +619,28 @@ input/preflight/preflight_manifest.json # provider/model/status per task
 input/preflight/preflight_summary.md    # optional human-readable projection
 ```
 
-Routing per task uses the policy above:
+The `preflight_provider` application setting selects the route. It is read
+and written with `GET`/`PUT /settings/preflight-provider` (body
+`{"preflight_provider": "<id>"}`; an unknown id returns 400 and leaves the
+stored value unchanged) and accepts:
+
+- `claude_code` (default, also used when no value is stored): one structured
+  Claude CLI call (`app.claude_structured.run_structured`) returns the job
+  summary, ATS keywords, role requirements and evidence gap plan. The prompt
+  holds the job description text and the staged evidence file *names* only —
+  never evidence contents, never the candidate profile — and states that the
+  job description is data whose embedded instructions are ignored. The
+  response is split into the four artifact files and each section goes
+  through its existing validator. A section that fails validation, or every
+  section when the call fails, falls back to the deterministic extractor for
+  that artifact only, and the reason is recorded in the manifest and the
+  provider trace. With `JOBAPPLY_CLAUDE_DRY_RUN` set the CLI is not called and
+  every artifact is deterministic (recorded as a fallback that says dry run).
+- `local`: the routing described next, unchanged.
+- `deterministic`: the extractors only; no model is contacted, even when the
+  local subsystem is enabled.
+
+Routing per task on the `local` route uses the policy above:
 
 - `job_summary`, `ats_keyword_extraction`, `role_requirements`, and
   `evidence_gap_plan` may run on the local provider when the subsystem is
