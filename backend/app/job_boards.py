@@ -208,18 +208,18 @@ class _TextExtractor(HTMLParser):
         self._parts: list[str] = []
         self._skip = 0
         self._list_depth = 0
-        # One flag per open list: is an <li> of that list open?
-        self._li_open: list[bool] = []
         # True from a bullet marker until the first text after it.
         self._bullet_pending = False
-
-    def _in_item(self) -> bool:
-        return any(self._li_open)
 
     def _block_break(self) -> None:
         if self._bullet_pending:
             return
-        self._parts.append("\n" if self._in_item() else "\n\n")
+        if self._list_depth > 0:
+            # Inside a list a block ends the line, and consecutive blocks share one break.
+            if not (self._parts and self._parts[-1] == "\n"):
+                self._parts.append("\n")
+        else:
+            self._parts.append("\n\n")
 
     def handle_starttag(self, tag: str, attrs) -> None:
         if tag in _SKIP_TAGS:
@@ -236,16 +236,12 @@ class _TextExtractor(HTMLParser):
             if self._list_depth == 0:
                 self._parts.append("\n\n")
             self._list_depth += 1
-            self._li_open.append(False)
         elif tag == "li":
-            if not self._li_open:
-                self._li_open.append(False)
             # Drop the line break a block inside the previous item left behind.
             while self._parts and self._parts[-1] == "\n":
                 self._parts.pop()
             depth = min(max(self._list_depth - 1, 0), _MAX_INDENT_DEPTH)
             self._parts.append("\n" + _INDENT * (2 * depth) + "- ")
-            self._li_open[-1] = True
             self._bullet_pending = True
 
     def handle_endtag(self, tag: str) -> None:
@@ -258,12 +254,7 @@ class _TextExtractor(HTMLParser):
             self._block_break()
         elif tag in _LIST_TAGS:
             self._list_depth = max(self._list_depth - 1, 0)
-            if self._li_open:
-                self._li_open.pop()
             self._parts.append("\n\n" if self._list_depth == 0 else "\n")
-        elif tag == "li":
-            if self._li_open:
-                self._li_open[-1] = False
 
     def handle_data(self, data: str) -> None:
         if self._skip:

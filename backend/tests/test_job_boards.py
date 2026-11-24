@@ -12,6 +12,7 @@ import http.client
 import io
 import json
 import socket
+import time
 import urllib.error
 import urllib.request
 from datetime import datetime, timedelta, timezone
@@ -672,6 +673,9 @@ def test_posted_at_parsing(value, expected):
             "<ul><li><p>x</p><ul><li><p>y</p></li></ul></li><li><p>z</p></li></ul>",
             "- x\n  - y\n- z",
         ),
+        ("<ul><li><p>A</p><p>A2</p></li><li>B</li></ul>", "- A\nA2\n- B"),
+        ("<p>Intro</p><ul><li><p>A</p><p>A2</p></li><li>B</li></ul><p>After</p>", "Intro\n\n- A\nA2\n- B\n\nAfter"),
+        ("<li>stray<p>a</p><p>b</p>", "- stray\n\na\n\nb"),
         ("<table><tr><td>c1</td><td>c2</td></tr><tr><th>d1</th><th>d2</th></tr></table>", "c1 c2\n\nd1 d2"),
     ],
 )
@@ -686,6 +690,14 @@ def test_deeply_nested_lists_give_bounded_output():
     assert out.count("- x") == depth
     # Indentation is clamped, so size is linear in the input.
     assert len(out) < depth * 24
+
+
+def test_deep_list_followed_by_many_blocks_converts_in_bounded_time():
+    n = 8000
+    started = time.perf_counter()
+    out = html_to_text("<ul>" * n + "<p>a</p>" * n)
+    assert time.perf_counter() - started < 2.0
+    assert out.count("a") == n
 
 
 def test_greenhouse_content_is_unescaped_once_then_parsed():
