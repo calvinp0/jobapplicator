@@ -301,3 +301,8 @@ candidate_context/settings/*.secret.json
 candidate_context/settings/prompt_overrides/
 
 .agentctl/verifications/
+
+# Evidence curator drafts. They are generated from the candidate's real
+# source material for review; accepted entries are copied into the real
+# candidate_context files by hand.
+candidate_context/_drafts/

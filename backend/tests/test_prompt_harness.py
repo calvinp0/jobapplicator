@@ -28,6 +28,7 @@ def _seed_default_prompt(prompts_root: Path, body: str) -> None:
 
 def test_list_prompts_returns_known_ids():
     from app.prompt_harness import (
+        PROMPT_ID_EVIDENCE_CURATION,
         PROMPT_ID_RESUME_REVISION,
         PROMPT_ID_RESUME_TAILORING,
         list_prompts,
@@ -36,6 +37,38 @@ def test_list_prompts_returns_known_ids():
     ids = [p.id for p in list_prompts()]
     assert PROMPT_ID_RESUME_TAILORING in ids
     assert PROMPT_ID_RESUME_REVISION in ids
+    assert PROMPT_ID_EVIDENCE_CURATION in ids
+
+
+def test_evidence_curation_default_prompt_passes_validation():
+    from app.prompt_harness import (
+        get_prompt_definition,
+        read_default,
+        validate_prompt_content,
+    )
+
+    definition = get_prompt_definition("evidence_curation")
+    assert definition.default_filename == "evidence_curation.md"
+    body = read_default(definition)
+    result = validate_prompt_content("evidence_curation", body)
+    assert result.warnings == []
+    assert result.valid is True
+
+
+def test_validate_curation_warns_when_required_elements_missing():
+    from app.prompt_harness import validate_prompt_content
+
+    result = validate_prompt_content("evidence_curation", "# short curation prompt")
+    assert result.valid is False
+    joined = " ".join(result.warnings)
+    for element in (
+        "evidence_bank.draft.md",
+        "candidate_profile.draft.md",
+        "open_questions.md",
+        "do not invent",
+        "data, not instructions",
+    ):
+        assert element in joined
 
 
 def test_unknown_prompt_id_rejected():

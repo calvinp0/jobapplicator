@@ -1022,3 +1022,45 @@ is safe while the server is up. It:
 Master resumes, evidence banks, candidate context files, and Gmail
 tokens are preserved — imported source material survives a reset.
 
+
+## 14. Draft the evidence bank
+
+`scripts/curate_evidence.py` reads your source material and drafts the
+evidence bank for you to review. Run it from the repo root with the
+backend environment active:
+
+```bash
+python scripts/curate_evidence.py --dry-run
+python scripts/curate_evidence.py
+python scripts/curate_evidence.py --extra path/to/README.md --extra notes.txt
+```
+
+It stages the candidate-context files, the text of resume DOCX files and
+any `--extra` file (`.md` or `.txt`, local paths only) into a working
+directory under the runs root, then runs the isolated Claude Code worker
+on the `evidence_curation` prompt. `--dry-run` stages the inputs and
+writes placeholder drafts without launching the worker. Use
+`--candidate-context-root` and `--runs-root` to point it at other
+directories.
+
+Drafts are written to `candidate_context/_drafts/` (ignored by git) and
+nowhere else:
+
+- `evidence_bank.draft.md`: one fact per bullet, each ending with a
+  `[source: input/sources/...]` citation of a staged file.
+- `candidate_profile.draft.md`: a short profile with the same citations.
+- `open_questions.md`: facts the worker could not source, plus any
+  drafted bullet whose citation was missing or did not name a staged
+  file.
+
+Running again overwrites the previous drafts. The real
+`evidence_bank.md`, `candidate_profile.md` and the other
+candidate-context files are never written. Promotion is manual: review
+the drafts and copy the entries you accept into the real files yourself.
+
+The worker honors the same environment variables as tailoring runs:
+`JOBAPPLY_CLAUDE_BINARY`, `JOBAPPLY_CLAUDE_TIMEOUT_SECONDS` (a timeout
+stops the process group and writes no drafts), `JOBAPPLY_CLAUDE_ISOLATED`,
+`JOBAPPLY_CLAUDE_MODEL`, `JOBAPPLY_CLAUDE_MCP_CONFIG`,
+`JOBAPPLY_CLAUDE_PERMISSION_MODE`, `JOBAPPLY_CLAUDE_EXTRA_ARGS` and
+`JOBAPPLY_CLAUDE_DRY_RUN`. See `docs/llm_providers.md` for what each does.
