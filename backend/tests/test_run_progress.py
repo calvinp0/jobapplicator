@@ -201,7 +201,9 @@ def test_worker_truncates_progress_file_on_each_invocation(
     assert "Reading job description" not in lines2
 
 
-def _write_heartbeat_waiting_binary(tmp_path: Path, *, deadline_seconds: float = 15.0) -> Path:
+def _write_heartbeat_waiting_binary(
+    tmp_path: Path, *, deadline_seconds: float = 15.0
+) -> Path:
     """A fake Claude binary that never reads stdin and stays silent until the
     worker's heartbeat has written a line to ``progress/progress.log``.
 
