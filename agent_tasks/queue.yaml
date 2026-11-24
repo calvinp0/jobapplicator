@@ -3265,7 +3265,7 @@ tasks:
     file: "agent_tasks/165-claude-worker-timeout.md"
     branch: "agent/165-claude-worker-timeout"
     worktree: "agent-165-claude-worker-timeout"
-    status: "planned"
+    status: "done"
     depends_on:
       - "164-fix-worker-heartbeat-test"
     verification:
@@ -3283,7 +3283,7 @@ tasks:
     file: "agent_tasks/166-isolate-claude-worker-invocation.md"
     branch: "agent/166-isolate-claude-worker-invocation"
     worktree: "agent-166-isolate-claude-worker-invocation"
-    status: "planned"
+    status: "ready"
     depends_on:
       - "165-claude-worker-timeout"
     verification:
