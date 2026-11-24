@@ -3326,7 +3326,7 @@ tasks:
     file: "agent_tasks/168-adr-claude-cli-structured-tasks.md"
     branch: "agent/168-adr-claude-cli-structured-tasks"
     worktree: "agent-168-adr-claude-cli-structured-tasks"
-    status: "ready"
+    status: "done"
     depends_on: []
     verification:
       - "test -f docs/adr/013-claude-cli-structured-tasks.md"
@@ -3342,7 +3342,7 @@ tasks:
     file: "agent_tasks/169-backend-claude-structured-client.md"
     branch: "agent/169-backend-claude-structured-client"
     worktree: "agent-169-backend-claude-structured-client"
-    status: "planned"
+    status: "ready"
     depends_on:
       - "168-adr-claude-cli-structured-tasks"
       - "166-isolate-claude-worker-invocation"
