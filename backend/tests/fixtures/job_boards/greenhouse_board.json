@@ -1,0 +1,53 @@
+{
+  "jobs": [
+    {
+      "id": 1001,
+      "internal_job_id": 5001,
+      "title": "Senior Backend Engineer",
+      "updated_at": "2025-03-04T10:15:30-05:00",
+      "requisition_id": "REQ-1",
+      "location": {"name": "Remote - Example Land"},
+      "absolute_url": "https://boards.example.com/example-co/jobs/1001?gh_src=abc",
+      "language": "en",
+      "metadata": null,
+      "content": "&lt;p&gt;Build things at Example Corp &amp;amp; friends.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;Write Python&lt;/li&gt;&lt;li&gt;Review code&lt;ul&gt;&lt;li&gt;Kindly&lt;/li&gt;&lt;/ul&gt;&lt;/li&gt;&lt;/ul&gt;&lt;script&gt;alert(1)&lt;/script&gt;&lt;style&gt;p{color:red}&lt;/style&gt;&lt;p&gt;Apply&amp;nbsp;today.&lt;/p&gt;"
+    },
+    {
+      "id": "1002",
+      "internal_job_id": 5002,
+      "title": "  Data Analyst  ",
+      "updated_at": "2025-03-05T08:00:00Z",
+      "location": {"name": "Springfield"},
+      "absolute_url": "https://boards.example.com/example-co/jobs/1002",
+      "content": "&lt;p&gt;Analyze data.&lt;br&gt;Second line.&lt;/p&gt;"
+    },
+    {
+      "id": 1003,
+      "title": "Designer",
+      "updated_at": "not-a-date",
+      "location": null,
+      "absolute_url": "https://boards.example.com/example-co/jobs/1003"
+    },
+    {
+      "title": "No id posting",
+      "absolute_url": "https://boards.example.com/example-co/jobs/9"
+    },
+    {
+      "id": 1005,
+      "title": "   ",
+      "absolute_url": "https://boards.example.com/example-co/jobs/1005"
+    },
+    {
+      "id": 1006,
+      "title": "Bad URL posting",
+      "absolute_url": "javascript:alert(1)"
+    },
+    {
+      "id": 1007,
+      "title": "Relative URL posting",
+      "absolute_url": "/example-co/jobs/1007"
+    },
+    "not-an-object"
+  ],
+  "meta": {"total": 8}
+}
