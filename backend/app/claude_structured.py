@@ -16,6 +16,7 @@ preflight is a caller of this module.
 
 from __future__ import annotations
 
+import copy
 import json
 import logging
 import os
@@ -362,14 +363,27 @@ def run_structured(
     stub the call fails. Never raises.
     """
     started = time.monotonic()
-    chosen_model = (
-        (model or "").strip()
-        or os.environ.get(STRUCTURED_MODEL_ENV, "").strip()
-        or DEFAULT_STRUCTURED_MODEL
-    )
+    chosen_model = DEFAULT_STRUCTURED_MODEL
     try:
+        model_problem = None
+        if model is None or isinstance(model, str):
+            chosen_model = (
+                (model or "").strip()
+                or os.environ.get(STRUCTURED_MODEL_ENV, "").strip()
+                or DEFAULT_STRUCTURED_MODEL
+            )
+        else:
+            model_problem = "model must be a string"
         problem = _schema_problem(schema)
-        if problem is not None:
+        if model_problem is not None:
+            result = StructuredResult(
+                ok=False,
+                task=task,
+                error=model_problem,
+                error_kind=ERROR_NONZERO_EXIT,
+                model=chosen_model,
+            )
+        elif problem is not None:
             result = StructuredResult(
                 ok=False,
                 task=task,
@@ -387,10 +401,17 @@ def run_structured(
                     model=chosen_model,
                 )
             else:
-                stub_problem = _validation_error(schema, dry_run_stub)
+                stub_problem = (
+                    _validation_error(schema, dry_run_stub)
+                    if isinstance(dry_run_stub, dict)
+                    else "stub must be a JSON object"
+                )
                 if stub_problem is None:
                     result = StructuredResult(
-                        ok=True, task=task, data=dry_run_stub, model=chosen_model
+                        ok=True,
+                        task=task,
+                        data=copy.deepcopy(dry_run_stub),
+                        model=chosen_model,
                     )
                 else:
                     result = StructuredResult(

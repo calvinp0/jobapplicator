@@ -499,6 +499,44 @@ def test_dry_run_invalid_stub_is_schema_invalid(tmp_path, monkeypatch):
     assert not record.exists()
 
 
+@pytest.mark.parametrize("stub", [[1], "text", 5])
+def test_dry_run_non_dict_stub_is_schema_invalid(tmp_path, monkeypatch, stub):
+    record = _install(tmp_path, monkeypatch, stdout="{}")
+    monkeypatch.setenv("JOBAPPLY_CLAUDE_DRY_RUN", "1")
+
+    result = run_structured("unit", "p", {}, dry_run_stub=stub)  # type: ignore[arg-type]
+
+    assert result.ok is False
+    assert result.error_kind == ERROR_SCHEMA_INVALID
+    assert result.data is None
+    assert not record.exists()
+
+
+def test_dry_run_returns_a_copy_of_the_stub(tmp_path, monkeypatch):
+    _install(tmp_path, monkeypatch, stdout="{}")
+    monkeypatch.setenv("JOBAPPLY_CLAUDE_DRY_RUN", "1")
+    stub = {"answer": 7, "nested": {"k": [1]}}
+
+    result = run_structured("unit", "p", {}, dry_run_stub=stub)
+
+    assert result.data == stub
+    assert result.data is not stub
+    assert result.data["nested"] is not stub["nested"]
+
+
+@pytest.mark.parametrize("bad_model", [5, object(), ["haiku"]])
+def test_non_string_model_does_not_launch_or_raise(tmp_path, monkeypatch, bad_model):
+    record = _install(
+        tmp_path, monkeypatch, stdout=json.dumps(_envelope({"answer": 4}))
+    )
+
+    result = run_structured("unit", "p", SCHEMA, model=bad_model)  # type: ignore[arg-type]
+
+    assert result.ok is False
+    assert result.error_kind == ERROR_NONZERO_EXIT
+    assert not record.exists()
+
+
 def test_dry_run_off_ignores_stub(tmp_path, monkeypatch):
     _install(tmp_path, monkeypatch, stdout=json.dumps(_envelope({"answer": 4})))
     monkeypatch.setenv("JOBAPPLY_CLAUDE_DRY_RUN", "0")
