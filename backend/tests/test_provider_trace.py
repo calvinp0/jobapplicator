@@ -15,7 +15,17 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from app import local_llm, preflight, provider_trace as pt
+
+
+@pytest.fixture(autouse=True)
+def _no_real_claude_cli(tmp_path, monkeypatch):
+    monkeypatch.delenv("JOBAPPLY_CLAUDE_DRY_RUN", raising=False)
+    monkeypatch.setenv(
+        "JOBAPPLY_CLAUDE_BINARY", str(tmp_path / "no-real-claude" / "claude")
+    )
 
 
 # ---- event serialization --------------------------------------------
@@ -296,3 +306,99 @@ def test_run_preflight_local_provider_surfaces_in_trace(tmp_path, monkeypatch):
         # Preflight budgets against the smaller default window (task 132) when
         # the user has not explicitly raised context_window_tokens.
         assert event.context_budget_tokens == 4096
+
+
+# ---- Claude Code preflight (task 170) --------------------------------
+
+
+def test_events_from_preflight_maps_claude_code_provider():
+    task = _preflight_task(provider="claude_code", model="claude-fake-model", context=None)
+    result = _preflight_result([task])
+    result.provider = "claude_code"
+    event = pt.events_from_preflight(result)[0]
+    assert event.provider == "claude_code"
+    assert event.provider_label == "Claude Code"
+    assert event.model == "claude-fake-model"
+    assert event.status == "complete"
+    assert event.warning is None
+
+
+def test_claude_code_fallback_warning_names_claude_code_and_local_warning_unchanged():
+    claude_task = _preflight_task(
+        provider=preflight.DETERMINISTIC_PROVIDER,
+        model=None,
+        status=preflight.STATUS_SUCCEEDED,
+        fallback_used=True,
+        fallback_reason="Claude Code call failed (binary_missing): nope",
+        attempted_provider="claude_code",
+    )
+    event = pt.events_from_preflight(_preflight_result([claude_task]))[0]
+    assert event.provider == "deterministic"
+    assert event.status == "fallback"
+    assert event.warning == (
+        "Claude Code step fell back to deterministic extractor: "
+        "Claude Code call failed (binary_missing): nope"
+    )
+
+    local_task = _preflight_task(
+        provider=preflight.DETERMINISTIC_PROVIDER,
+        model=None,
+        status=preflight.STATUS_FALLBACK,
+        fallback_used=True,
+        fallback_reason="Ollama request failed",
+    )
+    event = pt.events_from_preflight(_preflight_result([local_task]))[0]
+    assert event.warning == (
+        "Local LLM step fell back to deterministic extractor: Ollama request failed"
+    )
+
+
+def test_run_preflight_claude_code_surfaces_in_trace(tmp_path, monkeypatch):
+    from tests.test_preflight import (
+        _install_fake,
+        _make_run_dir,
+        _valid_claude_payload,
+    )
+
+    _install_fake(tmp_path, monkeypatch, payload=_valid_claude_payload())
+    run_dir = _make_run_dir(tmp_path)
+
+    result = preflight.run_preflight(
+        run_dir,
+        config=local_llm.LocalLLMConfig(enabled=False),
+        provider="claude_code",
+    )
+    events = pt.events_from_preflight(result)
+
+    assert len(events) == 4
+    for event in events:
+        assert event.provider == "claude_code"
+        assert event.model == "claude-fake-model"
+        assert event.status == "complete"
+        assert event.duration_ms is not None
+        assert event.started_at and event.completed_at
+    summary = pt.build_summary(events)
+    assert summary["preflight"] == "Claude Code"
+    assert summary["has_warnings"] is False
+
+
+def test_run_preflight_claude_code_fallback_surfaces_warning_in_trace(
+    tmp_path,
+):
+    from tests.test_preflight import _make_run_dir
+
+    run_dir = _make_run_dir(tmp_path)
+    result = preflight.run_preflight(
+        run_dir,
+        config=local_llm.LocalLLMConfig(enabled=False),
+        provider="claude_code",
+    )
+    events = pt.events_from_preflight(result)
+
+    assert all(e.provider == "deterministic" and e.fallback_used for e in events)
+    summary = pt.build_summary(events)
+    assert summary["has_warnings"] is True
+    assert all(
+        w.startswith("Claude Code step fell back to deterministic extractor")
+        for w in summary["warnings"]
+    )

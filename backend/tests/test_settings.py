@@ -178,3 +178,105 @@ def test_create_run_without_provider_uses_persisted_default(
         (Path(body["run_dir"]) / "metadata.json").read_text(encoding="utf-8")
     )
     assert metadata["llm_provider"] == "codex"
+
+
+# ---- preflight provider (task 170) ----
+
+
+def _delete_preflight_row() -> None:
+    from app.db import SessionLocal
+    from app.models import AppSetting
+
+    with SessionLocal() as session:
+        row = session.get(AppSetting, "preflight_provider")
+        if row is not None:
+            session.delete(row)
+            session.commit()
+
+
+def test_client_fixture_seeds_deterministic_preflight_provider(client):
+    # The shared fixture keeps every test off the Claude CLI unless it opts in.
+    from app.settings import get_preflight_provider
+
+    assert get_preflight_provider() == "deterministic"
+
+
+def test_get_preflight_provider_defaults_to_claude_code_on_fresh_db(client):
+    from app.settings import get_preflight_provider
+
+    _delete_preflight_row()
+    assert get_preflight_provider() == "claude_code"
+
+
+def test_get_preflight_provider_ignores_unknown_stored_value(client):
+    from app.db import SessionLocal
+    from app.models import AppSetting
+    from app.settings import get_preflight_provider
+
+    with SessionLocal() as session:
+        row = session.get(AppSetting, "preflight_provider")
+        row.value = "something-else"
+        session.commit()
+    assert get_preflight_provider() == "claude_code"
+
+
+def test_set_preflight_provider_round_trips_each_value(client):
+    from app.settings import get_preflight_provider, set_preflight_provider
+
+    for value in ("local", "deterministic", "claude_code"):
+        assert set_preflight_provider(value) == value
+        assert get_preflight_provider() == value
+
+
+def test_set_preflight_provider_rejects_unknown_and_leaves_row_unchanged(client):
+    from app.settings import (
+        UnknownPreflightProviderError,
+        get_preflight_provider,
+        set_preflight_provider,
+    )
+
+    set_preflight_provider("local")
+    try:
+        set_preflight_provider("definitely-not-real")
+    except UnknownPreflightProviderError as exc:
+        assert "unknown preflight_provider" in str(exc)
+    else:  # pragma: no cover - failure path
+        raise AssertionError("expected UnknownPreflightProviderError")
+    assert get_preflight_provider() == "local"
+
+
+def test_get_settings_preflight_provider_returns_current_and_available(client):
+    _delete_preflight_row()
+    resp = client.get("/settings/preflight-provider")
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["preflight_provider"] == "claude_code"
+    assert body["available"] == ["claude_code", "local", "deterministic"]
+
+
+def test_put_settings_preflight_provider_accepts_valid_and_rejects_unknown_with_400(
+    client,
+):
+    for value in ("claude_code", "local", "deterministic"):
+        resp = client.put(
+            "/settings/preflight-provider", json={"preflight_provider": value}
+        )
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["preflight_provider"] == value
+        assert (
+            client.get("/settings/preflight-provider").json()["preflight_provider"]
+            == value
+        )
+
+    resp = client.put(
+        "/settings/preflight-provider", json={"preflight_provider": "nope"}
+    )
+    assert resp.status_code == 400, resp.text
+    detail = resp.json()["detail"]
+    assert "unknown preflight_provider" in detail
+    assert "claude_code" in detail
+    # The previous value is unchanged.
+    assert (
+        client.get("/settings/preflight-provider").json()["preflight_provider"]
+        == "deterministic"
+    )

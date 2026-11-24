@@ -6,8 +6,8 @@ local LLM actually used?" without the operator having to read logs or run
 ``ollama ps``.
 
 The trace is intentionally provider-agnostic and decoupled from how each
-step runs: the preflight pipeline (:mod:`app.preflight`) routes low-risk
-extraction tasks to a local LLM or a deterministic fallback; the main
+step runs: the preflight pipeline (:mod:`app.preflight`) runs low-risk
+extraction tasks on Claude Code, a local LLM or a deterministic fallback; the main
 tailoring prompt runs on Claude Code; and DOCX rendering is deterministic
 backend work (:mod:`app.resume_docx_renderer`). Each of those contributes
 :class:`TraceEvent` rows, which the worker assembles into a single
@@ -132,9 +132,11 @@ _PREFLIGHT_STEPS = (
     STEP_EVIDENCE_GAP_PLAN,
 )
 
-# Maps the preflight pipeline's internal provider ids (``local_ollama`` /
-# ``local_openai_compatible`` / ``deterministic``) onto trace provider ids.
+# Maps the preflight pipeline's internal provider ids (``claude_code`` /
+# ``local_ollama`` / ``local_openai_compatible`` / ``deterministic``) onto
+# trace provider ids.
 _PREFLIGHT_PROVIDER_MAP: dict[str, str] = {
+    "claude_code": PROVIDER_CLAUDE_CODE,
     "local_ollama": PROVIDER_OLLAMA,
     "local_openai_compatible": PROVIDER_OPENAI_COMPATIBLE,
     "deterministic": PROVIDER_DETERMINISTIC,
@@ -329,6 +331,8 @@ def _preflight_status(status: str, *, fallback_used: bool) -> str:
 def _preflight_warning(task: Any) -> Optional[str]:
     reason = getattr(task, "fallback_reason", None)
     if getattr(task, "fallback_used", False) and reason:
+        if getattr(task, "attempted_provider", None) == "claude_code":
+            return f"Claude Code step fell back to deterministic extractor: {reason}"
         return f"Local LLM step fell back to deterministic extractor: {reason}"
     return None
 

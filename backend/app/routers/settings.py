@@ -1,7 +1,7 @@
 """User-editable application settings.
 
-Hosts the default-LLM-provider setting (ADR-009 / task 066) and the
-persisted Gmail OAuth config (task 088). Both surfaces bundle their
+Hosts the default-LLM-provider setting (ADR-009 / task 066), the preflight
+provider setting and the persisted Gmail OAuth config (task 088). Both surfaces bundle their
 current value with what the Settings page needs to render in one round
 trip; for Gmail the response is sanitized so the client secret never
 leaves the backend in plaintext.
@@ -19,10 +19,14 @@ from ..llm_providers import list_providers
 from ..local_reset import create_backup, reset_local_data
 from ..resume_export import default_exports_root, project_relative_path
 from ..schemas import LLMProviderRead
+from ..preflight import PREFLIGHT_PROVIDERS
 from ..settings import (
     UnknownLLMProviderError,
+    UnknownPreflightProviderError,
     get_default_llm_provider,
+    get_preflight_provider,
     set_default_llm_provider,
+    set_preflight_provider,
 )
 
 
@@ -69,6 +73,37 @@ def update_default_llm_provider(
     return DefaultLLMProviderRead(
         default_provider=get_default_llm_provider(),
         available=_available_providers(),
+    )
+
+
+class PreflightProviderRead(BaseModel):
+    preflight_provider: str
+    available: list[str]
+
+
+class PreflightProviderUpdate(BaseModel):
+    preflight_provider: str
+
+
+@router.get("/preflight-provider", response_model=PreflightProviderRead)
+def read_preflight_provider() -> PreflightProviderRead:
+    return PreflightProviderRead(
+        preflight_provider=get_preflight_provider(),
+        available=list(PREFLIGHT_PROVIDERS),
+    )
+
+
+@router.put("/preflight-provider", response_model=PreflightProviderRead)
+def update_preflight_provider(
+    payload: PreflightProviderUpdate,
+) -> PreflightProviderRead:
+    try:
+        set_preflight_provider(payload.preflight_provider)
+    except UnknownPreflightProviderError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return PreflightProviderRead(
+        preflight_provider=get_preflight_provider(),
+        available=list(PREFLIGHT_PROVIDERS),
     )
 
 

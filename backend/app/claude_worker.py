@@ -33,7 +33,12 @@ from .llm_providers import (
     resolve_binary,
 )
 from .models import ClaudeRun
-from .preflight import PreflightError, PreflightResult, run_preflight
+from .preflight import (
+    DETERMINISTIC_PROVIDER as PREFLIGHT_DETERMINISTIC_PROVIDER,
+    PreflightError,
+    PreflightResult,
+    run_preflight,
+)
 from . import provider_trace
 from . import run_directory
 from .resume_docx_renderer import (
@@ -53,6 +58,7 @@ from .resume_suggestions import (
     validate_suggestions_payload,
 )
 from .run_directory import EXPECTED_OUTPUTS
+from .settings import get_preflight_provider
 
 
 CLAUDE_BINARY_ENV = "JOBAPPLY_CLAUDE_BINARY"
@@ -436,9 +442,17 @@ def _run_preflight_analysis(
     def on_progress(msg: str) -> None:
         _append_progress_line(progress_path, msg)
 
+    # The persisted setting picks the preflight provider. An unreadable
+    # setting never sends data off the machine: it degrades to deterministic.
+    try:
+        provider = get_preflight_provider()
+    except Exception:  # noqa: BLE001 - preflight is best-effort
+        on_log("preflight provider setting unreadable; using deterministic")
+        provider = PREFLIGHT_DETERMINISTIC_PROVIDER
+
     try:
         result = run_preflight(
-            run_dir, on_log=on_log, on_progress=on_progress
+            run_dir, provider=provider, on_log=on_log, on_progress=on_progress
         )
     except (PreflightError, OSError) as exc:
         # Best-effort: a preflight failure never blocks tailoring. The main
