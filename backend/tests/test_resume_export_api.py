@@ -14,7 +14,7 @@ def _seed_run_with_outputs(client, tmp_path, monkeypatch, *, write_outputs=True)
     candidate_root = tmp_path / "candidate_context"
     candidate_root.mkdir()
     (candidate_root / "candidate_profile.md").write_text(
-        "# Candidate Profile\n\nName: Calvin example\n", encoding="utf-8"
+        "# Candidate Profile\n\nName: Maya Lindqvist\n", encoding="utf-8"
     )
     for name in (
         "project_notes.md",
@@ -85,7 +85,7 @@ def test_download_resume_returns_attachment_with_readable_name(
     assert "attachment" in disposition.lower()
     # Human-readable, not the internal artifact name.
     assert "tailored_resume.docx" not in disposition
-    assert "Calvin_example__Example_Aero_Labs" in disposition
+    assert "Maya_Lindqvist__Example_Aero_Labs" in disposition
     assert disposition.endswith('.docx"') or disposition.endswith(".docx")
     assert (
         resp.headers["content-type"]
@@ -138,7 +138,7 @@ def test_export_creates_folder_and_copies_artifacts(client, tmp_path, monkeypatc
     assert folder.name.split("__")[0].count("-") == 2
 
     docx_name = (
-        "Calvin_example__Example_Aero_Labs__"
+        "Maya_Lindqvist__Example_Aero_Labs__"
         "Scientific_Machine_Learning_Engineer"
     )
     docx = [p for p in folder.iterdir() if p.name.startswith(docx_name)]
