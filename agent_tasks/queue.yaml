@@ -3451,7 +3451,7 @@ tasks:
     file: "agent_tasks/174-backend-discovery-run.md"
     branch: "agent/174-backend-discovery-run"
     worktree: "agent-174-backend-discovery-run"
-    status: "ready"
+    status: "done"
     depends_on:
       - "172-backend-discovery-sources-and-filters"
       - "173-backend-ats-board-fetchers"
@@ -3472,7 +3472,7 @@ tasks:
     file: "agent_tasks/175-frontend-discover-page.md"
     branch: "agent/175-frontend-discover-page"
     worktree: "agent-175-frontend-discover-page"
-    status: "planned"
+    status: "ready"
     depends_on:
       - "174-backend-discovery-run"
     verification:
