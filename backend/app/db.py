@@ -135,6 +135,11 @@ def ensure_runtime_columns() -> None:
                 "canonical_url",
                 "ALTER TABLE job_captures ADD COLUMN canonical_url VARCHAR(2048)",
             ),
+            # Nullable timestamp set when an unconfirmed capture is dismissed.
+            (
+                "dismissed_at",
+                "ALTER TABLE job_captures ADD COLUMN dismissed_at DATETIME",
+            ),
         ):
             if col_name not in existing_capture_cols:
                 with engine.begin() as conn:

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from datetime import datetime
+
 
 def _capture_payload(**overrides):
     base = {
@@ -452,3 +454,122 @@ def test_capture_non_linkedin_url_passes_through_with_tracking_stripped(client):
     # External job id is preserved as supplied by the extension when the
     # canonicalizer does not know how to derive one.
     assert body["external_job_id"] == "42"
+
+
+# ---- Dismissal (assisted job discovery) ----
+
+
+def _pending_capture(client, **overrides):
+    """Create a capture that stays unconfirmed (no description_text)."""
+    r = client.post(
+        "/captures",
+        json=_capture_payload(description_text="", **overrides),
+    )
+    assert r.status_code == 201, r.text
+    body = r.json()
+    assert body["user_confirmed"] is False
+    return body
+
+
+def test_capture_read_includes_dismissed_at_null(client):
+    created = client.post("/captures", json=_capture_payload()).json()
+    assert created["dismissed_at"] is None
+    listed = client.get("/captures").json()
+    assert listed[0]["dismissed_at"] is None
+
+
+def test_dismiss_hides_from_default_list_and_shows_with_flag(client):
+    keep = _pending_capture(client, external_url="https://example.com/jobs/1")
+    gone = _pending_capture(client, external_url="https://example.com/jobs/2")
+
+    r = client.post(f"/captures/{gone['id']}/dismiss")
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["id"] == gone["id"]
+    assert body["dismissed_at"] is not None
+    assert datetime.fromisoformat(body["dismissed_at"]).tzinfo is not None
+    assert body["user_confirmed"] is False
+
+    default_ids = [c["id"] for c in client.get("/captures").json()]
+    assert default_ids == [keep["id"]]
+
+    # dismissed=true returns dismissed captures in addition to the others.
+    everything = client.get("/captures", params={"dismissed": "true"}).json()
+    assert {c["id"] for c in everything} == {keep["id"], gone["id"]}
+    by_id = {c["id"]: c for c in everything}
+    assert by_id[gone["id"]]["dismissed_at"] is not None
+    assert by_id[keep["id"]]["dismissed_at"] is None
+
+    # Still reachable directly.
+    direct = client.get(f"/captures/{gone['id']}")
+    assert direct.status_code == 200
+    assert direct.json()["dismissed_at"] == body["dismissed_at"]
+
+
+def test_dismiss_is_idempotent_and_keeps_timestamp(client):
+    cap = _pending_capture(client)
+    first = client.post(f"/captures/{cap['id']}/dismiss").json()
+    second = client.post(f"/captures/{cap['id']}/dismiss")
+    assert second.status_code == 200
+    assert second.json() == first
+
+
+def test_dismiss_confirmed_capture_returns_409(client):
+    auto = client.post("/captures", json=_capture_payload()).json()
+    assert auto["user_confirmed"] is True
+    r = client.post(f"/captures/{auto['id']}/dismiss")
+    assert r.status_code == 409
+    assert client.get(f"/captures/{auto['id']}").json()["dismissed_at"] is None
+    assert [c["id"] for c in client.get("/captures").json()] == [auto["id"]]
+
+
+def test_dismiss_unknown_capture_404(client):
+    r = client.post("/captures/does-not-exist/dismiss")
+    assert r.status_code == 404
+    assert r.json()["detail"] == {"message": "Capture not found"}
+
+
+def test_confirm_dismissed_capture_returns_409_and_creates_no_job(client):
+    cap = _pending_capture(client)
+    client.post(f"/captures/{cap['id']}/dismiss")
+    r = client.post(
+        f"/captures/{cap['id']}/confirm",
+        json={"description_text": "Now with a description."},
+    )
+    assert r.status_code == 409, r.text
+    assert client.get("/jobs").json() == []
+    assert client.get(f"/captures/{cap['id']}").json()["user_confirmed"] is False
+
+
+def test_existing_db_without_dismissed_at_upgrades_on_startup(client):
+    import sqlalchemy as sa
+
+    from app import db
+    from app.main import create_app
+
+    with db.engine.begin() as conn:
+        conn.execute(sa.text("ALTER TABLE job_captures DROP COLUMN dismissed_at"))
+        conn.execute(
+            sa.text(
+                "INSERT INTO job_captures "
+                "(id, source_platform, capture_method, external_url, "
+                "description_text, captured_at, user_confirmed, created_at) "
+                "VALUES ('legacy-1', 'linkedin', 'browser_extension_current_page', "
+                "'https://example.com/jobs/legacy', '', "
+                "'2024-01-01 00:00:00', 0, '2024-01-01 00:00:00')"
+            )
+        )
+    cols = {c["name"] for c in sa.inspect(db.engine).get_columns("job_captures")}
+    assert "dismissed_at" not in cols
+
+    create_app()
+
+    cols = {c["name"] for c in sa.inspect(db.engine).get_columns("job_captures")}
+    assert "dismissed_at" in cols
+
+    listed = client.get("/captures").json()
+    legacy = [c for c in listed if c["id"] == "legacy-1"]
+    assert len(legacy) == 1
+    assert legacy[0]["dismissed_at"] is None
+
+    db.ensure_runtime_columns()  # idempotent

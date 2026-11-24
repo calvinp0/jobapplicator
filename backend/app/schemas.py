@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-from datetime import datetime
-from typing import Any, Dict, Optional, Union
+from datetime import datetime, timezone
+from typing import Any, Dict, Literal, Optional, Union
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from .models import (
     APPLICATION_STATUSES,
@@ -15,6 +15,13 @@ from .models import (
 
 class _ORMModel(BaseModel):
     model_config = ConfigDict(from_attributes=True)
+
+
+def _as_utc(value: Optional[datetime]) -> Optional[datetime]:
+    """Attach UTC to a naive datetime; SQLite returns stored values naive."""
+    if value is not None and value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value
 
 
 # ---- JobCapture ----
@@ -66,7 +73,13 @@ class JobCaptureRead(_ORMModel):
     captured_at: datetime
     user_confirmed: bool
     created_at: datetime
+    dismissed_at: Optional[datetime] = None
     job_id: Optional[str] = None
+
+    @field_validator("dismissed_at")
+    @classmethod
+    def _dismissed_at_utc(cls, value: Optional[datetime]) -> Optional[datetime]:
+        return _as_utc(value)
 
 
 class JobCaptureCreateResponse(JobCaptureRead):
@@ -658,3 +671,59 @@ class RevisionFeedbackRead(_ORMModel):
 
 
 REVISION_FEEDBACK_STATUS_SET = set(REVISION_FEEDBACK_STATUSES)
+
+
+# ---- Discovery ----
+
+DiscoveryProvider = Literal["greenhouse", "lever", "ashby"]
+
+
+class DiscoverySourceRead(_ORMModel):
+    id: str
+    provider: DiscoveryProvider
+    board_token: str
+    company_name: str
+    enabled: bool
+    last_polled_at: Optional[datetime] = None
+    last_error: Optional[str] = None
+    created_at: datetime
+    updated_at: datetime
+
+    @field_validator("last_polled_at", "created_at", "updated_at")
+    @classmethod
+    def _utc(cls, value: Optional[datetime]) -> Optional[datetime]:
+        return _as_utc(value)
+
+
+class DiscoverySourceCreate(BaseModel):
+    """Explicit fields, or ``board_url`` from which provider and token derive."""
+
+    provider: Optional[DiscoveryProvider] = None
+    board_token: Optional[str] = None
+    company_name: Optional[str] = None
+    board_url: Optional[str] = None
+    enabled: bool = True
+
+
+class DiscoverySourceUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: Optional[bool] = None
+    company_name: Optional[str] = None
+
+
+def _clean_entries(values: list[str]) -> list[str]:
+    return [item.strip() for item in values if item.strip()]
+
+
+class DiscoveryFilters(BaseModel):
+    include_keywords: list[str] = Field(default_factory=list)
+    exclude_keywords: list[str] = Field(default_factory=list)
+    locations: list[str] = Field(default_factory=list)
+    remote_ok: bool = True
+    max_new_per_run: int = Field(default=50, ge=1)
+
+    @field_validator("include_keywords", "exclude_keywords", "locations")
+    @classmethod
+    def _trim_and_drop_blanks(cls, values: list[str]) -> list[str]:
+        return _clean_entries(values)
