@@ -3433,7 +3433,7 @@ tasks:
     file: "agent_tasks/173-backend-ats-board-fetchers.md"
     branch: "agent/173-backend-ats-board-fetchers"
     worktree: "agent-173-backend-ats-board-fetchers"
-    status: "ready"
+    status: "done"
     depends_on:
       - "171-adr-assisted-job-discovery"
     verification:
@@ -3451,7 +3451,7 @@ tasks:
     file: "agent_tasks/174-backend-discovery-run.md"
     branch: "agent/174-backend-discovery-run"
     worktree: "agent-174-backend-discovery-run"
-    status: "planned"
+    status: "ready"
     depends_on:
       - "172-backend-discovery-sources-and-filters"
       - "173-backend-ats-board-fetchers"
