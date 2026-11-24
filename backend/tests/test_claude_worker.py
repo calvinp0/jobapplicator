@@ -2533,3 +2533,246 @@ def test_claude_timeout_seconds_parsing(monkeypatch):
         assert claude_worker._claude_timeout_seconds() is None, raw
     monkeypatch.setenv(env, "2.5")
     assert claude_worker._claude_timeout_seconds() == 2.5
+
+
+# ---------------------------------------------------------------------------
+# Claude worker isolation and process-group kill (task 166)
+# ---------------------------------------------------------------------------
+
+
+def _clear_isolation_env(monkeypatch) -> None:
+    for name in (
+        "JOBAPPLY_CLAUDE_ISOLATED",
+        "JOBAPPLY_CLAUDE_MODEL",
+        "JOBAPPLY_CLAUDE_MCP_CONFIG",
+        "JOBAPPLY_CLAUDE_EXTRA_ARGS",
+    ):
+        monkeypatch.delenv(name, raising=False)
+
+
+def _logged_argv(log_text: str) -> list[str]:
+    import ast
+
+    for line in log_text.splitlines():
+        if line.startswith("argv="):
+            return ast.literal_eval(line[len("argv="):])
+    raise AssertionError("fake binary did not echo argv")
+
+
+def test_invoke_run_passes_isolation_flags_and_logs_them(
+    client, tmp_path, monkeypatch
+):
+    run = _seed_run(client, tmp_path, monkeypatch)
+    binary = _write_fake_binary(tmp_path, exit_code=0)
+    monkeypatch.setenv("JOBAPPLY_CLAUDE_BINARY", str(binary))
+    _clear_isolation_env(monkeypatch)
+
+    resp = client.post(f"/runs/{run['id']}/invoke")
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["status"] == "completed"
+
+    log_text = (Path(body["run_dir"]) / "run.log").read_text(encoding="utf-8")
+    argv = _logged_argv(log_text)
+    assert argv[argv.index("--setting-sources") + 1] == ""
+    assert "--strict-mcp-config" in argv
+    assert argv[argv.index("--tools") + 1] == "Read,Write,Edit,Glob,Grep"
+    assert "--bare" not in argv
+    assert "--model" not in argv
+    assert "--mcp-config" not in argv
+
+    assert (
+        "jobapply: permission mode=acceptEdits; claude isolation=on; "
+        "setting sources=none; strict MCP config=on; MCP config=none; "
+        "tools=Read,Write,Edit,Glob,Grep; model=CLI default"
+    ) in log_text
+
+
+def test_invoke_run_logs_configured_model_and_mcp_config(
+    client, tmp_path, monkeypatch
+):
+    run = _seed_run(client, tmp_path, monkeypatch)
+    binary = _write_fake_binary(tmp_path, exit_code=0)
+    monkeypatch.setenv("JOBAPPLY_CLAUDE_BINARY", str(binary))
+    _clear_isolation_env(monkeypatch)
+    monkeypatch.setenv("JOBAPPLY_CLAUDE_MODEL", "sonnet")
+    monkeypatch.setenv("JOBAPPLY_CLAUDE_MCP_CONFIG", "/etc/jobapply/mcp.json")
+
+    resp = client.post(f"/runs/{run['id']}/invoke")
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["status"] == "completed"
+
+    log_text = (Path(body["run_dir"]) / "run.log").read_text(encoding="utf-8")
+    argv = _logged_argv(log_text)
+    assert argv[argv.index("--model") + 1] == "sonnet"
+    assert argv[argv.index("--mcp-config") + 1] == "/etc/jobapply/mcp.json"
+    assert "; MCP config=/etc/jobapply/mcp.json;" in log_text
+    assert "; model=sonnet" in log_text
+
+
+def test_invoke_run_isolation_off_logs_and_uses_legacy_argv(
+    client, tmp_path, monkeypatch
+):
+    run = _seed_run(client, tmp_path, monkeypatch)
+    binary = _write_fake_binary(tmp_path, exit_code=0)
+    monkeypatch.setenv("JOBAPPLY_CLAUDE_BINARY", str(binary))
+    _clear_isolation_env(monkeypatch)
+    monkeypatch.setenv("JOBAPPLY_CLAUDE_ISOLATED", "0")
+    monkeypatch.setenv("JOBAPPLY_CLAUDE_MODEL", "sonnet")
+
+    resp = client.post(f"/runs/{run['id']}/invoke")
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["status"] == "completed"
+
+    log_text = (Path(body["run_dir"]) / "run.log").read_text(encoding="utf-8")
+    assert _logged_argv(log_text)[1:] == [
+        "--print",
+        "--permission-mode",
+        "acceptEdits",
+    ]
+    assert "jobapply: permission mode=acceptEdits; claude isolation=off" in log_text
+    assert "setting sources=" not in log_text
+    assert "tools=" not in log_text
+
+
+def test_invoke_run_codex_logs_no_claude_isolation(client, tmp_path, monkeypatch):
+    run = _seed_run_with_provider(client, tmp_path, monkeypatch, "codex")
+    binary = _write_fake_binary(tmp_path, exit_code=0)
+    monkeypatch.setenv("JOBAPPLY_CODEX_BINARY", str(binary))
+    _clear_isolation_env(monkeypatch)
+    monkeypatch.setenv("JOBAPPLY_CLAUDE_MODEL", "sonnet")
+
+    resp = client.post(f"/runs/{run['id']}/invoke")
+    assert resp.status_code == 200, resp.text
+    log_text = (Path(resp.json()["run_dir"]) / "run.log").read_text(
+        encoding="utf-8"
+    )
+    assert _logged_argv(log_text)[1:] == ["exec"]
+    assert "claude isolation" not in log_text
+
+
+def _write_group_spawning_binary(
+    tmp_path: Path, *, child_ignores_sigterm: bool
+) -> Path:
+    """A fake Claude that spawns a SIGTERM-ignoring grandchild, then hangs.
+
+    The grandchild stays in the worker's process group, so only a group-wide
+    signal reaches it. Both PIDs are written into the run directory.
+    """
+    binary = tmp_path / f"group_fake_claude_{int(child_ignores_sigterm)}"
+    binary.write_text(
+        textwrap.dedent(
+            f"""\
+            #!{sys.executable}
+            import os
+            import signal
+            import subprocess
+            import sys
+            import time
+            from pathlib import Path
+
+            cwd = Path.cwd()
+            grandchild_code = (
+                "import os, signal, time\\n"
+                "signal.signal(signal.SIGTERM, signal.SIG_IGN)\\n"
+                "open('grandchild_pid.txt', 'w').write(str(os.getpid()))\\n"
+                "time.sleep(60)\\n"
+            )
+            subprocess.Popen(
+                [sys.executable, "-c", grandchild_code],
+                stdin=subprocess.DEVNULL,
+            )
+            deadline = time.monotonic() + 10
+            while not (cwd / "grandchild_pid.txt").exists():
+                if time.monotonic() > deadline:
+                    sys.exit(3)
+                time.sleep(0.05)
+            if {child_ignores_sigterm!r}:
+                signal.signal(signal.SIGTERM, signal.SIG_IGN)
+            (cwd / "fake_pid.txt").write_text(str(os.getpid()), encoding="utf-8")
+            sys.stdin.read()
+            time.sleep(30)
+            """
+        ),
+        encoding="utf-8",
+    )
+    binary.chmod(0o755)
+    return binary
+
+
+def _pid_is_dead(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    try:
+        stat = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8")
+    except OSError:
+        return False
+    # A zombie awaiting its reaper no longer runs.
+    return stat.rsplit(")", 1)[1].split()[0] == "Z"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="needs POSIX process groups")
+@pytest.mark.parametrize("child_ignores_sigterm", [True, False])
+def test_invoke_run_timeout_kills_process_group_including_grandchild(
+    client, tmp_path, monkeypatch, child_ignores_sigterm
+):
+    import signal
+    import time
+
+    from app import claude_worker
+
+    run = _seed_run(client, tmp_path, monkeypatch)
+    binary = _write_group_spawning_binary(
+        tmp_path, child_ignores_sigterm=child_ignores_sigterm
+    )
+    monkeypatch.setenv("JOBAPPLY_CLAUDE_BINARY", str(binary))
+    monkeypatch.setenv("JOBAPPLY_CLAUDE_TIMEOUT_SECONDS", "2")
+    monkeypatch.setenv("JOBAPPLY_PROGRESS_HEARTBEAT_SECONDS", "0")
+    monkeypatch.setattr(claude_worker, "CLAUDE_TIMEOUT_KILL_GRACE_SECONDS", 1.0)
+
+    run_dir = Path(run["run_dir"])
+    pids: list[int] = []
+    try:
+        started = time.monotonic()
+        resp = client.post(f"/runs/{run['id']}/invoke")
+        # Without a group kill the worker waits out the child's own sleep.
+        assert time.monotonic() - started < 20
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+        assert body["status"] == "failed"
+        assert body["error_message"] == "claude timed out after 2s"
+
+        for name in ("fake_pid.txt", "grandchild_pid.txt"):
+            pids.append(int((run_dir / name).read_text(encoding="utf-8")))
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline and not all(map(_pid_is_dead, pids)):
+            time.sleep(0.1)
+        assert [_pid_is_dead(pid) for pid in pids] == [True, True], pids
+    finally:
+        for name in ("fake_pid.txt", "grandchild_pid.txt"):
+            try:
+                pid = int((run_dir / name).read_text(encoding="utf-8"))
+                os.kill(pid, signal.SIGKILL)
+            except (OSError, ValueError):
+                pass
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="needs POSIX process groups")
+def test_popen_starts_new_session_on_posix(client, tmp_path, monkeypatch):
+    from app import claude_worker
+
+    run = _seed_run(client, tmp_path, monkeypatch)
+    captured: dict = {}
+
+    def recording_popen(*args, **kwargs):
+        captured.update(kwargs)
+        raise FileNotFoundError("recorded")
+
+    monkeypatch.setattr(claude_worker.subprocess, "Popen", recording_popen)
+    resp = client.post(f"/runs/{run['id']}/invoke")
+    assert resp.status_code == 200, resp.text
+    assert captured.get("start_new_session") is True

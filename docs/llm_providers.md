@@ -549,6 +549,59 @@ these constraints and on strict JSON, so they are kept off these paths by
 default. Use local LLMs to iterate cheaply on summaries and keyword
 extraction; keep Claude Code for the outputs that ship.
 
+## Worker isolation
+
+The Claude Code worker runs with an explicit, minimal configuration instead of
+inheriting the operator's global `~/.claude` setup (global `CLAUDE.md`
+instructions, user settings and permissions, hooks, plugins and every
+configured MCP server). It still uses the operator's Claude Code login; no API
+key is needed.
+
+With isolation on (the default) the argv is:
+
+```text
+claude --print --permission-mode <mode> --setting-sources "" \
+  --strict-mcp-config --tools Read,Write,Edit,Glob,Grep
+```
+
+- `--setting-sources ""` loads no user, project or local settings files.
+- `--strict-mcp-config` accepts only MCP servers named by `--mcp-config`; with
+  none given, the worker has no MCP servers.
+- `--tools` limits the built-in tools to reading files and writing or editing
+  the run's output files. There is no shell tool.
+- `--bare` is not used: it authenticates only with an API key or key helper
+  and never reads the Claude Code login.
+
+Settings (environment variables):
+
+| Variable | Default | Effect |
+| --- | --- | --- |
+| `JOBAPPLY_CLAUDE_ISOLATED` | on | `0`, `false`, `no` or `off` (any case) restores `claude --print --permission-mode <mode>` exactly. Any other value keeps isolation on. |
+| `JOBAPPLY_CLAUDE_MODEL` | unset | Adds `--model <value>`. Unset uses the CLI default model. |
+| `JOBAPPLY_CLAUDE_MCP_CONFIG` | unset | Adds `--mcp-config <path>`, for example to re-enable a Word MCP server. |
+
+`JOBAPPLY_CLAUDE_MODEL` and `JOBAPPLY_CLAUDE_MCP_CONFIG` apply only while
+isolation is on. `JOBAPPLY_CLAUDE_EXTRA_ARGS` is appended after the isolation
+flags in either mode.
+
+User settings are not loaded, so the permission rules in them do not apply to
+MCP tools. To use a server from `JOBAPPLY_CLAUDE_MCP_CONFIG`, also allow its
+tools, for example `JOBAPPLY_CLAUDE_EXTRA_ARGS="--allowedTools mcp__<server>"`.
+
+Each Claude run appends `claude isolation=on|off` to the `permission mode=`
+line in `run.log`. When on, it also lists the setting sources, strict MCP
+config, MCP config path, tools and model in effect.
+
+Codex and Gemini runs are unaffected by these settings.
+
+### Timeout and process groups
+
+The worker starts the provider CLI in its own session, so on a timeout it
+signals the whole process group: `SIGTERM`, then, once the CLI exits or the
+grace period ends, one `SIGKILL` to anything left in the group. Processes the
+CLI spawned, such as MCP servers, cannot outlive a timed-out run. On Windows
+only the direct child process is terminated.
+
 ## Preflight analysis pipeline (task 124)
 
 The low-risk preflight tasks are wired into the tailoring run as a

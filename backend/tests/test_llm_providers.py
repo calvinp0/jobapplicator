@@ -16,6 +16,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 
 CANDIDATE_FILES = (
     "candidate_profile.md",
@@ -111,6 +113,116 @@ def test_resolve_binary_honors_env_override(monkeypatch):
     assert resolve_binary(codex) == codex.default_binary
     monkeypatch.setenv("JOBAPPLY_CODEX_BINARY", "/tmp/custom-codex")
     assert resolve_binary(codex) == "/tmp/custom-codex"
+
+
+# ---- Claude worker isolation (task 166) ----
+
+ISOLATION_ENV_VARS = (
+    "JOBAPPLY_CLAUDE_ISOLATED",
+    "JOBAPPLY_CLAUDE_MODEL",
+    "JOBAPPLY_CLAUDE_MCP_CONFIG",
+)
+
+LEGACY_CLAUDE_ARGV = ["claude", "--print", "--permission-mode", "acceptEdits"]
+ISOLATED_CLAUDE_ARGV = [
+    *LEGACY_CLAUDE_ARGV,
+    "--setting-sources",
+    "",
+    "--strict-mcp-config",
+    "--tools",
+    "Read,Write,Edit,Glob,Grep",
+]
+
+
+def _clear_isolation_env(monkeypatch) -> None:
+    for name in ISOLATION_ENV_VARS:
+        monkeypatch.delenv(name, raising=False)
+
+
+def _claude_argv() -> list[str]:
+    from app.llm_providers import get_provider
+
+    provider = get_provider("claude_code")
+    assert provider is not None
+    return provider.build_argv("claude", "acceptEdits")
+
+
+def test_claude_argv_isolated_by_default(monkeypatch):
+    _clear_isolation_env(monkeypatch)
+    argv = _claude_argv()
+    assert argv == ISOLATED_CLAUDE_ARGV
+    assert "--bare" not in argv
+    assert "--model" not in argv
+    assert "--mcp-config" not in argv
+
+
+def test_claude_argv_isolated_with_model_and_mcp_config(monkeypatch):
+    _clear_isolation_env(monkeypatch)
+    monkeypatch.setenv("JOBAPPLY_CLAUDE_MODEL", "sonnet")
+    monkeypatch.setenv("JOBAPPLY_CLAUDE_MCP_CONFIG", "/etc/jobapply/mcp.json")
+    assert _claude_argv() == [
+        *ISOLATED_CLAUDE_ARGV,
+        "--mcp-config",
+        "/etc/jobapply/mcp.json",
+        "--model",
+        "sonnet",
+    ]
+
+
+def test_claude_argv_ignores_blank_model_and_mcp_config(monkeypatch):
+    _clear_isolation_env(monkeypatch)
+    monkeypatch.setenv("JOBAPPLY_CLAUDE_MODEL", "  ")
+    monkeypatch.setenv("JOBAPPLY_CLAUDE_MCP_CONFIG", "")
+    assert _claude_argv() == ISOLATED_CLAUDE_ARGV
+
+
+@pytest.mark.parametrize("raw", ["0", "false", "NO", "Off", " off "])
+def test_claude_argv_legacy_when_isolation_off(monkeypatch, raw):
+    _clear_isolation_env(monkeypatch)
+    monkeypatch.setenv("JOBAPPLY_CLAUDE_ISOLATED", raw)
+    monkeypatch.setenv("JOBAPPLY_CLAUDE_MODEL", "sonnet")
+    monkeypatch.setenv("JOBAPPLY_CLAUDE_MCP_CONFIG", "/etc/jobapply/mcp.json")
+    assert _claude_argv() == LEGACY_CLAUDE_ARGV
+
+
+@pytest.mark.parametrize("raw", [None, "", "1", "true", "yes", "garbage"])
+def test_isolation_env_parsing_defaults_to_enabled(monkeypatch, raw):
+    from app.llm_providers import claude_isolation_from_env
+
+    _clear_isolation_env(monkeypatch)
+    if raw is not None:
+        monkeypatch.setenv("JOBAPPLY_CLAUDE_ISOLATED", raw)
+    iso = claude_isolation_from_env()
+    assert iso.enabled is True
+    assert iso.model is None
+    assert iso.mcp_config is None
+
+
+def test_isolation_env_parsing_reads_model_and_mcp_config(monkeypatch):
+    from app.llm_providers import claude_isolation_from_env
+
+    _clear_isolation_env(monkeypatch)
+    monkeypatch.setenv("JOBAPPLY_CLAUDE_MODEL", " opus ")
+    monkeypatch.setenv("JOBAPPLY_CLAUDE_MCP_CONFIG", " /p/mcp.json ")
+    iso = claude_isolation_from_env()
+    assert iso.model == "opus"
+    assert iso.mcp_config == "/p/mcp.json"
+
+
+def test_codex_and_gemini_argv_unaffected_by_isolation_env(monkeypatch):
+    from app.llm_providers import get_provider
+
+    _clear_isolation_env(monkeypatch)
+    monkeypatch.setenv("JOBAPPLY_CLAUDE_MODEL", "sonnet")
+    monkeypatch.setenv("JOBAPPLY_CLAUDE_MCP_CONFIG", "/etc/jobapply/mcp.json")
+    codex = get_provider("codex")
+    gemini = get_provider("gemini")
+    assert codex is not None and gemini is not None
+    assert codex.build_argv("codex", "acceptEdits") == ["codex", "exec"]
+    assert gemini.build_argv("gemini", "acceptEdits") == [
+        "gemini",
+        "--prompt-stdin",
+    ]
 
 
 # ---- run-creation plumbing ----

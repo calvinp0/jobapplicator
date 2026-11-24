@@ -4,6 +4,7 @@ import io
 import math
 import os
 import re
+import signal
 import subprocess
 import threading
 import time
@@ -22,8 +23,12 @@ from .docx_extract import (
     extract_master_resume_if_present,
 )
 from .llm_providers import (
+    CLAUDE_CODE_PROVIDER_ID,
+    CLAUDE_ISOLATED_TOOLS,
     DEFAULT_PROVIDER_ID,
+    ClaudeIsolation,
     LLMProvider,
+    claude_isolation_from_env,
     get_provider,
     resolve_binary,
 )
@@ -98,8 +103,8 @@ DEFAULT_PROGRESS_HEARTBEAT_SECONDS = 15.0
 # Hard limit on one Claude subprocess (seconds). A value of 0 disables it.
 DEFAULT_CLAUDE_TIMEOUT_SECONDS = 1800.0
 
-# After the timeout fires the process is terminated; if it is still alive after
-# this many seconds it is killed.
+# After the timeout fires the process group is terminated; if the process is
+# still alive after this many seconds the group is killed.
 CLAUDE_TIMEOUT_KILL_GRACE_SECONDS = 10.0
 
 # Upper bound on how long to wait for the prompt writer thread once the child
@@ -298,6 +303,47 @@ def is_dry_run() -> bool:
 def _extra_args() -> list[str]:
     raw = os.environ.get(CLAUDE_EXTRA_ARGS_ENV, "").strip()
     return raw.split() if raw else []
+
+
+def _claude_isolation_summary(isolation: ClaudeIsolation) -> str:
+    """Effective isolation settings as log text (names and values, no secrets)."""
+    if not isolation.enabled:
+        return "claude isolation=off"
+    return (
+        "claude isolation=on; setting sources=none; strict MCP config=on; "
+        f"MCP config={isolation.mcp_config or 'none'}; "
+        f"tools={','.join(CLAUDE_ISOLATED_TOOLS)}; "
+        f"model={isolation.model or 'CLI default'}"
+    )
+
+
+def _popen_group_kwargs() -> dict:
+    """Popen kwargs that put the worker in its own session / process group.
+
+    A group of its own lets a timeout signal every process the CLI spawned
+    (MCP servers, shells), not just the CLI itself.
+    """
+    if os.name == "posix":
+        return {"start_new_session": True}
+    return {"creationflags": getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)}
+
+
+def _signal_process_group(process: "subprocess.Popen", sig_name: str) -> None:
+    """Send ``SIGTERM`` or ``SIGKILL`` to the worker's whole process group.
+
+    POSIX only. Elsewhere only the direct child is signalled, because a
+    Windows process group cannot be terminated as a unit from here.
+    """
+    if os.name == "posix":
+        try:
+            os.killpg(process.pid, getattr(signal, sig_name))
+        except (ProcessLookupError, PermissionError):
+            pass
+        return
+    if sig_name == "SIGTERM":
+        process.terminate()
+    else:
+        process.kill()
 
 
 def _permission_mode() -> str:
@@ -914,7 +960,14 @@ def invoke_claude_run(
     _append_progress(log_path, "launching Claude Code in non-interactive mode")
     _append_progress(log_path, f"prompt file={PROMPT_RELPATH}")
     _append_progress(log_path, f"launching Claude Code with cwd={run_dir}")
-    _append_progress(log_path, f"permission mode={permission_mode}")
+    # The isolation settings share the permission-mode line: the run-log tail
+    # (DEFAULT_LOG_TAIL_LINES) has no room for another milestone line.
+    permission_line = f"permission mode={permission_mode}"
+    if provider.id == CLAUDE_CODE_PROVIDER_ID:
+        permission_line += (
+            f"; {_claude_isolation_summary(claude_isolation_from_env())}"
+        )
+    _append_progress(log_path, permission_line)
     _append_progress(log_path, f"output directory={output_dir}")
     # The runtime prompt asks Claude to use the Office Word MCP server
     # (word-document-server) and/or the DOCX / Word document skill when
@@ -968,6 +1021,7 @@ def invoke_claude_run(
                     stdin=subprocess.PIPE,
                     stdout=log,
                     stderr=subprocess.STDOUT,
+                    **_popen_group_kwargs(),
                 )
             except FileNotFoundError as exc:
                 _append_progress(
@@ -1025,7 +1079,7 @@ def invoke_claude_run(
                         f"claude timed out after {timeout_label}s; "
                         "terminating process",
                     )
-                    process.terminate()
+                    _signal_process_group(process, "SIGTERM")
                     try:
                         returncode = process.wait(
                             timeout=CLAUDE_TIMEOUT_KILL_GRACE_SECONDS
@@ -1037,7 +1091,12 @@ def invoke_claude_run(
                             f"{_format_seconds(CLAUDE_TIMEOUT_KILL_GRACE_SECONDS)}s; "
                             "killing process",
                         )
-                        process.kill()
+                        returncode = None
+                    # Kill whatever the CLI left behind (for example children
+                    # that ignored SIGTERM after it exited) so nothing outlives
+                    # the run, then reap the CLI if it was still running.
+                    _signal_process_group(process, "SIGKILL")
+                    if returncode is None:
                         returncode = process.wait()
             finally:
                 heartbeat_stop.set()
