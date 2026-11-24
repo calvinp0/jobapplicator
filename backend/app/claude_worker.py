@@ -932,21 +932,6 @@ def invoke_claude_run(
                     f"failed to launch provider {provider.id!r} binary {binary}: {exc}",
                 )
             _append_progress(log_path, "Claude Code process started")
-            # Feed the prompt to Claude via stdin and close it immediately so
-            # Claude knows there's no more input coming. Large prompts can
-            # exceed ARG_MAX if passed as argv, and stdin keeps the prompt out
-            # of the process listing. A BrokenPipe means Claude exited before
-            # reading the full prompt — recoverable, the wait() below records
-            # the exit code.
-            if process.stdin is not None:
-                try:
-                    process.stdin.write(prompt_text.encode("utf-8"))
-                except (BrokenPipeError, OSError):
-                    pass
-                try:
-                    process.stdin.close()
-                except (BrokenPipeError, OSError):
-                    pass
             if heartbeat_interval > 0:
                 heartbeat_thread = threading.Thread(
                     target=_run_heartbeat,
@@ -955,6 +940,23 @@ def invoke_claude_run(
                 )
                 heartbeat_thread.start()
             try:
+                # Feed the prompt to Claude via stdin and close it immediately
+                # so Claude knows there's no more input coming. Large prompts
+                # can exceed ARG_MAX if passed as argv, and stdin keeps the
+                # prompt out of the process listing. The write can block while
+                # Claude is not yet reading, so the heartbeat is already
+                # running. A BrokenPipe means Claude exited before reading the
+                # full prompt — recoverable, the wait() below records the exit
+                # code.
+                if process.stdin is not None:
+                    try:
+                        process.stdin.write(prompt_text.encode("utf-8"))
+                    except (BrokenPipeError, OSError):
+                        pass
+                    try:
+                        process.stdin.close()
+                    except (BrokenPipeError, OSError):
+                        pass
                 returncode = process.wait()
             finally:
                 heartbeat_stop.set()
