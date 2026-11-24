@@ -1,10 +1,12 @@
 """Prompt harness service (task 098).
 
-Manages the runtime prompts the resume tailoring/revision workers ship
-to Claude Code. Two prompt ids are exposed today:
+Manages the runtime prompts the backend workers ship to Claude Code.
+Three prompt ids are exposed today:
 
 - ``resume_tailoring`` — first-draft tailoring runs.
 - ``resume_revision``  — follow-up runs that apply user feedback.
+- ``evidence_curation`` — drafts the evidence bank from source material
+  for human review.
 
 Each id resolves to a default markdown file under
 ``runtime_prompts/`` and an optional local override under
@@ -40,6 +42,7 @@ from typing import Optional
 
 PROMPT_ID_RESUME_TAILORING = "resume_tailoring"
 PROMPT_ID_RESUME_REVISION = "resume_revision"
+PROMPT_ID_EVIDENCE_CURATION = "evidence_curation"
 
 
 @dataclass(frozen=True)
@@ -79,6 +82,17 @@ PROMPT_REGISTRY: tuple[PromptHarnessDefinition, ...] = (
             "contracts as the tailoring prompt."
         ),
         default_filename="resume_revision.md",
+    ),
+    PromptHarnessDefinition(
+        id=PROMPT_ID_EVIDENCE_CURATION,
+        label="Evidence Curation",
+        description=(
+            "Prompt used by the evidence curator to draft the evidence "
+            "bank and candidate profile from source material. Every "
+            "drafted fact must cite a staged source file; the drafts are "
+            "reviewed and promoted by hand."
+        ),
+        default_filename="evidence_curation.md",
     ),
 )
 
@@ -401,12 +415,24 @@ _REVISION_REQUIRED_ELEMENTS: tuple[str, ...] = (
     "recruiter_review.md",
 )
 
+_CURATION_REQUIRED_ELEMENTS: tuple[str, ...] = (
+    "non-interactive backend job",
+    "do not ask clarifying questions",
+    "evidence_bank.draft.md",
+    "candidate_profile.draft.md",
+    "open_questions.md",
+    "source",
+    "do not invent",
+)
+
 
 def _required_elements(prompt_id: str) -> tuple[str, ...]:
     if prompt_id == PROMPT_ID_RESUME_TAILORING:
         return _TAILORING_REQUIRED_ELEMENTS
     if prompt_id == PROMPT_ID_RESUME_REVISION:
         return _REVISION_REQUIRED_ELEMENTS
+    if prompt_id == PROMPT_ID_EVIDENCE_CURATION:
+        return _CURATION_REQUIRED_ELEMENTS
     return ()
 
 
