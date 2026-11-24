@@ -10,6 +10,7 @@ from __future__ import annotations
 import ast
 import http.client
 import io
+import json
 import socket
 import urllib.error
 import urllib.request
@@ -58,9 +59,6 @@ class FakeResponse:
         if self._read_error is not None:
             raise self._read_error
         return self._buf.read(n)
-
-    def getcode(self) -> int:
-        return self.status
 
     def close(self) -> None:
         self.closed = True
@@ -238,7 +236,7 @@ def test_ashby_normal_board():
     result, opener = run("ashby", fixture_bytes("ashby_board.json"))
     assert result.ok is True
     base = "https://jobs.example.com/example-co/11111111-aaaa-4000-8000-00000000000"
-    ident = "example-co:11111111-aaaa-4000-8000-00000000000"
+    ident = "example-co:example-co/11111111-aaaa-4000-8000-00000000000"
 
     def posting(n, title, location, remote, description, posted_at):
         return NormalizedPosting(
@@ -321,6 +319,22 @@ def test_wrong_top_level_shape_is_bad_payload(provider, body):
     assert result.error
 
 
+@pytest.mark.parametrize(
+    "provider,body",
+    [
+        ("lever", b"[" * 200000 + b"]" * 200000),
+        ("greenhouse", b'{"jobs": ' + b"[" * 200000 + b"]" * 200000 + b"}"),
+        ("ashby", b'{"jobs": ' + b"[" * 200000 + b"]" * 200000 + b"}"),
+        ("lever", b'{"a": ' * 100000 + b"1" + b"}" * 100000),
+    ],
+    ids=["lever-array", "greenhouse-array", "ashby-array", "lever-object"],
+)
+def test_deeply_nested_json_is_bad_payload(provider, body):
+    result, _ = run(provider, body)
+    assert (result.ok, result.error_kind, result.postings) == (False, "bad_payload", [])
+    assert result.error
+
+
 # ---------------------------------------------------------------------------
 # Request shape
 # ---------------------------------------------------------------------------
@@ -349,22 +363,23 @@ def test_default_timeout_is_20(provider):
 
 
 @pytest.mark.parametrize("provider", PROVIDERS)
-@pytest.mark.parametrize("token", ["a/../b?x=1#f", "evil.example/x", "x@evil.example", "a b", ".."])
-def test_hostile_token_cannot_change_host_or_path(provider, token):
+@pytest.mark.parametrize(
+    "token,segment",
+    [
+        ("a/../b?x=1#f", "a%2F..%2Fb%3Fx%3D1%23f"),
+        ("evil.example/x", "evil.example%2Fx"),
+        ("x@evil.example", "x%40evil.example"),
+        ("a b", "a%20b"),
+        ("..", "%2E%2E"),
+        (".", "%2E"),
+    ],
+)
+def test_hostile_token_cannot_change_host_or_path(provider, token, segment):
     result, opener = run(provider, fixture_bytes(f"{provider}_empty.json"), token=token)
     assert result.ok
-    parts = urlsplit(opener.requests[0].full_url)
-    assert parts.scheme == "https"
-    assert parts.hostname == API_HOSTS[provider]
-    assert parts.username is None and parts.fragment == ""
-    segments = parts.path.split("/")
-    # Fixed prefix segments, then exactly one token segment (greenhouse adds /jobs).
-    expected_len = {"greenhouse": 5, "lever": 4, "ashby": 4}[provider]
-    assert len(segments) == expected_len
-    token_segment = segments[4] if provider == "greenhouse" else segments[3]
-    assert token_segment not in (".", "..")
-    assert "/" not in token_segment and "?" not in token_segment
-    assert parts.query == {"greenhouse": "content=true", "lever": "mode=json", "ashby": ""}[provider]
+    url = opener.requests[0].full_url
+    assert url == REQUEST_URLS[provider].replace("example-co", segment)
+    assert urlsplit(url).hostname == API_HOSTS[provider]
 
 
 def test_token_is_trimmed_and_blank_or_unknown_provider_raise_without_request():
@@ -374,7 +389,7 @@ def test_token_is_trimmed_and_blank_or_unknown_provider_raise_without_request():
     with pytest.raises(ValueError):
         fetch_postings("workday", "example-co", opener=opener)
     assert opener.requests == []
-    result, opener = run("greenhouse", fixture_bytes("greenhouse_empty.json"), token="  example-co ")
+    _, opener = run("greenhouse", fixture_bytes("greenhouse_empty.json"), token="  example-co ")
     assert opener.requests[0].full_url == REQUEST_URLS["greenhouse"]
 
 
@@ -473,10 +488,8 @@ def test_body_at_the_cap_is_still_parsed():
 # ---------------------------------------------------------------------------
 
 
-def _gh(job: dict) -> bytes:
-    import json
-
-    return json.dumps({"jobs": [job]}).encode()
+def jobs_body(*jobs: dict) -> bytes:
+    return json.dumps({"jobs": list(jobs)}).encode()
 
 
 def test_url_length_limit():
@@ -484,8 +497,8 @@ def test_url_length_limit():
     ok_url = prefix + "a" * (MAX_URL_LENGTH - len(prefix))
     long_url = ok_url + "a"
     assert len(ok_url) == MAX_URL_LENGTH
-    kept, _ = run("greenhouse", _gh({"id": 1, "title": "T", "absolute_url": ok_url}))
-    dropped, _ = run("greenhouse", _gh({"id": 1, "title": "T", "absolute_url": long_url}))
+    kept, _ = run("greenhouse", jobs_body({"id": 1, "title": "T", "absolute_url": ok_url}))
+    dropped, _ = run("greenhouse", jobs_body({"id": 1, "title": "T", "absolute_url": long_url}))
     assert [p.url for p in kept.postings] == [ok_url]
     assert dropped.ok is True and dropped.postings == []
 
@@ -494,8 +507,8 @@ def test_external_id_length_limit_counts_the_prefix():
     token = "example-co"
     room = MAX_EXTERNAL_ID_LENGTH - len(token) - 1
     url = "https://example.com/j"
-    kept, _ = run("greenhouse", _gh({"id": "i" * room, "title": "T", "absolute_url": url}))
-    dropped, _ = run("greenhouse", _gh({"id": "i" * (room + 1), "title": "T", "absolute_url": url}))
+    kept, _ = run("greenhouse", jobs_body({"id": "i" * room, "title": "T", "absolute_url": url}))
+    dropped, _ = run("greenhouse", jobs_body({"id": "i" * (room + 1), "title": "T", "absolute_url": url}))
     assert len(kept.postings) == 1
     assert len(kept.postings[0].external_job_id) == MAX_EXTERNAL_ID_LENGTH
     assert dropped.ok is True and dropped.postings == []
@@ -516,12 +529,12 @@ def test_external_id_length_limit_counts_the_prefix():
     ],
 )
 def test_unusable_greenhouse_postings_are_dropped(job):
-    result, _ = run("greenhouse", _gh(job))
+    result, _ = run("greenhouse", jobs_body(job))
     assert result.ok is True and result.postings == []
 
 
 def test_http_url_is_allowed():
-    result, _ = run("greenhouse", _gh({"id": 1, "title": "T", "absolute_url": "http://example.com/j"}))
+    result, _ = run("greenhouse", jobs_body({"id": 1, "title": "T", "absolute_url": "http://example.com/j"}))
     assert [p.url for p in result.postings] == ["http://example.com/j"]
 
 
@@ -531,8 +544,6 @@ def test_http_url_is_allowed():
 
 
 def _lever(job: dict) -> bytes:
-    import json
-
     return json.dumps([job]).encode()
 
 
@@ -546,12 +557,6 @@ def test_lever_remote_mapping(workplace, expected):
         job["workplaceType"] = workplace
     result, _ = run("lever", _lever(job))
     assert [p.remote for p in result.postings] == [expected]
-
-
-def _ashby(job: dict) -> bytes:
-    import json
-
-    return json.dumps({"jobs": [job]}).encode()
 
 
 @pytest.mark.parametrize(
@@ -568,24 +573,34 @@ def _ashby(job: dict) -> bytes:
 )
 def test_ashby_remote_mapping(extra, expected):
     job = {"title": "T", "jobUrl": "https://example.com/b/job-1", **extra}
-    result, _ = run("ashby", _ashby(job))
+    result, _ = run("ashby", jobs_body(job))
     assert [p.remote for p in result.postings] == [expected]
 
 
 def test_greenhouse_remote_is_always_none():
     job = {"id": 1, "title": "Remote Role", "location": {"name": "Remote"}, "absolute_url": "https://example.com/j"}
-    result, _ = run("greenhouse", _gh(job))
+    result, _ = run("greenhouse", jobs_body(job))
     assert result.postings[0].remote is None
 
 
-def test_ashby_id_comes_from_last_jobUrl_segment():
+def test_ashby_id_comes_from_the_jobUrl_path():
     job = {"title": "T", "jobUrl": "https://example.com/example-co/abc-123/?utm_source=x"}
-    result, _ = run("ashby", _ashby(job))
-    assert result.postings[0].external_job_id == "example-co:abc-123"
+    result, _ = run("ashby", jobs_body(job))
+    assert result.postings[0].external_job_id == "example-co:example-co/abc-123"
+
+
+def test_ashby_jobs_sharing_a_last_segment_get_distinct_ids():
+    jobs = [
+        {"title": "X", "jobUrl": "https://example.com/example-co/x/application"},
+        {"title": "Y", "jobUrl": "https://example.com/example-co/y/application"},
+    ]
+    result, _ = run("ashby", jobs_body(*jobs))
+    ids = [p.external_job_id for p in result.postings]
+    assert ids == ["example-co:example-co/x/application", "example-co:example-co/y/application"]
 
 
 def test_ashby_job_without_path_segment_is_dropped():
-    result, _ = run("ashby", _ashby({"title": "T", "jobUrl": "https://example.com/"}))
+    result, _ = run("ashby", jobs_body({"title": "T", "jobUrl": "https://example.com/"}))
     assert result.ok is True and result.postings == []
 
 
@@ -594,9 +609,7 @@ def test_ashby_unlisted_job_is_skipped_and_listed_is_kept():
         {"title": "A", "isListed": False, "jobUrl": "https://example.com/b/a"},
         {"title": "B", "isListed": True, "jobUrl": "https://example.com/b/b"},
     ]
-    import json
-
-    result, _ = run("ashby", json.dumps({"jobs": jobs}).encode())
+    result, _ = run("ashby", jobs_body(*jobs))
     assert [p.title for p in result.postings] == ["B"]
 
 
@@ -620,7 +633,7 @@ def test_lever_falls_back_to_plain_description():
 )
 def test_posted_at_parsing(value, expected):
     job = {"title": "T", "jobUrl": "https://example.com/b/j", "publishedAt": value}
-    result, _ = run("ashby", _ashby(job))
+    result, _ = run("ashby", jobs_body(job))
     assert len(result.postings) == 1
     posted = result.postings[0].posted_at
     assert posted == expected
@@ -652,10 +665,27 @@ def test_posted_at_parsing(value, expected):
         ("  lots   of \n  space  ", "lots of space"),
         ("<div>one</div><div>two</div>", "one\n\ntwo"),
         ("<h2>Head</h2><p>Body</p>", "Head\n\nBody"),
+        ("<ul><li><p>x</p></li><li><p>y</p></li></ul>", "- x\n- y"),
+        ("<ul><li><div>x</div></li><li><h3>y</h3></li></ul>", "- x\n- y"),
+        ("<p>a</p><ul><li><p>x</p></li></ul><p>b</p>", "a\n\n- x\n\nb"),
+        (
+            "<ul><li><p>x</p><ul><li><p>y</p></li></ul></li><li><p>z</p></li></ul>",
+            "- x\n  - y\n- z",
+        ),
+        ("<table><tr><td>c1</td><td>c2</td></tr><tr><th>d1</th><th>d2</th></tr></table>", "c1 c2\n\nd1 d2"),
     ],
 )
 def test_html_to_text(html, expected):
     assert html_to_text(html) == expected
+
+
+def test_deeply_nested_lists_give_bounded_output():
+    depth = 4000
+    markup = "<ul><li>x" * depth
+    out = html_to_text(markup)
+    assert out.count("- x") == depth
+    # Indentation is clamped, so size is linear in the input.
+    assert len(out) < depth * 24
 
 
 def test_greenhouse_content_is_unescaped_once_then_parsed():

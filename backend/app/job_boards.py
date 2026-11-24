@@ -70,8 +70,10 @@ Ashby
 * One list response carries descriptions: yes (``descriptionHtml`` and
   ``descriptionPlain``).
 * ``external_job_id``: GAP, no per-job id field is documented. The id is
-  derived from ``jobUrl`` as ``<board_token>:<last path segment of jobUrl>``.
-  A job whose ``jobUrl`` has no path segment is dropped.
+  derived from the whole ``jobUrl`` path as
+  ``<board_token>:<path segments joined with "/">``, because no single
+  segment is documented as unique per job. A job whose ``jobUrl`` has no path
+  segment is dropped.
 * ``title``: ``title``.
 * ``company_name``: GAP, not in the posting. ``None``.
 * ``location``: ``location`` (a string).
@@ -107,7 +109,8 @@ Transport rules
   ``rate_limited``; 5xx, every other 4xx and any 3xx are ``unavailable`` (the
   status code is in ``error``); connection errors, timeouts and read errors
   are ``unavailable``; undecodable or invalid JSON, a wrong top-level shape
-  and an oversized body are ``bad_payload``.
+  and an oversized body are ``bad_payload``. JSON nested too deeply to parse
+  is ``bad_payload`` too.
 * An unknown provider or a blank board token is a caller error and raises
   ``ValueError`` before any request.
 
@@ -135,8 +138,6 @@ from typing import Any, Callable, Optional
 from urllib.parse import quote, urlsplit
 
 from .url_canonicalizer import canonicalize_job_url
-
-PROVIDERS = ("greenhouse", "lever", "ashby")
 
 ERROR_NOT_FOUND = "not_found"
 ERROR_RATE_LIMITED = "rate_limited"
@@ -194,7 +195,10 @@ _BLOCK_TAGS = frozenset(
     }
 )
 _LIST_TAGS = frozenset({"ul", "ol"})
+_CELL_TAGS = frozenset({"td", "th"})
 _INDENT = "\x01"
+# Deeper nesting is indented as at this depth, which bounds the output size.
+_MAX_INDENT_DEPTH = 6
 _WS = re.compile(r"\s+")
 
 
@@ -204,6 +208,18 @@ class _TextExtractor(HTMLParser):
         self._parts: list[str] = []
         self._skip = 0
         self._list_depth = 0
+        # One flag per open list: is an <li> of that list open?
+        self._li_open: list[bool] = []
+        # True from a bullet marker until the first text after it.
+        self._bullet_pending = False
+
+    def _in_item(self) -> bool:
+        return any(self._li_open)
+
+    def _block_break(self) -> None:
+        if self._bullet_pending:
+            return
+        self._parts.append("\n" if self._in_item() else "\n\n")
 
     def handle_starttag(self, tag: str, attrs) -> None:
         if tag in _SKIP_TAGS:
@@ -211,16 +227,26 @@ class _TextExtractor(HTMLParser):
         elif self._skip:
             return
         elif tag in _BLOCK_TAGS:
-            self._parts.append("\n\n")
+            self._block_break()
+        elif tag in _CELL_TAGS:
+            self._parts.append(" ")
         elif tag == "br":
             self._parts.append("\n")
         elif tag in _LIST_TAGS:
             if self._list_depth == 0:
                 self._parts.append("\n\n")
             self._list_depth += 1
+            self._li_open.append(False)
         elif tag == "li":
-            depth = max(self._list_depth - 1, 0)
+            if not self._li_open:
+                self._li_open.append(False)
+            # Drop the line break a block inside the previous item left behind.
+            while self._parts and self._parts[-1] == "\n":
+                self._parts.pop()
+            depth = min(max(self._list_depth - 1, 0), _MAX_INDENT_DEPTH)
             self._parts.append("\n" + _INDENT * (2 * depth) + "- ")
+            self._li_open[-1] = True
+            self._bullet_pending = True
 
     def handle_endtag(self, tag: str) -> None:
         if tag in _SKIP_TAGS:
@@ -229,14 +255,21 @@ class _TextExtractor(HTMLParser):
         elif self._skip:
             return
         elif tag in _BLOCK_TAGS:
-            self._parts.append("\n\n")
+            self._block_break()
         elif tag in _LIST_TAGS:
             self._list_depth = max(self._list_depth - 1, 0)
+            if self._li_open:
+                self._li_open.pop()
             self._parts.append("\n\n" if self._list_depth == 0 else "\n")
+        elif tag == "li":
+            if self._li_open:
+                self._li_open[-1] = False
 
     def handle_data(self, data: str) -> None:
         if self._skip:
             return
+        if data.strip():
+            self._bullet_pending = False
         self._parts.append(data.replace(_INDENT, "").replace("\n", " "))
 
     def text(self) -> str:
@@ -301,6 +334,12 @@ def _parse_dt(value: Any) -> Optional[datetime]:
     if parsed.tzinfo is None:
         parsed = parsed.replace(tzinfo=timezone.utc)
     return parsed.astimezone(timezone.utc)
+
+
+def _html_or_plain(markup: Any, plain: Any) -> str:
+    """Text of ``markup``; the stripped ``plain`` text when that is empty."""
+    text = html_to_text(markup) if isinstance(markup, str) else ""
+    return text or _clean_str(plain) or ""
 
 
 def _vendor_id(value: Any) -> Optional[str]:
@@ -385,25 +424,24 @@ def _get_json(url: str, opener, timeout: float) -> tuple[Any, Optional[BoardFetc
         method="GET",
         headers={"User-Agent": USER_AGENT, "Accept": "application/json"},
     )
-    response = None
     try:
-        response = opener.open(request, timeout=timeout)
-        status = getattr(response, "status", None)
-        if isinstance(status, int) and not 200 <= status < 300:
-            return None, _status_failure(status)
-        chunks: list[bytes] = []
-        total = 0
-        while total <= MAX_RESPONSE_BYTES:
-            chunk = response.read(min(_READ_CHUNK, MAX_RESPONSE_BYTES + 1 - total))
-            if not chunk:
-                break
-            chunks.append(chunk)
-            total += len(chunk)
-        if total > MAX_RESPONSE_BYTES:
-            return None, _fail(
-                ERROR_BAD_PAYLOAD, f"response exceeds {MAX_RESPONSE_BYTES} bytes"
-            )
-        body = b"".join(chunks)
+        with opener.open(request, timeout=timeout) as response:
+            status = getattr(response, "status", None)
+            if isinstance(status, int) and not 200 <= status < 300:
+                return None, _status_failure(status)
+            chunks: list[bytes] = []
+            total = 0
+            while total <= MAX_RESPONSE_BYTES:
+                chunk = response.read(min(_READ_CHUNK, MAX_RESPONSE_BYTES + 1 - total))
+                if not chunk:
+                    break
+                chunks.append(chunk)
+                total += len(chunk)
+            if total > MAX_RESPONSE_BYTES:
+                return None, _fail(
+                    ERROR_BAD_PAYLOAD, f"response exceeds {MAX_RESPONSE_BYTES} bytes"
+                )
+            body = b"".join(chunks)
     except urllib.error.HTTPError as exc:
         return None, _status_failure(exc.code)
     except urllib.error.URLError as exc:
@@ -412,14 +450,21 @@ def _get_json(url: str, opener, timeout: float) -> tuple[Any, Optional[BoardFetc
         return None, _fail(
             ERROR_UNAVAILABLE, f"connection failed: {type(exc).__name__}: {exc}"
         )
-    finally:
-        close = getattr(response, "close", None)
-        if close is not None:
-            close()
     try:
-        return json.loads(body.decode("utf-8")), None
-    except (UnicodeDecodeError, ValueError):
+        return json.loads(body), None
+    except (ValueError, RecursionError):
+        # Invalid or undecodable JSON, or nesting too deep for the parser.
         return None, _fail(ERROR_BAD_PAYLOAD, "response is not valid JSON")
+
+
+def _collect(jobs: list, to_posting: Callable[[dict], Optional[NormalizedPosting]]) -> list[NormalizedPosting]:
+    """Map the object items of ``jobs`` and keep the postings that are usable."""
+    postings = []
+    for job in jobs:
+        posting = to_posting(job) if isinstance(job, dict) else None
+        if posting is not None:
+            postings.append(posting)
+    return postings
 
 
 # ---------------------------------------------------------------------------
@@ -431,29 +476,24 @@ def _greenhouse_url(token: str) -> str:
     return f"https://boards-api.greenhouse.io/v1/boards/{_quote_token(token)}/jobs?content=true"
 
 
-def _greenhouse_parse(payload: Any, token: str) -> Optional[list[NormalizedPosting]]:
+def _jobs_key_list(payload: Any) -> Optional[list]:
     jobs = payload.get("jobs") if isinstance(payload, dict) else None
-    if not isinstance(jobs, list):
-        return None
-    postings = []
-    for job in jobs:
-        if not isinstance(job, dict):
-            continue
-        location = job.get("location")
-        content = job.get("content")
-        posting = _build(
-            "greenhouse",
-            token,
-            _vendor_id(job.get("id")),
-            job.get("title"),
-            job.get("absolute_url"),
-            location=_clean_str(location.get("name")) if isinstance(location, dict) else None,
-            description_text=_greenhouse_html(content) if isinstance(content, str) else "",
-            posted_at=_parse_dt(job.get("updated_at")),
-        )
-        if posting is not None:
-            postings.append(posting)
-    return postings
+    return jobs if isinstance(jobs, list) else None
+
+
+def _greenhouse_posting(job: dict, token: str) -> Optional[NormalizedPosting]:
+    location = job.get("location")
+    content = job.get("content")
+    return _build(
+        "greenhouse",
+        token,
+        _vendor_id(job.get("id")),
+        job.get("title"),
+        job.get("absolute_url"),
+        location=_clean_str(location.get("name")) if isinstance(location, dict) else None,
+        description_text=_greenhouse_html(content) if isinstance(content, str) else "",
+        posted_at=_parse_dt(job.get("updated_at")),
+    )
 
 
 def _lever_url(token: str) -> str:
@@ -482,35 +522,26 @@ def _lever_description(job: dict) -> str:
     additional = job.get("additional")
     if isinstance(additional, str):
         parts.append(additional)
-    text = html_to_text("".join(parts))
-    if text:
-        return text
-    plain = job.get("descriptionPlain")
-    return plain.strip() if isinstance(plain, str) else ""
+    return _html_or_plain("".join(parts), job.get("descriptionPlain"))
 
 
-def _lever_parse(payload: Any, token: str) -> Optional[list[NormalizedPosting]]:
-    if not isinstance(payload, list):
-        return None
-    postings = []
-    for job in payload:
-        if not isinstance(job, dict):
-            continue
-        categories = job.get("categories")
-        workplace = job.get("workplaceType")
-        posting = _build(
-            "lever",
-            token,
-            _vendor_id(job.get("id")),
-            job.get("text"),
-            job.get("hostedUrl"),
-            location=_clean_str(categories.get("location")) if isinstance(categories, dict) else None,
-            remote=_LEVER_REMOTE.get(workplace) if isinstance(workplace, str) else None,
-            description_text=_lever_description(job),
-        )
-        if posting is not None:
-            postings.append(posting)
-    return postings
+def _lever_jobs(payload: Any) -> Optional[list]:
+    return payload if isinstance(payload, list) else None
+
+
+def _lever_posting(job: dict, token: str) -> Optional[NormalizedPosting]:
+    categories = job.get("categories")
+    workplace = job.get("workplaceType")
+    return _build(
+        "lever",
+        token,
+        _vendor_id(job.get("id")),
+        job.get("text"),
+        job.get("hostedUrl"),
+        location=_clean_str(categories.get("location")) if isinstance(categories, dict) else None,
+        remote=_LEVER_REMOTE.get(workplace) if isinstance(workplace, str) else None,
+        description_text=_lever_description(job),
+    )
 
 
 def _ashby_url(token: str) -> str:
@@ -525,7 +556,7 @@ def _ashby_id(job_url: Any) -> Optional[str]:
     if url is None:
         return None
     segments = [s for s in urlsplit(url).path.split("/") if s]
-    return segments[-1] if segments else None
+    return "/".join(segments) or None
 
 
 def _ashby_remote(job: dict) -> Optional[bool]:
@@ -537,40 +568,29 @@ def _ashby_remote(job: dict) -> Optional[bool]:
     return None
 
 
-def _ashby_parse(payload: Any, token: str) -> Optional[list[NormalizedPosting]]:
-    jobs = payload.get("jobs") if isinstance(payload, dict) else None
-    if not isinstance(jobs, list):
+def _ashby_posting(job: dict, token: str) -> Optional[NormalizedPosting]:
+    if job.get("isListed") is False:
         return None
-    postings = []
-    for job in jobs:
-        if not isinstance(job, dict) or job.get("isListed") is False:
-            continue
-        description = job.get("descriptionHtml")
-        text = html_to_text(description) if isinstance(description, str) else ""
-        if not text:
-            plain = job.get("descriptionPlain")
-            text = plain.strip() if isinstance(plain, str) else ""
-        posting = _build(
-            "ashby",
-            token,
-            _ashby_id(job.get("jobUrl")),
-            job.get("title"),
-            job.get("jobUrl"),
-            location=_clean_str(job.get("location")),
-            remote=_ashby_remote(job),
-            description_text=text,
-            posted_at=_parse_dt(job.get("publishedAt")),
-        )
-        if posting is not None:
-            postings.append(posting)
-    return postings
+    return _build(
+        "ashby",
+        token,
+        _ashby_id(job.get("jobUrl")),
+        job.get("title"),
+        job.get("jobUrl"),
+        location=_clean_str(job.get("location")),
+        remote=_ashby_remote(job),
+        description_text=_html_or_plain(job.get("descriptionHtml"), job.get("descriptionPlain")),
+        posted_at=_parse_dt(job.get("publishedAt")),
+    )
 
 
-_FETCHERS: dict[str, tuple[Callable[[str], str], Callable[[Any, str], Optional[list[NormalizedPosting]]]]] = {
-    "greenhouse": (_greenhouse_url, _greenhouse_parse),
-    "lever": (_lever_url, _lever_parse),
-    "ashby": (_ashby_url, _ashby_parse),
+# provider -> (list URL builder, jobs extractor, per-job mapper)
+_FETCHERS: dict[str, tuple[Callable, Callable, Callable]] = {
+    "greenhouse": (_greenhouse_url, _jobs_key_list, _greenhouse_posting),
+    "lever": (_lever_url, _lever_jobs, _lever_posting),
+    "ashby": (_ashby_url, _jobs_key_list, _ashby_posting),
 }
+PROVIDERS = tuple(_FETCHERS)
 
 
 def fetch_postings(
@@ -587,13 +607,13 @@ def fetch_postings(
     token = board_token.strip() if isinstance(board_token, str) else ""
     if not token:
         raise ValueError("board_token must be a non-empty string")
-    build_url, parse = fetcher
+    build_url, extract_jobs, to_posting = fetcher
     if opener is None:
         opener = _default_opener()
     payload, failure = _get_json(build_url(token), opener, timeout)
     if failure is not None:
         return failure
-    postings = parse(payload, token)
-    if postings is None:
+    jobs = extract_jobs(payload)
+    if jobs is None:
         return _fail(ERROR_BAD_PAYLOAD, f"unexpected {provider} response shape")
-    return _ok(postings)
+    return _ok(_collect(jobs, lambda job: to_posting(job, token)))
