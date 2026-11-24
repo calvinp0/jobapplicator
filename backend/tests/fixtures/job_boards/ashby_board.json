@@ -1,0 +1,69 @@
+{
+  "apiVersion": "1",
+  "jobs": [
+    {
+      "title": "Staff Engineer",
+      "location": "Example City",
+      "secondaryLocations": [],
+      "department": "Engineering",
+      "team": "Core",
+      "isListed": true,
+      "isRemote": true,
+      "workplaceType": "Remote",
+      "descriptionHtml": "<h2>About</h2><p>We make widgets &amp; gadgets.</p><ul><li>Lead designs</li><li>Mentor</li></ul><style>.x{}</style><script>bad()</script>",
+      "descriptionPlain": "About\nWe make widgets & gadgets.",
+      "publishedAt": "2025-02-01T12:00:00.000+00:00",
+      "employmentType": "FullTime",
+      "jobUrl": "https://jobs.example.com/example-co/11111111-aaaa-4000-8000-000000000001",
+      "applyUrl": "https://jobs.example.com/example-co/11111111-aaaa-4000-8000-000000000001/application"
+    },
+    {
+      "title": "Field Technician",
+      "location": "Example Town",
+      "isListed": true,
+      "isRemote": false,
+      "workplaceType": "OnSite",
+      "descriptionPlain": "Fix things on site.",
+      "publishedAt": "2025-02-02T09:30:00-05:00",
+      "jobUrl": "https://jobs.example.com/example-co/11111111-aaaa-4000-8000-000000000002"
+    },
+    {
+      "title": "Hybrid Product Manager",
+      "location": "Example City",
+      "isListed": true,
+      "isRemote": true,
+      "workplaceType": "Hybrid",
+      "descriptionHtml": "<p>Hybrid.</p>",
+      "jobUrl": "https://jobs.example.com/example-co/11111111-aaaa-4000-8000-000000000003"
+    },
+    {
+      "title": "Legacy Remote Role",
+      "location": "Anywhere",
+      "isRemote": true,
+      "jobUrl": "https://jobs.example.com/example-co/11111111-aaaa-4000-8000-000000000004"
+    },
+    {
+      "title": "Legacy Onsite Role",
+      "location": "Example City",
+      "isRemote": false,
+      "jobUrl": "https://jobs.example.com/example-co/11111111-aaaa-4000-8000-000000000005"
+    },
+    {
+      "title": "Unlisted Role",
+      "location": "Example City",
+      "isListed": false,
+      "jobUrl": "https://jobs.example.com/example-co/11111111-aaaa-4000-8000-000000000006"
+    },
+    {
+      "title": "",
+      "jobUrl": "https://jobs.example.com/example-co/11111111-aaaa-4000-8000-000000000007"
+    },
+    {
+      "title": "Bad URL Role",
+      "jobUrl": "javascript:alert(1)"
+    },
+    {
+      "title": "No URL Role"
+    }
+  ]
+}
