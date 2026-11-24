@@ -6,6 +6,10 @@ contract: read inputs from ``input/`` and write the required files in
 ``llm_provider`` field; the registry encapsulates the per-provider CLI
 shape (binary name, env-var override, non-interactive argv builder).
 
+The Claude Code worker is launched isolated from the operator's global
+Claude Code configuration unless ``JOBAPPLY_CLAUDE_ISOLATED`` turns that
+off; see :func:`claude_isolation_args`.
+
 Cross-provider invariants (ADR-002 worker boundary and ADR-004 evidence
 constraints) are enforced at the contract layer, not here — this module
 only knows how to launch each CLI in non-interactive mode.
@@ -35,6 +39,73 @@ WORD_HANDOFF_PROVIDER_ID = "claude_for_word"
 
 DEFAULT_PROVIDER_ID = CLAUDE_CODE_PROVIDER_ID
 
+CLAUDE_ISOLATED_ENV = "JOBAPPLY_CLAUDE_ISOLATED"
+CLAUDE_MODEL_ENV = "JOBAPPLY_CLAUDE_MODEL"
+CLAUDE_MCP_CONFIG_ENV = "JOBAPPLY_CLAUDE_MCP_CONFIG"
+
+# Built-in tools an isolated Claude worker may call: reading inputs and
+# writing the run's output files. Passed as one comma-joined token because
+# ``--tools`` is variadic and would otherwise swallow the arguments after it.
+CLAUDE_ISOLATED_TOOLS = ("Read", "Write", "Edit", "Glob", "Grep")
+
+_FALSE_VALUES = frozenset({"0", "false", "no", "off"})
+
+
+@dataclass(frozen=True)
+class ClaudeIsolation:
+    """Effective isolation settings for one Claude Code launch.
+
+    ``model`` and ``mcp_config`` are ``None`` when unset, meaning the CLI
+    default model and no MCP servers respectively.
+    """
+
+    enabled: bool
+    model: Optional[str]
+    mcp_config: Optional[str]
+
+
+def claude_isolation_from_env() -> ClaudeIsolation:
+    """Read the isolation settings from the environment.
+
+    Isolation is on unless ``JOBAPPLY_CLAUDE_ISOLATED`` is one of
+    ``0``/``false``/``no``/``off`` (case-insensitive). Blank model and MCP
+    config values count as unset.
+    """
+    flag = os.environ.get(CLAUDE_ISOLATED_ENV, "").strip().lower()
+    model = os.environ.get(CLAUDE_MODEL_ENV, "").strip()
+    mcp_config = os.environ.get(CLAUDE_MCP_CONFIG_ENV, "").strip()
+    return ClaudeIsolation(
+        enabled=flag not in _FALSE_VALUES,
+        model=model or None,
+        mcp_config=mcp_config or None,
+    )
+
+
+def claude_isolation_args(isolation: ClaudeIsolation) -> list[str]:
+    """Return the extra Claude Code flags for ``isolation``.
+
+    Disabled isolation adds nothing. Enabled isolation loads no setting
+    sources (user, project and local settings are all skipped, so the global
+    permissions, hooks, plugins and MCP servers do not apply), accepts only
+    MCP servers named by ``--mcp-config``, and limits the built-in tools to
+    :data:`CLAUDE_ISOLATED_TOOLS`. ``--bare`` is not used: it reads only an
+    API key, not the operator's Claude Code login.
+    """
+    if not isolation.enabled:
+        return []
+    args = [
+        "--setting-sources",
+        "",
+        "--strict-mcp-config",
+        "--tools",
+        ",".join(CLAUDE_ISOLATED_TOOLS),
+    ]
+    if isolation.mcp_config:
+        args += ["--mcp-config", isolation.mcp_config]
+    if isolation.model:
+        args += ["--model", isolation.model]
+    return args
+
 
 @dataclass(frozen=True)
 class LLMProvider:
@@ -56,13 +127,21 @@ class LLMProvider:
 
 
 def _claude_code_argv(binary: str, permission_mode: str) -> list[str]:
-    """Claude Code's documented non-interactive form.
+    """Claude Code's documented non-interactive form, isolated by default.
 
     ``--print`` makes Claude read the prompt and exit instead of opening a
     REPL; ``--permission-mode`` controls how tool calls (Write/Edit) are
-    auto-approved inside the run directory.
+    auto-approved inside the run directory. The isolation flags come from
+    :func:`claude_isolation_args`; with isolation off the argv is just the
+    first four tokens.
     """
-    return [binary, "--print", "--permission-mode", permission_mode]
+    return [
+        binary,
+        "--print",
+        "--permission-mode",
+        permission_mode,
+        *claude_isolation_args(claude_isolation_from_env()),
+    ]
 
 
 def _codex_argv(binary: str, permission_mode: str) -> list[str]:
