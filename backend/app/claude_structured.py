@@ -27,6 +27,9 @@ import time
 from dataclasses import dataclass
 from typing import Any, Optional
 
+from jsonschema import Draft202012Validator
+from jsonschema.exceptions import SchemaError, best_match
+
 from .llm_providers import (
     CLAUDE_CODE_PROVIDER_ID,
     ClaudeIsolation,
@@ -65,7 +68,6 @@ _LOGIN_FAILURE_RE = re.compile(
     r"not logged in|please run /login|run /login|invalid api key",
     re.IGNORECASE,
 )
-_FENCE_RE = re.compile(r"^\s*```(?:json)?\s*\n(.*?)\n\s*```\s*$", re.DOTALL | re.IGNORECASE)
 
 
 @dataclass
@@ -94,11 +96,6 @@ def _truthy_env(name: str) -> bool:
 
 def _validation_error(schema: Any, data: Any) -> Optional[str]:
     """Return the first schema violation as text, or ``None`` when valid."""
-    try:
-        from jsonschema import Draft202012Validator
-        from jsonschema.exceptions import best_match
-    except ImportError:
-        return "jsonschema is not installed"
     error = best_match(Draft202012Validator(schema).iter_errors(data))
     if error is None:
         return None
@@ -110,11 +107,6 @@ def _schema_problem(schema: Any) -> Optional[str]:
     """Return why ``schema`` is not a usable JSON Schema object, or ``None``."""
     if not isinstance(schema, dict):
         return "schema must be a JSON object"
-    try:
-        from jsonschema import Draft202012Validator
-        from jsonschema.exceptions import SchemaError
-    except ImportError:
-        return "jsonschema is not installed"
     try:
         Draft202012Validator.check_schema(schema)
         json.dumps(schema)
@@ -193,19 +185,6 @@ def _decode(raw: Optional[bytes]) -> str:
     return (raw or b"").decode("utf-8", errors="replace")
 
 
-def _parse_object_text(text: str) -> Optional[dict]:
-    """Parse ``text`` as a JSON object, tolerating a markdown code fence."""
-    text = text.strip()
-    fenced = _FENCE_RE.match(text)
-    if fenced:
-        text = fenced.group(1)
-    try:
-        value = json.loads(text)
-    except ValueError:
-        return None
-    return value if isinstance(value, dict) else None
-
-
 def _first_model(envelope: dict, fallback: str) -> str:
     usage = envelope.get("modelUsage")
     if isinstance(usage, dict) and usage:
@@ -268,11 +247,9 @@ def _classify(
     cost = envelope.get("total_cost_usd")
     cost_usd = float(cost) if isinstance(cost, (int, float)) and not isinstance(cost, bool) else None
 
-    if "structured_output" in envelope:
-        data = envelope["structured_output"]
-        data = data if isinstance(data, dict) else None
-    else:
-        data = _parse_object_text(result_text)
+    data = envelope.get("structured_output")
+    if not isinstance(data, dict):
+        data = None
     if data is None:
         return StructuredResult(
             ok=False,
@@ -426,10 +403,12 @@ def run_structured(
         else:
             result = _run(task, prompt, schema, chosen_model, timeout)
     except Exception as exc:  # noqa: BLE001 - this function never raises
+        # The traceback names the code path; the prompt and data stay out.
+        logger.exception("claude structured task=%s failed unexpectedly", task)
         result = StructuredResult(
             ok=False,
             task=task,
-            error=f"unexpected error: {exc}",
+            error=f"internal error: {exc}",
             error_kind=ERROR_NONZERO_EXIT,
             model=chosen_model,
         )

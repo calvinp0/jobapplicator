@@ -174,18 +174,6 @@ def test_success_returns_validated_data(tmp_path, monkeypatch):
     assert result.model == "claude-synthetic-1"
 
 
-def test_success_falls_back_to_result_text_when_no_structured_output(
-    tmp_path, monkeypatch
-):
-    env = _envelope(None, result='```json\n{"answer": 4}\n```')
-    _install(tmp_path, monkeypatch, stdout=json.dumps(env))
-
-    result = run_structured("unit", "p", SCHEMA)
-
-    assert result.ok is True
-    assert result.data == {"answer": 4}
-
-
 def test_prompt_sent_on_stdin_not_argv(tmp_path, monkeypatch):
     record = _install(
         tmp_path, monkeypatch, stdout=json.dumps(_envelope({"answer": 4}))
@@ -577,6 +565,25 @@ def test_never_raises_on_unexpected_error(tmp_path, monkeypatch):
     assert result.ok is False
     assert result.error_kind == ERROR_NONZERO_EXIT
     assert "synthetic popen failure" in result.error
+
+
+def test_unexpected_error_logs_traceback_without_prompt(tmp_path, monkeypatch, caplog):
+    _install(tmp_path, monkeypatch, stdout=json.dumps(_envelope({"answer": 4})))
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("synthetic popen failure")
+
+    monkeypatch.setattr(subprocess, "Popen", boom)
+
+    with caplog.at_level("DEBUG"):
+        result = run_structured("unit", SENTINEL_PROMPT, SCHEMA)
+
+    assert result.ok is False
+    assert "internal error" in result.error
+    records = [r for r in caplog.records if r.exc_info]
+    assert records and records[0].levelname == "ERROR"
+    assert "unit" in records[0].getMessage()
+    assert "SENTINEL-PROMPT" not in caplog.text
 
 
 def test_prompt_and_data_are_not_logged(tmp_path, monkeypatch, caplog):
