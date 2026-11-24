@@ -835,6 +835,29 @@ file. The default *Recent activity* panel on the run and job pages prefers
 this feed; if it is empty, the UI may fall back to `run.log`. Progress lines
 do not satisfy the required-output contract.
 
+### Claude subprocess timeout
+
+The worker bounds the Claude subprocess, including the write of the prompt to
+its stdin, with a hard timeout. `JOBAPPLY_CLAUDE_TIMEOUT_SECONDS` sets the
+limit in seconds (fractions allowed). It defaults to `1800`; `0` disables the
+timeout, and an unset, blank or non-numeric value uses the default.
+
+When the limit is reached the worker:
+
+- appends `jobapply: claude timed out after <N>s; terminating process` to
+  `run.log` and terminates the process;
+- waits 10 seconds, and if the process is still running appends
+  `jobapply: process still running after 10s; killing process` and kills it;
+- stops the progress heartbeat, then appends `jobapply: claude timed out after
+  <N>s` and `jobapply: marking run failed` to `run.log`;
+- appends `Claude Code timed out after <N> seconds and was stopped` as the last
+  line of `progress/progress.log`;
+- marks the run `failed` with error message `claude timed out after <N>s`,
+  skips DOCX rendering and output validation, and still writes
+  `provider_trace.json` (the tailoring step has status `failed`).
+
+Only the direct child process is signalled.
+
 ### Dry-run worker
 
 When `JOBAPPLY_CLAUDE_DRY_RUN=1`, the worker skips the Claude subprocess and
