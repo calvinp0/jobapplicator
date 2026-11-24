@@ -1953,8 +1953,13 @@ def test_preflight_provider_vocabulary():
 # ---- worker integration ----------------------------------------------
 
 
-def _branching_fake(tmp_path: Path, tailoring_binary: Path) -> Path:
-    """Structured envelope when ``--json-schema`` is in argv, else tailoring."""
+def _branching_fake(
+    tmp_path: Path, tailoring_binary: Path, *, structured_exit_code: int = 0
+) -> Path:
+    """Structured envelope when ``--json-schema`` is in argv, else tailoring.
+
+    A non-zero ``structured_exit_code`` makes only the structured branch fail.
+    """
     binary = tmp_path / "branching_claude"
     binary.write_text(
         textwrap.dedent(
@@ -1971,7 +1976,7 @@ def _branching_fake(tmp_path: Path, tailoring_binary: Path) -> Path:
                     "structured_output": payload,
                     "modelUsage": {{"claude-fake-model": {{}}}}, "usage": {{}},
                 }}))
-                sys.exit(0)
+                sys.exit({structured_exit_code})
             os.execv({str(tailoring_binary)!r}, sys.argv)
             """
         ),
@@ -1992,7 +1997,7 @@ def _delete_preflight_provider_row() -> None:
             session.commit()
 
 
-def _install_worker_fakes(client, tmp_path, monkeypatch):
+def _install_worker_fakes(client, tmp_path, monkeypatch, **fake_kwargs):
     """Seed a run and point the worker at the branching fake binary.
 
     Returns ``(run, calls_path)``; ``calls_path`` lists each structured call.
@@ -2001,7 +2006,7 @@ def _install_worker_fakes(client, tmp_path, monkeypatch):
 
     run = _seed_run(client, tmp_path, monkeypatch)
     tailoring = _write_fake_binary(tmp_path, exit_code=0)
-    binary = _branching_fake(tmp_path, tailoring)
+    binary = _branching_fake(tmp_path, tailoring, **fake_kwargs)
     calls = tmp_path / "worker_calls.txt"
     monkeypatch.setenv("JOBAPPLY_CLAUDE_BINARY", str(binary))
     monkeypatch.setenv("FAKE_CLAUDE_CALLS_OUT", str(calls))
@@ -2023,6 +2028,29 @@ def test_worker_uses_claude_code_when_setting_is_default(
     assert manifest["provider"] == "claude_code"
     assert manifest["fallback_used"] is False
     assert len(calls.read_text().splitlines()) == 1
+
+
+def test_worker_still_tailors_when_claude_preflight_call_fails(
+    client, tmp_path, monkeypatch
+):
+    _delete_preflight_provider_row()
+    run, calls = _install_worker_fakes(
+        client, tmp_path, monkeypatch, structured_exit_code=1
+    )
+
+    resp = client.post(f"/runs/{run['id']}/invoke")
+
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["status"] == "completed"
+    manifest = _manifest(Path(body["run_dir"]))
+    assert len(calls.read_text().splitlines()) == 1
+    assert len(manifest["tasks"]) == 4
+    for task in manifest["tasks"]:
+        assert task["provider"] == "deterministic"
+        assert task["fallback_used"] is True
+        assert "Claude Code call failed" in task["fallback_reason"]
+    assert manifest["fallback_used"] is True
 
 
 def test_worker_honours_persisted_deterministic_setting(

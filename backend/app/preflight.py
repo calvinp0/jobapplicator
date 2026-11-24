@@ -814,7 +814,7 @@ def _run_preflight_claude(
     t0 = time.monotonic()
     call: Optional[claude_structured.StructuredResult] = None
     skip_reason: Optional[str] = None
-    if claude_structured.is_dry_run():
+    if claude_structured._truthy_env(claude_structured.DRY_RUN_ENV):
         skip_reason = _CLAUDE_DRY_RUN_REASON
     elif not jd_text.strip():
         skip_reason = _CLAUDE_NO_JD_REASON

@@ -95,11 +95,6 @@ def _truthy_env(name: str) -> bool:
     return os.environ.get(name, "").strip().lower() in _TRUTHY
 
 
-def is_dry_run() -> bool:
-    """True when ``JOBAPPLY_CLAUDE_DRY_RUN`` is set to a truthy value."""
-    return _truthy_env(DRY_RUN_ENV)
-
-
 def _validation_error(schema: Any, data: Any) -> Optional[str]:
     """Return the first schema violation as text, or ``None`` when valid."""
     error = best_match(Draft202012Validator(schema).iter_errors(data))
@@ -396,7 +391,7 @@ def run_structured(
                 error_kind=ERROR_SCHEMA_INVALID,
                 model=chosen_model,
             )
-        elif is_dry_run():
+        elif _truthy_env(DRY_RUN_ENV):
             if dry_run_stub is None:
                 result = StructuredResult(
                     ok=False,
