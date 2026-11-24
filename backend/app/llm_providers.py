@@ -126,29 +126,22 @@ class LLMProvider:
     prompt_delivery: str = PROMPT_DELIVERY_STDIN
 
 
-def claude_code_argv(
-    binary: str, permission_mode: str, isolation: ClaudeIsolation
-) -> list[str]:
-    """Claude Code's documented non-interactive form for ``isolation``.
+def _claude_code_argv(binary: str, permission_mode: str) -> list[str]:
+    """Claude Code's documented non-interactive form.
 
     ``--print`` makes Claude read the prompt and exit instead of opening a
     REPL; ``--permission-mode`` controls how tool calls (Write/Edit) are
     auto-approved inside the run directory. The isolation flags come from
-    :func:`claude_isolation_args`; with isolation off the argv is just the
-    first four tokens.
+    :func:`claude_isolation_args` applied to :func:`claude_isolation_from_env`;
+    with isolation off the argv is just the first four tokens.
     """
     return [
         binary,
         "--print",
         "--permission-mode",
         permission_mode,
-        *claude_isolation_args(isolation),
+        *claude_isolation_args(claude_isolation_from_env()),
     ]
-
-
-def _claude_code_argv(binary: str, permission_mode: str) -> list[str]:
-    """Registry entry point: Claude Code argv with isolation read from the env."""
-    return claude_code_argv(binary, permission_mode, claude_isolation_from_env())
 
 
 def _codex_argv(binary: str, permission_mode: str) -> list[str]:

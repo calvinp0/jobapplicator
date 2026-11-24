@@ -28,7 +28,6 @@ from .llm_providers import (
     DEFAULT_PROVIDER_ID,
     ClaudeIsolation,
     LLMProvider,
-    claude_code_argv,
     claude_isolation_from_env,
     get_provider,
     resolve_binary,
@@ -945,17 +944,7 @@ def invoke_claude_run(
     # llm_providers.py); passing the prompt file path as a positional
     # argument made Claude Code treat it as a conversational starter, and
     # large prompts can exceed ARG_MAX, so the body never enters argv.
-    # Claude's isolation settings are read once so the run.log line and the
-    # launched argv describe the same configuration.
-    claude_isolation = (
-        claude_isolation_from_env()
-        if provider.id == CLAUDE_CODE_PROVIDER_ID
-        else None
-    )
-    if claude_isolation is not None:
-        base_argv = claude_code_argv(binary, permission_mode, claude_isolation)
-    else:
-        base_argv = provider.build_argv(binary, permission_mode)
+    base_argv = provider.build_argv(binary, permission_mode)
     argv = [*base_argv, *_extra_args()]
 
     try:
@@ -975,8 +964,10 @@ def invoke_claude_run(
     # The isolation settings share the permission-mode line: the run-log tail
     # (DEFAULT_LOG_TAIL_LINES) has no room for another milestone line.
     permission_line = f"permission mode={permission_mode}"
-    if claude_isolation is not None:
-        permission_line += f"; {_claude_isolation_summary(claude_isolation)}"
+    if provider.id == CLAUDE_CODE_PROVIDER_ID:
+        permission_line += (
+            f"; {_claude_isolation_summary(claude_isolation_from_env())}"
+        )
     _append_progress(log_path, permission_line)
     _append_progress(log_path, f"output directory={output_dir}")
     # The runtime prompt asks Claude to use the Office Word MCP server
@@ -1101,12 +1092,13 @@ def invoke_claude_run(
                             f"{_format_seconds(CLAUDE_TIMEOUT_KILL_GRACE_SECONDS)}s; "
                             "killing process",
                         )
-                        _signal_process_group(process, "SIGKILL")
+                        returncode = None
+                    # Kill whatever the CLI left behind (for example children
+                    # that ignored SIGTERM after it exited) so nothing outlives
+                    # the run, then reap the CLI if it was still running.
+                    _signal_process_group(process, "SIGKILL")
+                    if returncode is None:
                         returncode = process.wait()
-                    # Whatever the CLI left behind (for example children that
-                    # ignored SIGTERM after it exited) must not outlive the run.
-                    if os.name == "posix":
-                        _signal_process_group(process, "SIGKILL")
             finally:
                 heartbeat_stop.set()
                 if heartbeat_thread is not None:
