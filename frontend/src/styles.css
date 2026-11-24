@@ -745,6 +745,10 @@ button[type="submit"]:disabled,
   box-shadow: none;
 }
 
+.ui-button[aria-disabled="true"]:focus-visible {
+  box-shadow: var(--focus-ring);
+}
+
 .ui-button-sm {
   padding: 5px 10px;
   font-size: 12px;

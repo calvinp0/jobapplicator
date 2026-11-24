@@ -64,6 +64,10 @@ export function InboxSection({
     const target = pendingFocus.current;
     if (!target) return;
     pendingFocus.current = null;
+    // Leave focus alone when the user has moved it while the request ran.
+    if (document.activeElement && document.activeElement !== document.body) {
+      return;
+    }
     const candidates = [target.id, items[0]?.id];
     for (const id of candidates) {
       if (!id) continue;

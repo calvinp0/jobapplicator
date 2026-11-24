@@ -56,6 +56,10 @@ export function WatchlistSection({
     const target = pendingFocus.current;
     if (!target) return;
     pendingFocus.current = null;
+    // Leave focus alone when the user has moved it while the request ran.
+    if (document.activeElement && document.activeElement !== document.body) {
+      return;
+    }
     if (target.kind === "row") {
       const el = checkboxRefs.current.get(target.id);
       if (el) {

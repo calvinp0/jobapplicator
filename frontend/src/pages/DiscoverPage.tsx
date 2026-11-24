@@ -11,82 +11,59 @@ import {
 import { PageHeader } from "../components/ui";
 import { extractApiDetail } from "../lib/api-errors";
 
-export function DiscoverPage() {
-  const [sources, setSources] = useState<DiscoverySource[] | null>(null);
-  const [sourcesError, setSourcesError] = useState<string | null>(null);
-  const [captures, setCaptures] = useState<JobCapture[] | null>(null);
-  const [capturesError, setCapturesError] = useState<string | null>(null);
+// Holds one list fetched from the API. Each list only takes the answer of its
+// latest request, and a request that is still out when a row is changed
+// locally is replaced by a new one, so a late answer cannot bring back a row
+// the user just removed.
+function useLatestList<T>(fetchRows: () => Promise<T[]>) {
+  const [rows, setRows] = useState<T[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const mounted = useRef(true);
-  // Each list only takes the answer of its latest request, and a request that
-  // is still out when a row is changed locally is replaced by a new one, so a
-  // late answer cannot bring back a row the user just removed.
-  const sourcesRequest = useRef(0);
-  const capturesRequest = useRef(0);
-  const sourcesInFlight = useRef(false);
-  const capturesInFlight = useRef(false);
+  const request = useRef(0);
+  const inFlight = useRef(false);
 
-  const loadSources = useCallback(() => {
-    const mine = ++sourcesRequest.current;
-    sourcesInFlight.current = true;
-    setSourcesError(null);
-    return listDiscoverySources()
-      .then((rows) => {
-        if (mounted.current && mine === sourcesRequest.current) setSources(rows);
+  const load = useCallback(() => {
+    const mine = ++request.current;
+    inFlight.current = true;
+    setError(null);
+    return fetchRows()
+      .then((next) => {
+        if (mounted.current && mine === request.current) setRows(next);
       })
       .catch((err: unknown) => {
-        if (mounted.current && mine === sourcesRequest.current) {
-          setSourcesError(extractApiDetail(err));
+        if (mounted.current && mine === request.current) {
+          setError(extractApiDetail(err));
         }
       })
       .finally(() => {
-        if (mine === sourcesRequest.current) sourcesInFlight.current = false;
+        if (mine === request.current) inFlight.current = false;
       });
-  }, []);
+  }, [fetchRows]);
 
-  const loadCaptures = useCallback(() => {
-    const mine = ++capturesRequest.current;
-    capturesInFlight.current = true;
-    setCapturesError(null);
-    return listCaptures()
-      .then((rows) => {
-        if (mounted.current && mine === capturesRequest.current) setCaptures(rows);
-      })
-      .catch((err: unknown) => {
-        if (mounted.current && mine === capturesRequest.current) {
-          setCapturesError(extractApiDetail(err));
-        }
-      })
-      .finally(() => {
-        if (mine === capturesRequest.current) capturesInFlight.current = false;
-      });
-  }, []);
-
-  const changeSources: Dispatch<SetStateAction<DiscoverySource[] | null>> =
-    useCallback(
-      (action) => {
-        setSources(action);
-        if (sourcesInFlight.current) void loadSources();
-      },
-      [loadSources],
-    );
-
-  const changeCaptures: Dispatch<SetStateAction<JobCapture[] | null>> =
-    useCallback(
-      (action) => {
-        setCaptures(action);
-        if (capturesInFlight.current) void loadCaptures();
-      },
-      [loadCaptures],
-    );
+  const change: Dispatch<SetStateAction<T[] | null>> = useCallback(
+    (action) => {
+      setRows(action);
+      if (inFlight.current) void load();
+    },
+    [load],
+  );
 
   useEffect(() => {
     mounted.current = true;
-    void loadSources();
-    void loadCaptures();
+    void load();
     return () => {
       mounted.current = false;
     };
-  }, [loadSources, loadCaptures]);
+  }, [load]);
+
+  return { rows, error, load, change };
+}
+
+export function DiscoverPage() {
+  const sourcesList = useLatestList<DiscoverySource>(listDiscoverySources);
+  const capturesList = useLatestList<JobCapture>(listCaptures);
+  const { rows: sources, load: loadSources } = sourcesList;
+  const { load: loadCaptures } = capturesList;
 
   // After a run: last-checked times and errors on the boards, and the new
   // postings in the inbox.
@@ -103,22 +80,22 @@ export function DiscoverPage() {
       />
       <WatchlistSection
         sources={sources}
-        loadError={sourcesError}
+        loadError={sourcesList.error}
         onRetry={() => void loadSources()}
-        setSources={changeSources}
+        setSources={sourcesList.change}
       />
       <FiltersSection />
       <RunSection
         sources={sources}
-        sourcesError={sourcesError}
+        sourcesError={sourcesList.error}
         onCompleted={refresh}
       />
       <InboxSection
-        captures={captures}
-        loadError={capturesError}
+        captures={capturesList.rows}
+        loadError={capturesList.error}
         hasSources={sources === null ? null : sources.length > 0}
         onRetry={() => void loadCaptures()}
-        setCaptures={changeCaptures}
+        setCaptures={capturesList.change}
       />
     </div>
   );

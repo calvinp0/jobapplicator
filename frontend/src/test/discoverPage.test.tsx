@@ -1183,6 +1183,28 @@ describe("overlapping requests", () => {
     ).toHaveFocus();
   });
 
+  it("leaves focus where the user moved it while a dismissal was pending", async () => {
+    const gateA = deferred<Reply>();
+    const { backend, user } = setup({
+      sources: [source()],
+      captures: [
+        capture({ id: "cap-a", title: "Alpha Role", captured_at: "2025-03-03T10:00:00Z" }),
+        capture({ id: "cap-b", title: "Beta Role", captured_at: "2025-03-02T10:00:00Z" }),
+      ],
+    });
+    backend.on("POST", /\/captures\/cap-a\/dismiss$/, () => gateA.promise);
+    await ready();
+
+    await user.click(screen.getByRole("button", { name: "Dismiss Alpha Role at Example Corp" }));
+    const elsewhere = screen.getByRole("button", { name: "Confirm Beta Role at Example Corp" });
+    elsewhere.focus();
+    gateA.resolve({ status: 200, body: capture({ id: "cap-a", dismissed_at: "2025-03-04T00:00:00Z" }) });
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Dismiss Alpha Role at Example Corp" })).toBeNull(),
+    );
+    expect(elsewhere).toHaveFocus();
+  });
+
   it("does not bring back a posting dismissed while the post-run reload was in flight", async () => {
     const staleGate = deferred<Reply>();
     let captureGets = 0;
