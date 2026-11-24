@@ -15,6 +15,7 @@ from .routers import (
     admin_local_llm,
     applications,
     captures,
+    discovery,
     evidence_banks,
     evidence_sources,
     files,
@@ -367,6 +368,7 @@ def create_app() -> FastAPI:
     app.include_router(local_llm.router)
     app.include_router(admin_local_llm.router)
     app.include_router(settings.router)
+    app.include_router(discovery.router)
     app.include_router(gmail.router)
     app.include_router(prompts.router)
 

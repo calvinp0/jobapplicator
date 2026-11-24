@@ -5,7 +5,16 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Text
+from sqlalchemy import (
+    Boolean,
+    DateTime,
+    Float,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .db import Base
@@ -116,6 +125,12 @@ class JobCapture(Base):
     captured_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_now)
     user_confirmed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_now)
+    # Set when the user rejects an unconfirmed capture. A dismissed capture is
+    # hidden from the default listing and can no longer be confirmed. Nullable
+    # so rows that predate the column load unchanged.
+    dismissed_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
     created_job: Mapped[Optional["Job"]] = relationship(
         back_populates="source_capture", uselist=False
@@ -402,6 +417,37 @@ class RevisionFeedback(Base):
     )
     followup_claude_run: Mapped[Optional[ClaudeRun]] = relationship(
         foreign_keys=[followup_claude_run_id]
+    )
+
+
+class DiscoverySource(Base):
+    """One company job board on the discovery watchlist."""
+
+    __tablename__ = "discovery_sources"
+    __table_args__ = (
+        UniqueConstraint(
+            "provider",
+            "board_token",
+            name="uq_discovery_sources_provider_board_token",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    provider: Mapped[str] = mapped_column(String(32), nullable=False)
+    board_token: Mapped[str] = mapped_column(String(256), nullable=False)
+    company_name: Mapped[str] = mapped_column(String(512), nullable=False)
+    enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default="1"
+    )
+    last_polled_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    last_error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_now
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_now, onupdate=_now
     )
 
 

@@ -155,8 +155,14 @@ def create_capture(
 
 
 @router.get("", response_model=list[JobCaptureRead])
-def list_captures(db: Session = Depends(get_db)) -> list[JobCapture]:
-    return list(db.query(JobCapture).order_by(JobCapture.created_at.desc()).all())
+def list_captures(
+    dismissed: bool = False, db: Session = Depends(get_db)
+) -> list[JobCapture]:
+    """List captures, newest first. Dismissed captures are hidden by default."""
+    query = db.query(JobCapture)
+    if not dismissed:
+        query = query.filter(JobCapture.dismissed_at.is_(None))
+    return list(query.order_by(JobCapture.created_at.desc()).all())
 
 
 @router.get("/{capture_id}", response_model=JobCaptureRead)
@@ -164,6 +170,34 @@ def get_capture(capture_id: str, db: Session = Depends(get_db)) -> JobCapture:
     capture = db.get(JobCapture, capture_id)
     if capture is None:
         raise HTTPException(status_code=404, detail="capture not found")
+    return capture
+
+
+@router.post("/{capture_id}/dismiss", response_model=JobCaptureRead)
+def dismiss_capture(capture_id: str, db: Session = Depends(get_db)) -> JobCapture:
+    """Reject an unconfirmed capture without creating a Job.
+
+    Dismissing an already dismissed capture returns it unchanged. A confirmed
+    capture already has (or reused) a Job and cannot be dismissed.
+    """
+    capture = db.get(JobCapture, capture_id)
+    if capture is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"message": "Capture not found"},
+        )
+    if capture.user_confirmed:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "message": "Capture is confirmed and cannot be dismissed",
+                "capture_id": str(capture.id),
+            },
+        )
+    if capture.dismissed_at is None:
+        capture.dismissed_at = datetime.now(timezone.utc)
+        db.commit()
+        db.refresh(capture)
     return capture
 
 
@@ -191,6 +225,15 @@ def confirm_capture(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={"message": "Capture not found"},
+        )
+
+    if capture.dismissed_at is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "message": "Capture is dismissed and cannot be confirmed",
+                "capture_id": str(capture.id),
+            },
         )
 
     if capture.user_confirmed:
