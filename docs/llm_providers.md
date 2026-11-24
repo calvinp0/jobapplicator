@@ -597,8 +597,8 @@ Codex and Gemini runs are unaffected by these settings.
 ### Timeout and process groups
 
 The worker starts the provider CLI in its own session, so on a timeout it
-signals the whole process group: `SIGTERM`, then `SIGKILL` after the grace
-period, then a final `SIGKILL` for anything still in the group. Processes the
+signals the whole process group: `SIGTERM`, then, once the CLI exits or the
+grace period ends, one `SIGKILL` to anything left in the group. Processes the
 CLI spawned, such as MCP servers, cannot outlive a timed-out run. On Windows
 only the direct child process is terminated.
 

@@ -944,8 +944,7 @@ def invoke_claude_run(
     # llm_providers.py); passing the prompt file path as a positional
     # argument made Claude Code treat it as a conversational starter, and
     # large prompts can exceed ARG_MAX, so the body never enters argv.
-    base_argv = provider.build_argv(binary, permission_mode)
-    argv = [*base_argv, *_extra_args()]
+    argv = [*provider.build_argv(binary, permission_mode), *_extra_args()]
 
     try:
         prompt_text = prompt_file.read_text(encoding="utf-8")
