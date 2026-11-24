@@ -28,6 +28,7 @@ from .llm_providers import (
     DEFAULT_PROVIDER_ID,
     ClaudeIsolation,
     LLMProvider,
+    claude_code_argv,
     claude_isolation_from_env,
     get_provider,
     resolve_binary,
@@ -944,12 +945,18 @@ def invoke_claude_run(
     # llm_providers.py); passing the prompt file path as a positional
     # argument made Claude Code treat it as a conversational starter, and
     # large prompts can exceed ARG_MAX, so the body never enters argv.
+    # Claude's isolation settings are read once so the run.log line and the
+    # launched argv describe the same configuration.
     claude_isolation = (
         claude_isolation_from_env()
         if provider.id == CLAUDE_CODE_PROVIDER_ID
         else None
     )
-    argv = [*provider.build_argv(binary, permission_mode), *_extra_args()]
+    if claude_isolation is not None:
+        base_argv = claude_code_argv(binary, permission_mode, claude_isolation)
+    else:
+        base_argv = provider.build_argv(binary, permission_mode)
+    argv = [*base_argv, *_extra_args()]
 
     try:
         prompt_text = prompt_file.read_text(encoding="utf-8")
