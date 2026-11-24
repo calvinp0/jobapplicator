@@ -201,28 +201,39 @@ def test_worker_truncates_progress_file_on_each_invocation(
     assert "Reading job description" not in lines2
 
 
-def test_worker_heartbeat_emits_lines_when_claude_is_silent(
-    client, tmp_path, monkeypatch
-):
-    """When Claude emits no progress events, the worker's heartbeat thread
-    should still appear in ``progress/progress.log`` so the UI never feels
-    frozen for the user."""
-    run = _seed_run(client, tmp_path, monkeypatch)
-    # A fake binary that sleeps long enough for at least one heartbeat tick
-    # at the very short interval we configure below, then writes outputs
-    # and exits cleanly.
-    binary = tmp_path / "slow_fake_claude"
+def _write_heartbeat_waiting_binary(tmp_path: Path, *, deadline_seconds: float = 15.0) -> Path:
+    """A fake Claude binary that never reads stdin and stays silent until the
+    worker's heartbeat has written a line to ``progress/progress.log``.
+
+    It then writes every required output and exits 0. If no heartbeat line
+    appears before the deadline it exits 3 without outputs, so a missing
+    heartbeat fails the run instead of hanging the suite.
+    """
+    binary = tmp_path / "heartbeat_waiting_fake_claude"
     binary.write_text(
         textwrap.dedent(
             f"""\
             #!{sys.executable}
-            import os
             import sys
             import time
             from pathlib import Path
 
-            time.sleep(0.6)
             cwd = Path.cwd()
+            progress = cwd / "progress" / "progress.log"
+            deadline = time.monotonic() + {deadline_seconds!r}
+            seen = False
+            while time.monotonic() < deadline:
+                try:
+                    seen = "Claude Code is running" in progress.read_text(
+                        encoding="utf-8"
+                    )
+                except OSError:
+                    seen = False
+                if seen:
+                    break
+                time.sleep(0.02)
+            if not seen:
+                sys.exit(3)
             out = cwd / "output"
             out.mkdir(parents=True, exist_ok=True)
             _json_payload = {MINIMAL_VALID_RESUME_JSON!r}
@@ -240,22 +251,54 @@ def test_worker_heartbeat_emits_lines_when_claude_is_silent(
         encoding="utf-8",
     )
     binary.chmod(0o755)
-    monkeypatch.setenv("JOBAPPLY_CLAUDE_BINARY", str(binary))
-    # Tick every 100ms; the binary above sleeps ~600ms, so we expect at
-    # least one heartbeat line.
-    monkeypatch.setenv("JOBAPPLY_PROGRESS_HEARTBEAT_SECONDS", "0.1")
+    return binary
 
-    invoke = client.post(f"/runs/{run['id']}/invoke")
+
+def _assert_heartbeat_completed_run(client, run_id: str) -> None:
+    invoke = client.post(f"/runs/{run_id}/invoke")
     assert invoke.status_code == 200, invoke.text
-    assert invoke.json()["status"] == "completed"
+    assert invoke.json()["status"] == "completed", invoke.json()
 
-    resp = client.get(f"/runs/{run['id']}/progress")
+    resp = client.get(f"/runs/{run_id}/progress")
     assert resp.status_code == 200, resp.text
     lines = resp.json()["lines"]
     assert any(
         "Claude Code is running" in line and "seconds elapsed" in line
         for line in lines
     ), lines
+
+
+def test_worker_heartbeat_emits_lines_when_claude_is_silent(
+    client, tmp_path, monkeypatch
+):
+    """When Claude emits no progress events, the worker's heartbeat thread
+    should still appear in ``progress/progress.log`` so the UI never feels
+    frozen for the user."""
+    run = _seed_run(client, tmp_path, monkeypatch)
+    # The fake binary stays silent until a heartbeat line shows up, so the
+    # outcome does not depend on how long the run takes.
+    binary = _write_heartbeat_waiting_binary(tmp_path)
+    monkeypatch.setenv("JOBAPPLY_CLAUDE_BINARY", str(binary))
+    monkeypatch.setenv("JOBAPPLY_PROGRESS_HEARTBEAT_SECONDS", "0.05")
+
+    _assert_heartbeat_completed_run(client, run["id"])
+
+
+def test_worker_heartbeat_starts_before_prompt_is_delivered(
+    client, tmp_path, monkeypatch
+):
+    """The heartbeat must cover the time spent writing the prompt to stdin.
+    A prompt larger than any pipe buffer blocks the write until the child
+    reads or exits; the child here never reads stdin and only proceeds once
+    a heartbeat line exists."""
+    run = _seed_run(client, tmp_path, monkeypatch)
+    prompt_path = Path(run["run_dir"]) / "input" / "tailoring_prompt.md"
+    prompt_path.write_text("x" * (2 * 1024 * 1024), encoding="utf-8")
+    binary = _write_heartbeat_waiting_binary(tmp_path)
+    monkeypatch.setenv("JOBAPPLY_CLAUDE_BINARY", str(binary))
+    monkeypatch.setenv("JOBAPPLY_PROGRESS_HEARTBEAT_SECONDS", "0.05")
+
+    _assert_heartbeat_completed_run(client, run["id"])
 
 
 def test_worker_heartbeat_disabled_with_zero_interval(
