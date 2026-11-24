@@ -1,0 +1,420 @@
+"""Discovery run: poll the watchlist and file new postings as captures.
+
+The contract is ``docs/contracts/job_discovery.md``. A run polls each enabled
+:class:`~app.models.DiscoverySource` once, in ``created_at`` order, and for
+every posting applies three steps in this order:
+
+1. filter (``include_keywords``, ``exclude_keywords``, ``locations`` with
+   ``remote_ok``);
+2. dedupe against existing rows and against what this run already saw;
+3. cap: once the whole run has filed ``max_new_per_run`` captures, further
+   new postings count as ``over_limit`` and create nothing.
+
+Per source, ``fetched = filtered_out + duplicate + created + over_limit``.
+
+Filing
+------
+Discovered postings are inserted here, server-side, as
+:class:`~app.models.JobCapture` rows with ``capture_method = "ats_board_poll"``
+and ``user_confirmed = False``. This module never goes through the capture
+router, never auto-confirms and never creates a ``Job``: a ``Job`` appears only
+when the operator confirms a capture.
+
+Dedupe
+------
+A posting is a duplicate when its ``canonical_url`` equals
+``JobCapture.canonical_url``, ``Job.canonical_url`` or ``Job.external_url`` of
+an existing row, or when its ``(provider, external_job_id)`` equals
+``(source_platform, external_job_id)`` of an existing ``JobCapture`` or
+``Job`` (skipped when the id is null). Captures count in every state. Existing
+rows are never modified. The session does not autoflush, so the keys of
+captures filed earlier in the run are also held in memory.
+
+Errors
+------
+A source never stops the run. ``BoardFetchResult`` failures keep the fetcher's
+``error_kind`` and ``error``. A ``ValueError`` from the fetch function (an
+unknown provider or a blank board token in a hand-edited row) is recorded as
+``error_kind = "invalid_source"``; any other exception is recorded as
+``"unavailable"``. In both cases every count of that source is 0, the message
+is written to the source's ``last_error``, and the run goes on. A successful
+poll clears ``last_error``. ``last_polled_at`` is set on every attempt.
+
+Overlap and recovery
+--------------------
+Runs never overlap. A process-wide lock admits one run per process, and the
+run row is committed with ``status = "running"`` before any capture is filed.
+A new run is refused (:class:`DiscoveryRunInProgress`, HTTP 409) while a
+``running`` row younger than :data:`STALE_RUN_AFTER` exists. A ``running`` row
+older than that is taken to belong to a process that died: it is marked
+``failed`` with ``finished_at`` set, and the new run starts. If something
+unexpected breaks a run mid-way, the run is marked ``failed`` (keeping the
+results of the sources already finished) instead of being left ``running``.
+The lock is per process; one local backend process is the supported setup.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import threading
+from datetime import datetime, timedelta, timezone
+from typing import Callable, Iterable, Optional
+
+from sqlalchemy.orm import Session
+
+from . import job_boards
+from .discovery_settings import get_discovery_filters
+from .job_boards import BoardFetchResult, NormalizedPosting
+from .models import DiscoveryRun, DiscoverySource, Job, JobCapture
+from .schemas import DiscoveryFilters
+
+logger = logging.getLogger(__name__)
+
+CAPTURE_METHOD = "ats_board_poll"
+
+# A ``running`` row older than this is treated as left behind by a crashed
+# process and marked ``failed`` by the next run.
+STALE_RUN_AFTER = timedelta(hours=1)
+
+# JobCapture column limits (see app.models).
+TITLE_MAX = 512
+COMPANY_MAX = 512
+LOCATION_MAX = 512
+EXTERNAL_ID_MAX = 256
+URL_MAX = 2048
+
+ERROR_INVALID_SOURCE = "invalid_source"
+ERROR_UNAVAILABLE = "unavailable"
+
+_COUNT_KEYS = ("fetched", "filtered_out", "duplicate", "created", "over_limit")
+
+# One run at a time within this process.
+_RUN_LOCK = threading.Lock()
+
+FetchFn = Callable[..., BoardFetchResult]
+
+
+class UnknownDiscoverySource(Exception):
+    """``source_ids`` named sources that do not exist."""
+
+    def __init__(self, source_ids: list[str]):
+        self.source_ids = source_ids
+        super().__init__(f"unknown discovery source ids: {source_ids}")
+
+
+class DiscoveryRunInProgress(Exception):
+    """Another run is ``running``; nothing was started."""
+
+    def __init__(self, run_id: Optional[str] = None):
+        self.run_id = run_id
+        super().__init__(f"a discovery run is already running: {run_id}")
+
+
+# ---------------------------------------------------------------------------
+# Pure helpers
+# ---------------------------------------------------------------------------
+
+
+def _contains_any(keywords: Iterable[str], *texts: str) -> bool:
+    return any(k in text for k in keywords for text in texts)
+
+
+def passes_filters(posting: NormalizedPosting, filters: DiscoveryFilters) -> bool:
+    """Apply the include, exclude and location rules (case-insensitive substring)."""
+    title = (posting.title or "").lower()
+    description = (posting.description_text or "").lower()
+    include = [k.lower() for k in filters.include_keywords]
+    exclude = [k.lower() for k in filters.exclude_keywords]
+    locations = [k.lower() for k in filters.locations]
+
+    if include and not _contains_any(include, title, description):
+        return False
+    if exclude and _contains_any(exclude, title, description):
+        return False
+    if locations:
+        location = (posting.location or "").lower()
+        if _contains_any(locations, location):
+            return True
+        return bool(filters.remote_ok and posting.remote is True)
+    return True
+
+
+def _cut(value: Optional[str], limit: int) -> Optional[str]:
+    return value[:limit] if value is not None else None
+
+
+def capture_from_posting(
+    posting: NormalizedPosting,
+    source: DiscoverySource,
+    run_id: str,
+    now: datetime,
+) -> JobCapture:
+    """Map a posting to an unconfirmed ``JobCapture`` (not yet added to a session)."""
+    diagnostics = {
+        "provider": posting.provider,
+        "board_token": source.board_token,
+        "discovery_source_id": source.id,
+        "discovery_run_id": run_id,
+        "posted_at": posting.posted_at.isoformat() if posting.posted_at else None,
+        "remote": posting.remote,
+    }
+    return JobCapture(
+        source_platform=posting.provider,
+        capture_method=CAPTURE_METHOD,
+        source_url=posting.url,
+        canonical_url=posting.canonical_url,
+        external_url=posting.canonical_url,
+        external_job_id=_cut(posting.external_job_id, EXTERNAL_ID_MAX),
+        company=_cut(posting.company_name or source.company_name, COMPANY_MAX),
+        title=_cut(posting.title, TITLE_MAX),
+        location=_cut(posting.location, LOCATION_MAX),
+        description_text=posting.description_text,
+        application_method="external",
+        raw_text=None,
+        page_title=None,
+        page_text=None,
+        selected_text=None,
+        diagnostics_json=json.dumps(diagnostics),
+        captured_at=now,
+        user_confirmed=False,
+        dismissed_at=None,
+    )
+
+
+def _aware(value: datetime) -> datetime:
+    """SQLite returns stored datetimes naive; they are UTC."""
+    return value if value.tzinfo is not None else value.replace(tzinfo=timezone.utc)
+
+
+# ---------------------------------------------------------------------------
+# Dedupe
+# ---------------------------------------------------------------------------
+
+
+def _exists(db: Session, model, *conditions) -> bool:
+    return db.query(model.id).filter(*conditions).first() is not None
+
+
+def _is_known_in_db(db: Session, canonical_url: str, provider: str, external_id: str) -> bool:
+    """Dedupe checks against stored rows, in contract order."""
+    if _exists(db, JobCapture, JobCapture.canonical_url == canonical_url):
+        return True
+    if _exists(db, Job, Job.canonical_url == canonical_url):
+        return True
+    if _exists(db, Job, Job.external_url == canonical_url):
+        return True
+    if external_id:
+        if _exists(
+            db,
+            JobCapture,
+            JobCapture.source_platform == provider,
+            JobCapture.external_job_id == external_id,
+        ):
+            return True
+        if _exists(
+            db,
+            Job,
+            Job.source_platform == provider,
+            Job.external_job_id == external_id,
+        ):
+            return True
+    return False
+
+
+class _RunState:
+    """What the run has seen and filed so far, across sources."""
+
+    def __init__(self, filters: DiscoveryFilters):
+        self.filters = filters
+        self.seen_urls: set[str] = set()
+        self.seen_ids: set[tuple[str, str]] = set()
+        self.created = 0
+
+    def is_duplicate(self, db: Session, posting: NormalizedPosting, external_id: str) -> bool:
+        if posting.canonical_url in self.seen_urls:
+            return True
+        if external_id and (posting.provider, external_id) in self.seen_ids:
+            return True
+        return _is_known_in_db(db, posting.canonical_url, posting.provider, external_id)
+
+    def mark_seen(self, posting: NormalizedPosting, external_id: str) -> None:
+        self.seen_urls.add(posting.canonical_url)
+        if external_id:
+            self.seen_ids.add((posting.provider, external_id))
+
+
+# ---------------------------------------------------------------------------
+# Polling
+# ---------------------------------------------------------------------------
+
+
+def _fetch_source(fetch: FetchFn, source: DiscoverySource):
+    """Return ``(postings, error_kind, error)``; never raises for a bad source."""
+    try:
+        result = fetch(source.provider, source.board_token)
+    except ValueError as exc:
+        return [], ERROR_INVALID_SOURCE, str(exc) or "invalid discovery source"
+    except Exception as exc:  # a source failure must not stop the run
+        logger.warning("discovery fetch failed for source %s", source.id, exc_info=True)
+        return [], ERROR_UNAVAILABLE, f"{type(exc).__name__}: {exc}"
+    if not result.ok:
+        return (
+            [],
+            result.error_kind or ERROR_UNAVAILABLE,
+            result.error or "board could not be read",
+        )
+    return list(result.postings), None, None
+
+
+def _usable(posting: NormalizedPosting) -> bool:
+    """The fetcher already drops these; the check keeps the counts honest."""
+    return len(posting.url) <= URL_MAX and len(posting.canonical_url) <= URL_MAX
+
+
+def _poll_source(
+    db: Session,
+    run: DiscoveryRun,
+    source: DiscoverySource,
+    fetch: FetchFn,
+    state: _RunState,
+    clock: Callable[[], datetime],
+) -> dict:
+    source.last_polled_at = clock()
+    postings, error_kind, error = _fetch_source(fetch, source)
+
+    entry = {
+        "source_id": source.id,
+        "provider": source.provider,
+        "board_token": source.board_token,
+        "company_name": source.company_name,
+        **{key: 0 for key in _COUNT_KEYS},
+        "error_kind": error_kind,
+        "error": error,
+    }
+    source.last_error = error
+    if error_kind is not None:
+        return entry
+
+    max_new = state.filters.max_new_per_run
+    for posting in (p for p in postings if _usable(p)):
+        entry["fetched"] += 1
+        if not passes_filters(posting, state.filters):
+            entry["filtered_out"] += 1
+            continue
+        external_id = _cut(posting.external_job_id, EXTERNAL_ID_MAX) or ""
+        if state.is_duplicate(db, posting, external_id):
+            entry["duplicate"] += 1
+            continue
+        state.mark_seen(posting, external_id)
+        if state.created >= max_new:
+            entry["over_limit"] += 1
+            continue
+        db.add(capture_from_posting(posting, source, run.id, clock()))
+        state.created += 1
+        entry["created"] += 1
+    return entry
+
+
+def _recover_stale_runs(db: Session, now: datetime) -> Optional[str]:
+    """Fail ``running`` rows older than the stale age; return a live run's id."""
+    live: Optional[str] = None
+    for row in db.query(DiscoveryRun).filter(DiscoveryRun.status == "running").all():
+        if now - _aware(row.started_at) > STALE_RUN_AFTER:
+            row.status = "failed"
+            row.finished_at = now
+        elif live is None:
+            live = row.id
+    db.commit()
+    return live
+
+
+def _resolve_requested(db: Session, source_ids: Optional[list[str]]) -> Optional[list[str]]:
+    if source_ids is None:
+        return None
+    wanted = list(dict.fromkeys(source_ids))
+    found = {
+        row[0]
+        for row in db.query(DiscoverySource.id).filter(DiscoverySource.id.in_(wanted)).all()
+    }
+    missing = [sid for sid in wanted if sid not in found]
+    if missing:
+        raise UnknownDiscoverySource(missing)
+    return wanted
+
+
+def _mark_failed(db: Session, run_id: str, now: datetime) -> None:
+    db.rollback()
+    run = db.get(DiscoveryRun, run_id)
+    if run is not None:
+        run.status = "failed"
+        run.finished_at = now
+        db.commit()
+
+
+def run_discovery(
+    db: Session,
+    *,
+    source_ids: Optional[list[str]] = None,
+    trigger: str = "manual",
+    fetch: Optional[FetchFn] = None,
+    now: Optional[datetime] = None,
+) -> DiscoveryRun:
+    """Poll the watchlist once and file new postings as unconfirmed captures.
+
+    ``source_ids`` limits the run to those sources (disabled ones are still
+    skipped); unknown ids raise :class:`UnknownDiscoverySource` before anything
+    is written. ``fetch`` defaults to ``job_boards.fetch_postings``, looked up
+    at call time, and is called as ``fetch(provider, board_token)``. ``now``
+    pins the clock for tests. Raises :class:`DiscoveryRunInProgress` while
+    another run is ``running``.
+    """
+    if fetch is None:
+        fetch = job_boards.fetch_postings
+
+    def clock() -> datetime:
+        return now if now is not None else datetime.now(timezone.utc)
+
+    wanted = _resolve_requested(db, source_ids)
+    # Reads through its own session, so do it before this session writes.
+    filters = get_discovery_filters()
+
+    if not _RUN_LOCK.acquire(blocking=False):
+        live = (
+            db.query(DiscoveryRun.id).filter(DiscoveryRun.status == "running").first()
+        )
+        raise DiscoveryRunInProgress(live[0] if live else None)
+    try:
+        live_id = _recover_stale_runs(db, clock())
+        if live_id is not None:
+            raise DiscoveryRunInProgress(live_id)
+
+        run = DiscoveryRun(trigger=trigger, status="running", started_at=clock())
+        db.add(run)
+        db.commit()
+        run_id = run.id
+
+        try:
+            query = db.query(DiscoverySource).filter(DiscoverySource.enabled.is_(True))
+            if wanted is not None:
+                query = query.filter(DiscoverySource.id.in_(wanted))
+            sources = query.order_by(DiscoverySource.created_at, DiscoverySource.id).all()
+
+            state = _RunState(filters)
+            results: list[dict] = []
+            for source in sources:
+                results.append(_poll_source(db, run, source, fetch, state, clock))
+                run.source_results_json = json.dumps(results)
+                db.commit()
+
+            run.status = "completed"
+            run.finished_at = clock()
+            db.commit()
+        except Exception:
+            logger.exception("discovery run %s failed", run_id)
+            _mark_failed(db, run_id, clock())
+        run = db.get(DiscoveryRun, run_id)
+        db.refresh(run)
+        return run
+    finally:
+        _RUN_LOCK.release()
