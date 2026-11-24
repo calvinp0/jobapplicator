@@ -721,7 +721,7 @@ class DiscoveryFilters(BaseModel):
     exclude_keywords: list[str] = Field(default_factory=list)
     locations: list[str] = Field(default_factory=list)
     remote_ok: bool = True
-    max_new_per_run: int = Field(default=50, ge=1)
+    max_new_per_run: int = Field(default=50, ge=1, strict=True)
 
     @field_validator("include_keywords", "exclude_keywords", "locations")
     @classmethod

@@ -9,8 +9,6 @@ valid :class:`~app.schemas.DiscoveryFilters`.
 
 from __future__ import annotations
 
-import json
-
 from pydantic import ValidationError
 
 from .db import SessionLocal
@@ -28,20 +26,14 @@ def get_discovery_filters() -> DiscoveryFilters:
     if raw is None:
         return DiscoveryFilters()
     try:
-        data = json.loads(raw)
-    except (TypeError, json.JSONDecodeError):
-        return DiscoveryFilters()
-    if not isinstance(data, dict):
-        return DiscoveryFilters()
-    try:
-        return DiscoveryFilters.model_validate(data)
+        return DiscoveryFilters.model_validate_json(raw)
     except ValidationError:
         return DiscoveryFilters()
 
 
 def set_discovery_filters(filters: DiscoveryFilters) -> DiscoveryFilters:
     """Replace the stored filter record and return what was stored."""
-    value = json.dumps(filters.model_dump(), sort_keys=True)
+    value = filters.model_dump_json()
     with SessionLocal() as session:
         row = session.get(AppSetting, DISCOVERY_FILTERS_KEY)
         if row is None:

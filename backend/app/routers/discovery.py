@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from typing import Optional
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy.exc import IntegrityError
@@ -49,7 +49,8 @@ def parse_board_url(url: str) -> tuple[str, str]:
     provider = _BOARD_HOSTS.get(host)
     if parts.scheme.lower() not in ("http", "https") or provider is None:
         raise ValueError(_UNSUPPORTED_URL_MESSAGE)
-    token = next((seg.strip() for seg in parts.path.split("/") if seg.strip()), "")
+    segments = (unquote(seg).strip() for seg in parts.path.split("/"))
+    token = next((seg for seg in segments if seg), "")
     if not token:
         raise ValueError(
             "Board URL has no board token after the host; supported providers: "

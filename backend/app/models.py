@@ -48,7 +48,6 @@ def _decode_json_object(raw: Optional[str]) -> Optional[Dict[str, Any]]:
 # stores them as TEXT and we want to keep migrations simple.
 CLAUDE_RUN_STATUSES = ("created", "running", "completed", "failed", "imported")
 REVISION_FEEDBACK_STATUSES = ("created", "used", "superseded")
-DISCOVERY_PROVIDERS = ("greenhouse", "lever", "ashby")
 APPLICATION_STATUSES = (
     "draft",
     "generated",

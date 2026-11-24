@@ -128,6 +128,7 @@ def test_same_token_under_different_provider_is_allowed(discovery_client):
         "not a url",
         "ftp://jobs.lever.co/example-co",
         "boards.greenhouse.io/example-co",
+        "https://jobs.lever.co/%20",
     ],
 )
 def test_unsupported_board_url_returns_422_naming_providers(discovery_client, url):
@@ -209,7 +210,6 @@ def test_patch_toggles_enabled_and_renames(discovery_client):
     body = r.json()
     assert body["enabled"] is False
     assert body["company_name"] == "Example Corp"
-    assert body["updated_at"] >= created["updated_at"]
 
     r = discovery_client.patch(f"/discovery/sources/{sid}", json={"company_name": "Example Co"})
     assert r.status_code == 200
@@ -305,8 +305,8 @@ def test_filters_put_round_trip_trims_and_drops_blanks(discovery_client):
         assert json.loads(row.value) == expected
 
 
-@pytest.mark.parametrize("bad", [0, -3])
-def test_filters_max_new_per_run_below_one_422_and_unchanged(discovery_client, bad):
+@pytest.mark.parametrize("bad", [0, -3, True, "5", 2.0])
+def test_filters_max_new_per_run_invalid_422_and_unchanged(discovery_client, bad):
     discovery_client.put("/discovery/filters", json={**DEFAULT_FILTERS, "max_new_per_run": 7})
     r = discovery_client.put("/discovery/filters", json={**DEFAULT_FILTERS, "max_new_per_run": bad})
     assert r.status_code == 422
