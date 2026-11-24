@@ -431,7 +431,7 @@ def run_preflight(
 
     if provider == PREFLIGHT_PROVIDER_CLAUDE_CODE:
         return _run_preflight_claude(
-            run_dir, now=now, log=log, progress=progress
+            run_dir, preflight_dir, now=now, log=log, progress=progress
         )
     if provider == DETERMINISTIC_PROVIDER:
         cfg = LocalLLMConfig(enabled=False)
@@ -785,6 +785,7 @@ def _claude_preflight_prompt(jd_text: str, evidence_files: list[str]) -> str:
 
 def _run_preflight_claude(
     run_dir: Path,
+    preflight_dir: Path,
     *,
     now: Optional[datetime],
     log: Callable[[str], None],
@@ -802,9 +803,6 @@ def _run_preflight_claude(
     unless the call succeeded) and the tasks share the call's timing.
     """
     input_dir = run_dir / INPUT_DIRNAME
-    preflight_dir = input_dir / PREFLIGHT_DIRNAME
-    preflight_dir.mkdir(parents=True, exist_ok=True)
-
     jd_text = _job_text(input_dir)
     evidence_files = _staged_evidence_files(input_dir)
 
@@ -816,7 +814,7 @@ def _run_preflight_claude(
     t0 = time.monotonic()
     call: Optional[claude_structured.StructuredResult] = None
     skip_reason: Optional[str] = None
-    if claude_structured._truthy_env(claude_structured.DRY_RUN_ENV):
+    if claude_structured.is_dry_run():
         skip_reason = _CLAUDE_DRY_RUN_REASON
     elif not jd_text.strip():
         skip_reason = _CLAUDE_NO_JD_REASON
@@ -834,18 +832,20 @@ def _run_preflight_claude(
     completed_at = datetime.now(timezone.utc).isoformat()
     duration_ms = int((time.monotonic() - t0) * 1000)
 
-    call_ok = call is not None and call.ok and isinstance(call.data, dict)
+    payload = (
+        call.data
+        if call is not None and call.ok and isinstance(call.data, dict)
+        else None
+    )
     if skip_reason is not None:
         failure_reason: Optional[str] = skip_reason
-    elif not call_ok:
+    elif payload is None:
         failure_reason = (
             f"Claude Code call failed ({call.error_kind}): {call.error}"
-            if call is not None
-            else "Claude Code call failed"
         )
     else:
         failure_reason = None
-    model = call.model if call_ok and call is not None else None
+    model = call.model if payload is not None else None
 
     results: list[PreflightTaskResult] = []
     artifact_paths: dict[str, Path] = {}
@@ -861,8 +861,8 @@ def _run_preflight_claude(
         reason = failure_reason
         data: Optional[dict[str, Any]] = None
         result: Optional[PreflightTaskResult] = None
-        if call_ok and call is not None and call.data is not None:
-            valid, invalid_reason = validator(call.data.get(section))
+        if payload is not None:
+            valid, invalid_reason = validator(payload.get(section))
             if invalid_reason is None and valid is not None:
                 data = valid
                 result = PreflightTaskResult(
@@ -875,7 +875,7 @@ def _run_preflight_claude(
                 )
             else:
                 reason = f"Claude Code output failed validation: {invalid_reason}"
-        if data is None or result is None:
+        if result is None:
             data, result = _deterministic_result(
                 spec,
                 deterministic,

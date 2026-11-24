@@ -14,6 +14,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 
 CANDIDATE_FILES = (
     "candidate_profile.md",
@@ -183,17 +185,6 @@ def test_create_run_without_provider_uses_persisted_default(
 # ---- preflight provider (task 170) ----
 
 
-def _delete_preflight_row() -> None:
-    from app.db import SessionLocal
-    from app.models import AppSetting
-
-    with SessionLocal() as session:
-        row = session.get(AppSetting, "preflight_provider")
-        if row is not None:
-            session.delete(row)
-            session.commit()
-
-
 def test_client_fixture_seeds_deterministic_preflight_provider(client):
     # The shared fixture keeps every test off the Claude CLI unless it opts in.
     from app.settings import get_preflight_provider
@@ -203,8 +194,9 @@ def test_client_fixture_seeds_deterministic_preflight_provider(client):
 
 def test_get_preflight_provider_defaults_to_claude_code_on_fresh_db(client):
     from app.settings import get_preflight_provider
+    from tests.test_preflight import _delete_preflight_provider_row
 
-    _delete_preflight_row()
+    _delete_preflight_provider_row()
     assert get_preflight_provider() == "claude_code"
 
 
@@ -236,17 +228,17 @@ def test_set_preflight_provider_rejects_unknown_and_leaves_row_unchanged(client)
     )
 
     set_preflight_provider("local")
-    try:
+    with pytest.raises(
+        UnknownPreflightProviderError, match="unknown preflight_provider"
+    ):
         set_preflight_provider("definitely-not-real")
-    except UnknownPreflightProviderError as exc:
-        assert "unknown preflight_provider" in str(exc)
-    else:  # pragma: no cover - failure path
-        raise AssertionError("expected UnknownPreflightProviderError")
     assert get_preflight_provider() == "local"
 
 
 def test_get_settings_preflight_provider_returns_current_and_available(client):
-    _delete_preflight_row()
+    from tests.test_preflight import _delete_preflight_provider_row
+
+    _delete_preflight_provider_row()
     resp = client.get("/settings/preflight-provider")
     assert resp.status_code == 200, resp.text
     body = resp.json()

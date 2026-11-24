@@ -1992,12 +1992,13 @@ def _delete_preflight_provider_row() -> None:
             session.commit()
 
 
-def test_worker_uses_claude_code_when_setting_is_default(
-    client, tmp_path, monkeypatch
-):
+def _install_worker_fakes(client, tmp_path, monkeypatch):
+    """Seed a run and point the worker at the branching fake binary.
+
+    Returns ``(run, calls_path)``; ``calls_path`` lists each structured call.
+    """
     from tests.test_claude_worker import _seed_run, _write_fake_binary
 
-    _delete_preflight_provider_row()
     run = _seed_run(client, tmp_path, monkeypatch)
     tailoring = _write_fake_binary(tmp_path, exit_code=0)
     binary = _branching_fake(tmp_path, tailoring)
@@ -2005,6 +2006,14 @@ def test_worker_uses_claude_code_when_setting_is_default(
     monkeypatch.setenv("JOBAPPLY_CLAUDE_BINARY", str(binary))
     monkeypatch.setenv("FAKE_CLAUDE_CALLS_OUT", str(calls))
     monkeypatch.setenv("FAKE_STRUCTURED_PAYLOAD", json.dumps(_valid_claude_payload()))
+    return run, calls
+
+
+def test_worker_uses_claude_code_when_setting_is_default(
+    client, tmp_path, monkeypatch
+):
+    _delete_preflight_provider_row()
+    run, calls = _install_worker_fakes(client, tmp_path, monkeypatch)
 
     resp = client.post(f"/runs/{run['id']}/invoke")
 
@@ -2019,18 +2028,10 @@ def test_worker_uses_claude_code_when_setting_is_default(
 def test_worker_honours_persisted_deterministic_setting(
     client, tmp_path, monkeypatch
 ):
-    from tests.test_claude_worker import _seed_run, _write_fake_binary
-
-    run = _seed_run(client, tmp_path, monkeypatch)
+    run, calls = _install_worker_fakes(client, tmp_path, monkeypatch)
     client.put(
         "/settings/preflight-provider", json={"preflight_provider": "deterministic"}
     ).raise_for_status()
-    tailoring = _write_fake_binary(tmp_path, exit_code=0)
-    binary = _branching_fake(tmp_path, tailoring)
-    calls = tmp_path / "worker_calls.txt"
-    monkeypatch.setenv("JOBAPPLY_CLAUDE_BINARY", str(binary))
-    monkeypatch.setenv("FAKE_CLAUDE_CALLS_OUT", str(calls))
-    monkeypatch.setenv("FAKE_STRUCTURED_PAYLOAD", json.dumps(_valid_claude_payload()))
 
     resp = client.post(f"/runs/{run['id']}/invoke")
 
@@ -2044,19 +2045,12 @@ def test_worker_falls_back_to_deterministic_when_setting_unreadable(
     client, tmp_path, monkeypatch
 ):
     import app.claude_worker as worker
-    from tests.test_claude_worker import _seed_run, _write_fake_binary
 
     def broken():
         raise RuntimeError("settings store unavailable")
 
     monkeypatch.setattr(worker, "get_preflight_provider", broken)
-    run = _seed_run(client, tmp_path, monkeypatch)
-    tailoring = _write_fake_binary(tmp_path, exit_code=0)
-    binary = _branching_fake(tmp_path, tailoring)
-    calls = tmp_path / "worker_calls.txt"
-    monkeypatch.setenv("JOBAPPLY_CLAUDE_BINARY", str(binary))
-    monkeypatch.setenv("FAKE_CLAUDE_CALLS_OUT", str(calls))
-    monkeypatch.setenv("FAKE_STRUCTURED_PAYLOAD", json.dumps(_valid_claude_payload()))
+    run, calls = _install_worker_fakes(client, tmp_path, monkeypatch)
 
     resp = client.post(f"/runs/{run['id']}/invoke")
 
