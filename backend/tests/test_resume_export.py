@@ -22,7 +22,7 @@ from app.resume_export import (
 
 def test_filename_includes_candidate_company_job_and_date():
     name = build_resume_export_filename(
-        "Calvin example",
+        "Maya Lindqvist",
         "Example Aero Labs",
         "Scientific Machine Learning Engineer",
         datetime(2026, 5, 27, tzinfo=timezone.utc),
@@ -30,14 +30,14 @@ def test_filename_includes_candidate_company_job_and_date():
         "docx",
     )
     assert name == (
-        "Calvin_example__Example_Aero_Labs__"
+        "Maya_Lindqvist__Example_Aero_Labs__"
         "Scientific_Machine_Learning_Engineer__2026-05-27.docx"
     )
 
 
 def test_filename_sanitizes_unsafe_characters():
     name = build_resume_export_filename(
-        "Calvin / example",
+        "Maya / Lindqvist",
         "Acme, Inc.",
         "Sr. Engineer (Backend)",
         "2026-05-27",
@@ -50,7 +50,7 @@ def test_filename_sanitizes_unsafe_characters():
     for ch in ",()*;&|$ ":
         assert ch not in name
     assert name.endswith(".docx")
-    assert name.startswith("Calvin_example__Acme_Inc__Sr_Engineer_Backend__")
+    assert name.startswith("Maya_Lindqvist__Acme_Inc__Sr_Engineer_Backend__")
 
 
 def test_filename_accepts_iso_string_date():
@@ -137,13 +137,13 @@ def test_export_dir_name_leads_with_date_and_short_run_id():
 def test_download_filename_for_non_docx_keeps_stable_basename():
     name = download_filename_for(
         "claim_audit.md",
-        "Calvin example",
+        "Maya Lindqvist",
         "Acme",
         "SDE",
         "2026-05-27",
         "run-1",
     )
-    assert name == "Calvin_example__Acme__SDE__2026-05-27__claim_audit.md"
+    assert name == "Maya_Lindqvist__Acme__SDE__2026-05-27__claim_audit.md"
 
 
 # --- candidate name discovery ----------------------------------------------
@@ -151,9 +151,9 @@ def test_download_filename_for_non_docx_keeps_stable_basename():
 
 def test_discover_candidate_name_reads_name_line(tmp_path):
     (tmp_path / "candidate_profile.md").write_text(
-        "# Candidate Profile\n\nName: Calvin example\n", encoding="utf-8"
+        "# Candidate Profile\n\nName: Maya Lindqvist\n", encoding="utf-8"
     )
-    assert discover_candidate_name(tmp_path) == "Calvin example"
+    assert discover_candidate_name(tmp_path) == "Maya Lindqvist"
 
 
 def test_discover_candidate_name_ignores_placeholder_heading(tmp_path):
@@ -204,7 +204,7 @@ def test_export_run_creates_subfolder_and_copies_docx(tmp_path):
     result = export_run(
         run_dir,
         exports_root,
-        candidate_name="Calvin example",
+        candidate_name="Maya Lindqvist",
         company="Example Aero Labs",
         job_title="ML Engineer",
         created_at="2026-05-27",
@@ -213,7 +213,7 @@ def test_export_run_creates_subfolder_and_copies_docx(tmp_path):
 
     assert result.export_dir.parent == exports_root
     assert result.export_dir.name.startswith("2026-05-27__Example_Aero_Labs")
-    docx_name = "Calvin_example__Example_Aero_Labs__ML_Engineer__2026-05-27.docx"
+    docx_name = "Maya_Lindqvist__Example_Aero_Labs__ML_Engineer__2026-05-27.docx"
     assert (result.export_dir / docx_name).is_file()
     assert any(f.name == docx_name for f in result.files)
 
@@ -235,7 +235,7 @@ def test_export_run_copies_markdown_and_audits_when_present(tmp_path):
     result = export_run(
         run_dir,
         exports_root,
-        candidate_name="Calvin example",
+        candidate_name="Maya Lindqvist",
         company="Acme",
         job_title="SDE",
         created_at="2026-05-27",
@@ -259,7 +259,7 @@ def test_export_run_does_not_overwrite_existing_folder(tmp_path):
     first = export_run(
         run_dir,
         exports_root,
-        candidate_name="Calvin example",
+        candidate_name="Maya Lindqvist",
         company="Acme",
         job_title="SDE",
         created_at="2026-05-27",
@@ -268,7 +268,7 @@ def test_export_run_does_not_overwrite_existing_folder(tmp_path):
     second = export_run(
         run_dir,
         exports_root,
-        candidate_name="Calvin example",
+        candidate_name="Maya Lindqvist",
         company="Acme",
         job_title="SDE",
         created_at="2026-05-27",
@@ -304,7 +304,7 @@ def test_export_run_writes_only_inside_exports_root(tmp_path):
     result = export_run(
         run_dir,
         exports_root,
-        candidate_name="Calvin example",
+        candidate_name="Maya Lindqvist",
         company="Acme",
         job_title="SDE",
         created_at="2026-05-27",
