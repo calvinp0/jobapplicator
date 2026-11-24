@@ -27,8 +27,9 @@ A posting is a duplicate when its ``canonical_url`` equals
 an existing row, or when its ``(provider, external_job_id)`` equals
 ``(source_platform, external_job_id)`` of an existing ``JobCapture`` or
 ``Job`` (skipped when the id is null). Captures count in every state. Existing
-rows are never modified. The session does not autoflush, so the keys of
-captures filed earlier in the run are also held in memory.
+rows are never modified. The keys of all stored rows are loaded once when the
+run starts (the process lock keeps other runs out) and extended with each
+capture filed, so a duplicate check is two set lookups.
 
 Errors
 ------
@@ -66,7 +67,14 @@ from sqlalchemy.orm import Session
 from . import job_boards
 from .discovery_settings import get_discovery_filters
 from .job_boards import BoardFetchResult, NormalizedPosting
-from .models import DiscoveryRun, DiscoverySource, Job, JobCapture
+from .models import (
+    DISCOVERY_COUNT_KEYS,
+    DISCOVERY_RUN_TRIGGERS,
+    DiscoveryRun,
+    DiscoverySource,
+    Job,
+    JobCapture,
+)
 from .schemas import DiscoveryFilters
 
 logger = logging.getLogger(__name__)
@@ -82,12 +90,9 @@ TITLE_MAX = 512
 COMPANY_MAX = 512
 LOCATION_MAX = 512
 EXTERNAL_ID_MAX = 256
-URL_MAX = 2048
 
 ERROR_INVALID_SOURCE = "invalid_source"
 ERROR_UNAVAILABLE = "unavailable"
-
-_COUNT_KEYS = ("fetched", "filtered_out", "duplicate", "created", "over_limit")
 
 # One run at a time within this process.
 _RUN_LOCK = threading.Lock()
@@ -192,51 +197,34 @@ def _aware(value: datetime) -> datetime:
 # ---------------------------------------------------------------------------
 
 
-def _exists(db: Session, model, *conditions) -> bool:
-    return db.query(model.id).filter(*conditions).first() is not None
-
-
-def _is_known_in_db(db: Session, canonical_url: str, provider: str, external_id: str) -> bool:
-    """Dedupe checks against stored rows, in contract order."""
-    if _exists(db, JobCapture, JobCapture.canonical_url == canonical_url):
-        return True
-    if _exists(db, Job, Job.canonical_url == canonical_url):
-        return True
-    if _exists(db, Job, Job.external_url == canonical_url):
-        return True
-    if external_id:
-        if _exists(
-            db,
-            JobCapture,
-            JobCapture.source_platform == provider,
-            JobCapture.external_job_id == external_id,
-        ):
-            return True
-        if _exists(
-            db,
-            Job,
-            Job.source_platform == provider,
-            Job.external_job_id == external_id,
-        ):
-            return True
-    return False
-
-
 class _RunState:
-    """What the run has seen and filed so far, across sources."""
+    """What is already stored plus what this run has filed, across sources."""
 
-    def __init__(self, filters: DiscoveryFilters):
+    def __init__(self, db: Session, filters: DiscoveryFilters):
         self.filters = filters
+        self.created = 0
         self.seen_urls: set[str] = set()
         self.seen_ids: set[tuple[str, str]] = set()
-        self.created = 0
+        for model, columns in (
+            (JobCapture, (JobCapture.canonical_url,)),
+            (Job, (Job.canonical_url, Job.external_url)),
+        ):
+            for column in columns:
+                self.seen_urls.update(
+                    url for (url,) in db.query(column).filter(column.isnot(None))
+                )
+            self.seen_ids.update(
+                (platform, external_id)
+                for platform, external_id in db.query(
+                    model.source_platform, model.external_job_id
+                ).filter(model.external_job_id.isnot(None))
+                if platform is not None
+            )
 
-    def is_duplicate(self, db: Session, posting: NormalizedPosting, external_id: str) -> bool:
+    def is_duplicate(self, posting: NormalizedPosting, external_id: str) -> bool:
         if posting.canonical_url in self.seen_urls:
             return True
-        if external_id and (posting.provider, external_id) in self.seen_ids:
-            return True
-        return _is_known_in_db(db, posting.canonical_url, posting.provider, external_id)
+        return bool(external_id) and (posting.provider, external_id) in self.seen_ids
 
     def mark_seen(self, posting: NormalizedPosting, external_id: str) -> None:
         self.seen_urls.add(posting.canonical_url)
@@ -269,7 +257,10 @@ def _fetch_source(fetch: FetchFn, source: DiscoverySource):
 
 def _usable(posting: NormalizedPosting) -> bool:
     """The fetcher already drops these; the check keeps the counts honest."""
-    return len(posting.url) <= URL_MAX and len(posting.canonical_url) <= URL_MAX
+    return (
+        len(posting.url) <= job_boards.MAX_URL_LENGTH
+        and len(posting.canonical_url) <= job_boards.MAX_URL_LENGTH
+    )
 
 
 def _poll_source(
@@ -280,7 +271,10 @@ def _poll_source(
     state: _RunState,
     clock: Callable[[], datetime],
 ) -> dict:
+    # Committed before the fetch so the attempt is recorded even if the run
+    # is later aborted and rolled back.
     source.last_polled_at = clock()
+    db.commit()
     postings, error_kind, error = _fetch_source(fetch, source)
 
     entry = {
@@ -288,7 +282,7 @@ def _poll_source(
         "provider": source.provider,
         "board_token": source.board_token,
         "company_name": source.company_name,
-        **{key: 0 for key in _COUNT_KEYS},
+        **{key: 0 for key in DISCOVERY_COUNT_KEYS},
         "error_kind": error_kind,
         "error": error,
     }
@@ -303,7 +297,7 @@ def _poll_source(
             entry["filtered_out"] += 1
             continue
         external_id = _cut(posting.external_job_id, EXTERNAL_ID_MAX) or ""
-        if state.is_duplicate(db, posting, external_id):
+        if state.is_duplicate(posting, external_id):
             entry["duplicate"] += 1
             continue
         state.mark_seen(posting, external_id)
@@ -367,8 +361,12 @@ def run_discovery(
     is written. ``fetch`` defaults to ``job_boards.fetch_postings``, looked up
     at call time, and is called as ``fetch(provider, board_token)``. ``now``
     pins the clock for tests. Raises :class:`DiscoveryRunInProgress` while
-    another run is ``running``.
+    another run is ``running`` and ``ValueError`` for an unknown ``trigger``.
     """
+    if trigger not in DISCOVERY_RUN_TRIGGERS:
+        raise ValueError(
+            f"trigger must be one of {DISCOVERY_RUN_TRIGGERS}, got {trigger!r}"
+        )
     if fetch is None:
         fetch = job_boards.fetch_postings
 
@@ -400,7 +398,7 @@ def run_discovery(
                 query = query.filter(DiscoverySource.id.in_(wanted))
             sources = query.order_by(DiscoverySource.created_at, DiscoverySource.id).all()
 
-            state = _RunState(filters)
+            state = _RunState(db, filters)
             results: list[dict] = []
             for source in sources:
                 results.append(_poll_source(db, run, source, fetch, state, clock))

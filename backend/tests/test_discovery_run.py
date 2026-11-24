@@ -1076,7 +1076,7 @@ def test_unexpected_error_marks_run_failed_and_next_run_can_start(
     discovery_client, monkeypatch
 ):
     add_source(token="one", name="One")
-    add_source(token="two", name="Two", created_at=NOW + timedelta(minutes=1))
+    two_id = add_source(token="two", name="Two", created_at=NOW + timedelta(minutes=1))
     discovery = _mod("app.discovery")
     real = discovery.capture_from_posting
     state = {"calls": 0}
@@ -1097,11 +1097,36 @@ def test_unexpected_error_marks_run_failed_and_next_run_can_start(
     # The source that finished before the failure keeps its committed result.
     assert [r["board_token"] for r in result["results"]] == ["one"]
     assert len(captures()) == 1
+    # The attempt on the source that was being polled when the run broke is
+    # still recorded.
+    polled = source_row(two_id)["last_polled_at"]
+    assert polled is not None
+    assert polled.replace(tzinfo=UTC) == NOW
 
     monkeypatch.setattr(discovery, "capture_from_posting", real)
     again = run(FakeFetch({"one": board(posting(1)), "two": board(posting(2))}))
     assert again["status"] == "completed"
     assert len(captures()) == 2
+
+
+@pytest.mark.parametrize("trigger", ["cron", "Scheduled", ""])
+def test_unknown_trigger_is_rejected_before_anything_is_written(
+    discovery_client, trigger
+):
+    add_source()
+    fetch = FakeFetch({"example-co": board(posting(1))})
+    with pytest.raises(ValueError):
+        run(fetch, trigger=trigger)
+    assert fetch.calls == []
+    assert captures() == []
+    models = _mod("app.models")
+    with session() as db:
+        assert db.query(models.DiscoveryRun).count() == 0
+
+
+def test_scheduled_trigger_is_accepted(discovery_client):
+    add_source()
+    assert run(FakeFetch(), trigger="scheduled")["trigger"] == "scheduled"
 
 
 # ---------------------------------------------------------------------------

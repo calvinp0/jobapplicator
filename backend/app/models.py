@@ -453,7 +453,7 @@ class DiscoverySource(Base):
     )
 
 
-_DISCOVERY_COUNT_KEYS = (
+DISCOVERY_COUNT_KEYS = (
     "fetched",
     "filtered_out",
     "duplicate",
@@ -500,7 +500,7 @@ class DiscoveryRun(Base):
         results = self.source_results
         totals = {
             key: sum(int(item.get(key) or 0) for item in results)
-            for key in _DISCOVERY_COUNT_KEYS
+            for key in DISCOVERY_COUNT_KEYS
         }
         totals["sources"] = len(results)
         totals["errors"] = sum(1 for item in results if item.get("error_kind"))

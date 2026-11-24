@@ -7,6 +7,8 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from .models import (
     APPLICATION_STATUSES,
+    DISCOVERY_RUN_STATUSES,
+    DISCOVERY_RUN_TRIGGERS,
     EMAIL_CLASSIFIED_STATUSES,
     EMAIL_STATUSES,
     REVISION_FEEDBACK_STATUSES,
@@ -755,8 +757,8 @@ class DiscoveryRunTotals(BaseModel):
 
 class DiscoveryRunRead(_ORMModel):
     id: str
-    trigger: Literal["manual", "scheduled"]
-    status: Literal["running", "completed", "failed"]
+    trigger: Literal[*DISCOVERY_RUN_TRIGGERS]
+    status: Literal[*DISCOVERY_RUN_STATUSES]
     started_at: datetime
     finished_at: Optional[datetime] = None
     source_results: list[DiscoverySourceResult] = Field(default_factory=list)
