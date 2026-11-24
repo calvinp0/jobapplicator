@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import io
+import math
 import os
 import re
 import subprocess
@@ -54,6 +55,7 @@ CLAUDE_DRY_RUN_ENV = "JOBAPPLY_CLAUDE_DRY_RUN"
 CLAUDE_EXTRA_ARGS_ENV = "JOBAPPLY_CLAUDE_EXTRA_ARGS"
 CLAUDE_PERMISSION_MODE_ENV = "JOBAPPLY_CLAUDE_PERMISSION_MODE"
 PROGRESS_HEARTBEAT_ENV = "JOBAPPLY_PROGRESS_HEARTBEAT_SECONDS"
+CLAUDE_TIMEOUT_ENV = "JOBAPPLY_CLAUDE_TIMEOUT_SECONDS"
 
 # Default permission mode for the non-interactive backend run. ``acceptEdits``
 # auto-approves file writes inside the subprocess cwd (the run directory) so
@@ -92,6 +94,17 @@ LOG_READ_MAX_BYTES = 256 * 1024
 # A value of 0 disables the heartbeat entirely (used by tests that don't want
 # the extra thread).
 DEFAULT_PROGRESS_HEARTBEAT_SECONDS = 15.0
+
+# Hard limit on one Claude subprocess (seconds). A value of 0 disables it.
+DEFAULT_CLAUDE_TIMEOUT_SECONDS = 1800.0
+
+# After the timeout fires the process is terminated; if it is still alive after
+# this many seconds it is killed.
+CLAUDE_TIMEOUT_KILL_GRACE_SECONDS = 10.0
+
+# Upper bound on how long to wait for the prompt writer thread once the child
+# has exited. The thread only lingers if something else holds the pipe open.
+STDIN_WRITER_JOIN_SECONDS = 2.0
 
 # Cap user-facing progress lines so a runaway Claude write doesn't bloat the
 # poll response. The runtime prompt asks for <=120 chars per line; this is a
@@ -189,6 +202,48 @@ def _heartbeat_interval_seconds() -> float:
     except ValueError:
         return DEFAULT_PROGRESS_HEARTBEAT_SECONDS
     return max(0.0, value)
+
+
+def _claude_timeout_seconds() -> Optional[float]:
+    """Return the Claude subprocess timeout in seconds, or ``None`` if disabled.
+
+    Unset, blank, non-numeric and non-finite values fall back to the default.
+    A value of ``0`` (or less) disables the timeout.
+    """
+    raw = os.environ.get(CLAUDE_TIMEOUT_ENV, "").strip()
+    if not raw:
+        return DEFAULT_CLAUDE_TIMEOUT_SECONDS
+    try:
+        value = float(raw)
+    except ValueError:
+        return DEFAULT_CLAUDE_TIMEOUT_SECONDS
+    if not math.isfinite(value):
+        return DEFAULT_CLAUDE_TIMEOUT_SECONDS
+    if value <= 0:
+        return None
+    return value
+
+
+def _format_seconds(value: float) -> str:
+    """Render a timeout without a trailing ``.0`` (``1800``, ``2.5``)."""
+    return str(int(value)) if float(value).is_integer() else f"{value:g}"
+
+
+def _feed_stdin(stream, data: bytes) -> None:
+    """Write ``data`` to a child's stdin, then close it.
+
+    Runs on its own thread so a child that never reads cannot block the caller
+    past the timeout. A broken pipe means the child exited first; the caller
+    records the exit code, so it is not an error here.
+    """
+    try:
+        stream.write(data)
+    except (BrokenPipeError, OSError, ValueError):
+        pass
+    try:
+        stream.close()
+    except (BrokenPipeError, OSError, ValueError):
+        pass
 
 
 def _append_progress_line(progress_path: Path, message: str) -> None:
@@ -892,6 +947,11 @@ def invoke_claude_run(
         "recruiter review expected at output/recruiter_review.md",
     )
     heartbeat_interval = _heartbeat_interval_seconds()
+    timeout_seconds = _claude_timeout_seconds()
+    timeout_label = (
+        _format_seconds(timeout_seconds) if timeout_seconds is not None else ""
+    )
+    timed_out = False
     heartbeat_stop = threading.Event()
     heartbeat_thread: Optional[threading.Thread] = None
     claude_started = time.monotonic()
@@ -939,29 +999,52 @@ def invoke_claude_run(
                     daemon=True,
                 )
                 heartbeat_thread.start()
+            stdin_thread: Optional[threading.Thread] = None
             try:
-                # Feed the prompt to Claude via stdin and close it immediately
-                # so Claude knows there's no more input coming. Large prompts
-                # can exceed ARG_MAX if passed as argv, and stdin keeps the
-                # prompt out of the process listing. The write can block while
-                # Claude is not yet reading, so the heartbeat is already
-                # running. A BrokenPipe means Claude exited before reading the
-                # full prompt — recoverable, the wait() below records the exit
-                # code.
+                # Feed the prompt to Claude via stdin and close it so Claude
+                # knows there's no more input coming. Large prompts can exceed
+                # ARG_MAX if passed as argv, and stdin keeps the prompt out of
+                # the process listing. The write happens on its own thread: it
+                # blocks while Claude is not reading, and the timeout below
+                # must still apply. A BrokenPipe means Claude exited before
+                # reading the full prompt — recoverable, the wait() below
+                # records the exit code.
                 if process.stdin is not None:
+                    stdin_thread = threading.Thread(
+                        target=_feed_stdin,
+                        args=(process.stdin, prompt_text.encode("utf-8")),
+                        daemon=True,
+                    )
+                    stdin_thread.start()
+                try:
+                    returncode = process.wait(timeout=timeout_seconds)
+                except subprocess.TimeoutExpired:
+                    timed_out = True
+                    _append_progress(
+                        log_path,
+                        f"claude timed out after {timeout_label}s; "
+                        "terminating process",
+                    )
+                    process.terminate()
                     try:
-                        process.stdin.write(prompt_text.encode("utf-8"))
-                    except (BrokenPipeError, OSError):
-                        pass
-                    try:
-                        process.stdin.close()
-                    except (BrokenPipeError, OSError):
-                        pass
-                returncode = process.wait()
+                        returncode = process.wait(
+                            timeout=CLAUDE_TIMEOUT_KILL_GRACE_SECONDS
+                        )
+                    except subprocess.TimeoutExpired:
+                        _append_progress(
+                            log_path,
+                            "process still running after "
+                            f"{_format_seconds(CLAUDE_TIMEOUT_KILL_GRACE_SECONDS)}s; "
+                            "killing process",
+                        )
+                        process.kill()
+                        returncode = process.wait()
             finally:
                 heartbeat_stop.set()
                 if heartbeat_thread is not None:
                     heartbeat_thread.join(timeout=2.0)
+                if stdin_thread is not None:
+                    stdin_thread.join(timeout=STDIN_WRITER_JOIN_SECONDS)
     except OSError as exc:
         _append_progress(log_path, f"failed to write run log: {exc}")
         _append_progress(log_path, "marking run failed")
@@ -977,7 +1060,16 @@ def invoke_claude_run(
     )
 
     docx_duration_ms: Optional[int] = None
-    if returncode != 0:
+    if timed_out:
+        _append_progress(log_path, f"claude timed out after {timeout_label}s")
+        _append_progress(log_path, "marking run failed")
+        _append_progress_line(
+            progress_path,
+            f"Claude Code timed out after {timeout_label} seconds and was stopped",
+        )
+        run.status = "failed"
+        run.error_message = f"claude timed out after {timeout_label}s"
+    elif returncode != 0:
         _append_progress(log_path, "marking run failed")
         run.status = "failed"
         run.error_message = (
@@ -1032,7 +1124,7 @@ def invoke_claude_run(
         log_path,
         preflight_result=preflight_result,
         tailoring_provider_id=run.llm_provider,
-        tailoring_failed=returncode != 0,
+        tailoring_failed=timed_out or returncode != 0,
         tailoring_duration_ms=claude_duration_ms,
         docx_duration_ms=docx_duration_ms,
     )

@@ -2316,3 +2316,220 @@ def test_get_run_without_trace_returns_empty(client, tmp_path, monkeypatch):
     body = resp.json()
     assert body["provider_summary"] is None
     assert body["provider_trace"] == []
+
+
+# ---------------------------------------------------------------------------
+# Claude subprocess timeout (task 165)
+# ---------------------------------------------------------------------------
+
+
+def _write_sleeping_binary(
+    tmp_path: Path,
+    *,
+    ignore_sigterm: bool,
+    read_stdin: bool,
+    sleep_seconds: float = 30.0,
+) -> Path:
+    """A fake Claude that records its PID, then sleeps in-process.
+
+    ``ignore_sigterm`` makes it survive ``terminate()`` so the kill escalation
+    is exercised; ``read_stdin`` controls whether it drains the prompt. It
+    exits by itself after ``sleep_seconds`` (writing every required output),
+    so an unbounded worker finishes the run instead of hanging the suite.
+    """
+    binary = tmp_path / f"sleeping_fake_claude_{int(ignore_sigterm)}_{int(read_stdin)}"
+    binary.write_text(
+        textwrap.dedent(
+            f"""\
+            #!{sys.executable}
+            import os
+            import signal
+            import sys
+            import time
+            from pathlib import Path
+
+            cwd = Path.cwd()
+            (cwd / "fake_pid.txt").write_text(str(os.getpid()), encoding="utf-8")
+            if {ignore_sigterm!r}:
+                signal.signal(signal.SIGTERM, signal.SIG_IGN)
+            if {read_stdin!r}:
+                sys.stdin.read()
+            time.sleep({sleep_seconds!r})
+            out = cwd / "output"
+            out.mkdir(parents=True, exist_ok=True)
+            _json_payload = {MINIMAL_VALID_RESUME_JSON!r}
+            _suggestions_payload = {MINIMAL_VALID_SUGGESTIONS_JSON!r}
+            for name in {list(ALL_OUTPUTS)!r}:
+                if name == "tailored_resume.json":
+                    (out / name).write_text(_json_payload, encoding="utf-8")
+                elif name == "resume_suggestions.json":
+                    (out / name).write_text(_suggestions_payload, encoding="utf-8")
+                else:
+                    (out / name).write_bytes(f"content for {{name}}\\n".encode("utf-8"))
+            sys.exit(0)
+            """
+        ),
+        encoding="utf-8",
+    )
+    binary.chmod(0o755)
+    return binary
+
+
+def _assert_child_gone(run_dir: Path) -> None:
+    pid = int((run_dir / "fake_pid.txt").read_text(encoding="utf-8"))
+    with pytest.raises(ProcessLookupError):
+        os.kill(pid, 0)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="needs POSIX SIGTERM")
+def test_invoke_run_times_out_and_kills_unresponsive_process(
+    client, tmp_path, monkeypatch
+):
+    import time
+
+    run = _seed_run(client, tmp_path, monkeypatch)
+    binary = _write_sleeping_binary(tmp_path, ignore_sigterm=True, read_stdin=True)
+    monkeypatch.setenv("JOBAPPLY_CLAUDE_BINARY", str(binary))
+    monkeypatch.setenv("JOBAPPLY_CLAUDE_TIMEOUT_SECONDS", "1")
+    monkeypatch.setenv("JOBAPPLY_PROGRESS_HEARTBEAT_SECONDS", "0.1")
+
+    started = time.monotonic()
+    resp = client.post(f"/runs/{run['id']}/invoke")
+    elapsed = time.monotonic() - started
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+
+    assert body["status"] == "failed"
+    assert body["error_message"] == "claude timed out after 1s"
+    assert body["completed_at"] is not None
+    assert elapsed < 13, elapsed
+
+    run_dir = Path(body["run_dir"])
+    _assert_child_gone(run_dir)
+
+    log_text = (run_dir / "run.log").read_text(encoding="utf-8")
+    assert "jobapply: claude timed out after 1s" in log_text
+    assert "jobapply: marking run failed" in log_text
+    terminate_at = log_text.index("terminating")
+    kill_at = log_text.index("killing")
+    assert terminate_at < kill_at
+    assert "validating output files" not in log_text
+    assert "output contract satisfied" not in log_text
+
+    progress = (run_dir / "progress" / "progress.log").read_text(
+        encoding="utf-8"
+    ).splitlines()
+    assert progress[-1] == "Claude Code timed out after 1 seconds and was stopped"
+
+    from app import provider_trace
+
+    events = provider_trace.read_provider_trace(run_dir)
+    tailoring = [e for e in events if e["step"] == "resume_generation"]
+    assert tailoring and tailoring[0]["status"] == "failed"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="needs POSIX SIGTERM")
+def test_invoke_run_timeout_terminates_without_kill_when_process_exits(
+    client, tmp_path, monkeypatch
+):
+    import time
+
+    run = _seed_run(client, tmp_path, monkeypatch)
+    binary = _write_sleeping_binary(tmp_path, ignore_sigterm=False, read_stdin=True)
+    monkeypatch.setenv("JOBAPPLY_CLAUDE_BINARY", str(binary))
+    monkeypatch.setenv("JOBAPPLY_CLAUDE_TIMEOUT_SECONDS", "1")
+
+    started = time.monotonic()
+    resp = client.post(f"/runs/{run['id']}/invoke")
+    elapsed = time.monotonic() - started
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+
+    assert body["status"] == "failed"
+    assert body["error_message"] == "claude timed out after 1s"
+    assert elapsed < 5, elapsed
+    run_dir = Path(body["run_dir"])
+    _assert_child_gone(run_dir)
+    log_text = (run_dir / "run.log").read_text(encoding="utf-8")
+    assert "terminating" in log_text
+    assert "killing" not in log_text
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="needs POSIX SIGTERM")
+def test_invoke_run_timeout_bounds_blocked_stdin_write(
+    client, tmp_path, monkeypatch
+):
+    """A child that never reads stdin blocks a synchronous prompt write once
+    the prompt exceeds the pipe buffer; the timeout must still fire."""
+    import time
+
+    from app import claude_worker
+
+    run = _seed_run(client, tmp_path, monkeypatch)
+    prompt_path = Path(run["run_dir"]) / "input" / "tailoring_prompt.md"
+    prompt_path.write_text("x" * (2 * 1024 * 1024), encoding="utf-8")
+    binary = _write_sleeping_binary(tmp_path, ignore_sigterm=True, read_stdin=False)
+    monkeypatch.setenv("JOBAPPLY_CLAUDE_BINARY", str(binary))
+    monkeypatch.setenv("JOBAPPLY_CLAUDE_TIMEOUT_SECONDS", "1")
+    monkeypatch.setattr(claude_worker, "CLAUDE_TIMEOUT_KILL_GRACE_SECONDS", 1.0)
+
+    started = time.monotonic()
+    resp = client.post(f"/runs/{run['id']}/invoke")
+    elapsed = time.monotonic() - started
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+
+    assert body["status"] == "failed"
+    assert body["error_message"] == "claude timed out after 1s"
+    assert elapsed < 6, elapsed
+    _assert_child_gone(Path(body["run_dir"]))
+
+
+def test_invoke_run_within_timeout_completes_as_before(
+    client, tmp_path, monkeypatch
+):
+    run = _seed_run(client, tmp_path, monkeypatch)
+    binary = _write_fake_binary(tmp_path, exit_code=0)
+    monkeypatch.setenv("JOBAPPLY_CLAUDE_BINARY", str(binary))
+    monkeypatch.setenv("JOBAPPLY_CLAUDE_TIMEOUT_SECONDS", "5")
+
+    resp = client.post(f"/runs/{run['id']}/invoke")
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+
+    assert body["status"] == "completed"
+    assert body["error_message"] is None
+    run_dir = Path(body["run_dir"])
+    assert "timed out" not in (run_dir / "run.log").read_text(encoding="utf-8")
+    assert "timed out" not in (run_dir / "progress" / "progress.log").read_text(
+        encoding="utf-8"
+    )
+
+
+def test_invoke_run_timeout_zero_disables(client, tmp_path, monkeypatch):
+    run = _seed_run(client, tmp_path, monkeypatch)
+    binary = _write_sleeping_binary(
+        tmp_path, ignore_sigterm=False, read_stdin=True, sleep_seconds=1.5
+    )
+    monkeypatch.setenv("JOBAPPLY_CLAUDE_BINARY", str(binary))
+    monkeypatch.setenv("JOBAPPLY_CLAUDE_TIMEOUT_SECONDS", "0")
+
+    resp = client.post(f"/runs/{run['id']}/invoke")
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["status"] == "completed"
+
+
+def test_claude_timeout_seconds_parsing(monkeypatch):
+    from app import claude_worker
+
+    env = claude_worker.CLAUDE_TIMEOUT_ENV
+    monkeypatch.delenv(env, raising=False)
+    assert claude_worker._claude_timeout_seconds() == 1800
+    for raw in ("", "   ", "abc", "nan", "inf"):
+        monkeypatch.setenv(env, raw)
+        assert claude_worker._claude_timeout_seconds() == 1800, raw
+    for raw in ("0", "-5"):
+        monkeypatch.setenv(env, raw)
+        assert claude_worker._claude_timeout_seconds() is None, raw
+    monkeypatch.setenv(env, "2.5")
+    assert claude_worker._claude_timeout_seconds() == 2.5
