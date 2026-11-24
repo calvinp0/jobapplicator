@@ -21,11 +21,6 @@ interface WatchlistSectionProps {
 
 type FocusTarget = { kind: "row"; id: string } | { kind: "input" };
 
-function lastChecked(source: DiscoverySource): string {
-  const when = source.last_polled_at ? formatWhen(source.last_polled_at) : null;
-  return when ? `Last checked ${when}` : "Not checked yet";
-}
-
 export function WatchlistSection({
   sources,
   loadError,
@@ -33,8 +28,6 @@ export function WatchlistSection({
   setSources,
 }: WatchlistSectionProps) {
   const ids = useId();
-  const urlId = `${ids}-url`;
-  const nameId = `${ids}-name`;
   const helpId = `${ids}-help`;
   const errorId = `${ids}-error`;
 
@@ -46,11 +39,16 @@ export function WatchlistSection({
   const [actionError, setActionError] = useState<string | null>(null);
   const [busyIds, setBusyIds] = useState<ReadonlySet<string>>(new Set());
 
+  const headingRef = useRef<HTMLHeadingElement>(null);
   const urlRef = useRef<HTMLInputElement>(null);
   const checkboxRefs = useRef(new Map<string, HTMLInputElement>());
-  const busyRef = useRef(new Set<string>());
-  const addingRef = useRef(false);
   const pendingFocus = useRef<FocusTarget | null>(null);
+  // The list as last rendered, so the focus neighbour of a removed row comes
+  // from the current list rather than the one a click started with.
+  const latestSources = useRef(sources);
+  useEffect(() => {
+    latestSources.current = sources;
+  }, [sources]);
 
   // Focus is moved after the re-render that removed the row, so the target
   // element is the one that is actually left on the page.
@@ -69,14 +67,17 @@ export function WatchlistSection({
   }, [sources]);
 
   function setBusy(id: string, busy: boolean) {
-    if (busy) busyRef.current.add(id);
-    else busyRef.current.delete(id);
-    setBusyIds(new Set(busyRef.current));
+    setBusyIds((prev) => {
+      const next = new Set(prev);
+      if (busy) next.add(id);
+      else next.delete(id);
+      return next;
+    });
   }
 
   async function handleAdd(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (addingRef.current) return;
+    if (adding) return;
     const boardUrl = url.trim();
     if (!boardUrl) {
       setFormError("Enter the board URL of a company to add.");
@@ -86,7 +87,6 @@ export function WatchlistSection({
     const body: DiscoverySourceCreate = { board_url: boardUrl };
     if (companyName.trim()) body.company_name = companyName.trim();
 
-    addingRef.current = true;
     setAdding(true);
     setStatus("");
     try {
@@ -101,13 +101,12 @@ export function WatchlistSection({
       setFormError(extractApiDetail(err));
       urlRef.current?.focus();
     } finally {
-      addingRef.current = false;
       setAdding(false);
     }
   }
 
   async function handleToggle(source: DiscoverySource) {
-    if (busyRef.current.has(source.id)) return;
+    if (busyIds.has(source.id)) return;
     setBusy(source.id, true);
     setStatus("");
     setActionError(null);
@@ -128,14 +127,16 @@ export function WatchlistSection({
     }
   }
 
-  async function handleRemove(source: DiscoverySource, index: number) {
-    if (busyRef.current.has(source.id) || !sources) return;
+  async function handleRemove(source: DiscoverySource) {
+    if (busyIds.has(source.id)) return;
     setBusy(source.id, true);
     setStatus("");
     setActionError(null);
     try {
       await deleteDiscoverySource(source.id);
-      const neighbour = sources[index + 1] ?? sources[index - 1];
+      const list = latestSources.current ?? [];
+      const index = list.findIndex((s) => s.id === source.id);
+      const neighbour = list[index + 1] ?? list[index - 1];
       pendingFocus.current = neighbour
         ? { kind: "row", id: neighbour.id }
         : { kind: "input" };
@@ -152,14 +153,14 @@ export function WatchlistSection({
 
   return (
     <DiscoverSection
+      ref={headingRef}
       title="Watched boards"
       description="Company job boards that are checked each time you find new jobs."
     >
       <form className="discover-add-form" onSubmit={handleAdd} noValidate>
-        <div className="field">
-          <label htmlFor={urlId}>Board URL</label>
+        <label className="field">
+          <span>Board URL</span>
           <input
-            id={urlId}
             ref={urlRef}
             type="url"
             inputMode="url"
@@ -169,21 +170,20 @@ export function WatchlistSection({
             aria-invalid={formError ? "true" : undefined}
             aria-describedby={formError ? `${helpId} ${errorId}` : helpId}
           />
-          <p id={helpId} className="discover-hint">
-            Paste a Greenhouse, Lever or Ashby board address, for example
-            https://boards.greenhouse.io/example-co
-          </p>
-        </div>
-        <div className="field">
-          <label htmlFor={nameId}>Company name (optional)</label>
+        </label>
+        <p id={helpId} className="muted discover-hint">
+          Paste a Greenhouse, Lever or Ashby board address, for example
+          https://boards.greenhouse.io/example-co
+        </p>
+        <label className="field">
+          <span>Company name (optional)</span>
           <input
-            id={nameId}
             type="text"
             autoComplete="off"
             value={companyName}
             onChange={(e) => setCompanyName(e.target.value)}
           />
-        </div>
+        </label>
         <div className="discover-form-actions">
           <Button
             type="submit"
@@ -192,7 +192,7 @@ export function WatchlistSection({
               if (adding) e.preventDefault();
             }}
           >
-            Add board
+            {adding ? "Adding board…" : "Add board"}
           </Button>
         </div>
         {formError ? (
@@ -216,8 +216,15 @@ export function WatchlistSection({
           <p role="alert" className="error">
             {loadError}
           </p>
-          <Button variant="secondary" size="sm" onClick={onRetry}>
-            Try again
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => {
+              headingRef.current?.focus();
+              onRetry();
+            }}
+          >
+            Reload boards
           </Button>
         </div>
       ) : sources === null ? (
@@ -230,11 +237,9 @@ export function WatchlistSection({
         />
       ) : (
         <ul className="discover-list">
-          {sources.map((source, index) => {
+          {sources.map((source) => {
             const busy = busyIds.has(source.id);
-            const checkedAt = source.last_polled_at
-              ? parseTimestamp(source.last_polled_at)
-              : null;
+            const checkedAt = parseTimestamp(source.last_polled_at);
             return (
               <li key={source.id} className="discover-row">
                 <div className="discover-row-main">
@@ -250,10 +255,10 @@ export function WatchlistSection({
                   <p className="discover-row-meta">
                     {checkedAt ? (
                       <time dateTime={checkedAt.toISOString()}>
-                        {lastChecked(source)}
+                        Last checked {formatWhen(checkedAt)}
                       </time>
                     ) : (
-                      lastChecked(source)
+                      "Not checked yet"
                     )}
                   </p>
                   {source.last_error ? (
@@ -282,7 +287,7 @@ export function WatchlistSection({
                     size="sm"
                     aria-label={`Remove ${source.company_name} from watchlist`}
                     aria-disabled={busy ? "true" : undefined}
-                    onClick={() => void handleRemove(source, index)}
+                    onClick={() => void handleRemove(source)}
                   >
                     Remove
                   </Button>

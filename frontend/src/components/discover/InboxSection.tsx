@@ -48,21 +48,28 @@ export function InboxSection({
 
   const headingRef = useRef<HTMLHeadingElement>(null);
   const actionRefs = useRef(new Map<string, HTMLElement>());
-  const pendingRef = useRef(new Set<string>());
   const pendingFocus = useRef<{ id: string | null; kind: ActionKind } | null>(
     null,
   );
 
+  // The rows as last rendered, so the focus neighbour of a removed row comes
+  // from the current list rather than the one a click started with.
+  const latestItems = useRef(items);
+
   // Focus moves after the re-render that dropped the row, to the same action
-  // in the next row, else the previous row, else the section heading.
+  // in the next row, else the previous row, else the first row left, else the
+  // section heading.
   useEffect(() => {
+    latestItems.current = items;
     const target = pendingFocus.current;
     if (!target) return;
     pendingFocus.current = null;
-    if (target.id) {
+    const candidates = [target.id, items[0]?.id];
+    for (const id of candidates) {
+      if (!id) continue;
       const el =
-        actionRefs.current.get(`${target.id}:${target.kind}`) ??
-        actionRefs.current.get(`${target.id}:dismiss`);
+        actionRefs.current.get(`${id}:${target.kind}`) ??
+        actionRefs.current.get(`${id}:dismiss`);
       if (el) {
         el.focus();
         return;
@@ -80,9 +87,12 @@ export function InboxSection({
   }
 
   function setPending(id: string, pending: boolean) {
-    if (pending) pendingRef.current.add(id);
-    else pendingRef.current.delete(id);
-    setPendingIds(new Set(pendingRef.current));
+    setPendingIds((prev) => {
+      const next = new Set(prev);
+      if (pending) next.add(id);
+      else next.delete(id);
+      return next;
+    });
   }
 
   function setRowError(id: string, message: string | null) {
@@ -95,14 +105,18 @@ export function InboxSection({
   }
 
   function removeRow(id: string, kind: ActionKind) {
-    const index = items.findIndex((c) => c.id === id);
-    const neighbour = items[index + 1] ?? items[index - 1] ?? null;
-    pendingFocus.current = { id: neighbour ? neighbour.id : null, kind };
+    const list = latestItems.current;
+    const index = list.findIndex((c) => c.id === id);
+    const neighbour = list[index + 1] ?? list[index - 1] ?? null;
+    // A row that is already gone has no focus to hand over.
+    if (index !== -1) {
+      pendingFocus.current = { id: neighbour ? neighbour.id : null, kind };
+    }
     setCaptures((prev) => (prev ? prev.filter((c) => c.id !== id) : prev));
   }
 
   async function handleConfirm(capture: JobCapture) {
-    if (pendingRef.current.has(capture.id)) return;
+    if (pendingIds.has(capture.id)) return;
     setPending(capture.id, true);
     setRowError(capture.id, null);
     setStatus({ text: "" });
@@ -122,7 +136,7 @@ export function InboxSection({
   }
 
   async function handleDismiss(capture: JobCapture) {
-    if (pendingRef.current.has(capture.id)) return;
+    if (pendingIds.has(capture.id)) return;
     setPending(capture.id, true);
     setRowError(capture.id, null);
     setStatus({ text: "" });
@@ -158,8 +172,15 @@ export function InboxSection({
           <p role="alert" className="error">
             {loadError}
           </p>
-          <Button variant="secondary" size="sm" onClick={onRetry}>
-            Try again
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => {
+              headingRef.current?.focus();
+              onRetry();
+            }}
+          >
+            Reload jobs to review
           </Button>
         </div>
       ) : captures === null ? (
@@ -171,6 +192,8 @@ export function InboxSection({
             title="Nothing to review yet."
             description="Add a company board, then choose Find new jobs."
           />
+        ) : hasSources === null ? (
+          <EmptyState variant="inline" title="No new jobs to review." />
         ) : (
           <EmptyState
             variant="inline"
@@ -186,7 +209,6 @@ export function InboxSection({
             const pending = pendingIds.has(capture.id);
             const found = capture.captured_at ?? capture.created_at;
             const foundAt = parseTimestamp(found);
-            const foundText = formatWhen(found);
             const rowError = rowErrors[capture.id];
             const describable = hasDescription(capture);
             return (
@@ -199,9 +221,12 @@ export function InboxSection({
                     {capture.company?.trim() || "Company not given"} ·{" "}
                     {capture.location?.trim() || "Location not given"}
                   </p>
-                  {foundAt && foundText ? (
+                  {foundAt ? (
                     <p className="discover-row-meta">
-                      Found <time dateTime={foundAt.toISOString()}>{foundText}</time>
+                      Found{" "}
+                      <time dateTime={foundAt.toISOString()}>
+                        {formatWhen(foundAt)}
+                      </time>
                     </p>
                   ) : null}
                   {url ? (
@@ -217,7 +242,7 @@ export function InboxSection({
                     </p>
                   ) : null}
                   {describable ? null : (
-                    <p className="discover-hint">
+                    <p className="muted discover-hint">
                       This posting came without a description, so it needs a
                       description before it can be added to Jobs.
                     </p>

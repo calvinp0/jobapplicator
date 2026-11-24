@@ -4,7 +4,6 @@ import type { ReactNode } from "react";
 interface DiscoverSectionProps {
   title: string;
   description?: ReactNode;
-  busy?: boolean;
   children: ReactNode;
 }
 
@@ -15,7 +14,7 @@ interface DiscoverSectionProps {
  * after the last row of a list is removed.
  */
 export const DiscoverSection = forwardRef<HTMLHeadingElement, DiscoverSectionProps>(
-  function DiscoverSection({ title, description, busy, children }, headingRef) {
+  function DiscoverSection({ title, description, children }, headingRef) {
     const headingId = useId();
     return (
       <section className="section-card" aria-labelledby={headingId}>
@@ -29,9 +28,7 @@ export const DiscoverSection = forwardRef<HTMLHeadingElement, DiscoverSectionPro
             ) : null}
           </div>
         </header>
-        <div className="section-card-body" aria-busy={busy ? "true" : undefined}>
-          {children}
-        </div>
+        <div className="section-card-body">{children}</div>
       </section>
     );
   },

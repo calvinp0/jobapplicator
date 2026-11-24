@@ -19,7 +19,7 @@ export function FiltersSection() {
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [status, setStatus] = useState("");
-  const savingRef = useRef(false);
+  const headingRef = useRef<HTMLHeadingElement>(null);
   const mounted = useRef(true);
 
   const apply = useCallback((filters: DiscoveryFilters) => {
@@ -50,8 +50,7 @@ export function FiltersSection() {
   }, [load]);
 
   async function handleSave() {
-    if (!loaded || savingRef.current) return;
-    savingRef.current = true;
+    if (!loaded || saving) return;
     setSaving(true);
     setSaveError(null);
     setStatus("");
@@ -69,7 +68,6 @@ export function FiltersSection() {
     } catch (err: unknown) {
       if (mounted.current) setSaveError(extractApiDetail(err));
     } finally {
-      savingRef.current = false;
       if (mounted.current) setSaving(false);
     }
   }
@@ -77,65 +75,72 @@ export function FiltersSection() {
   const includeId = `${ids}-include`;
   const excludeId = `${ids}-exclude`;
   const locationsId = `${ids}-locations`;
+  const loadingId = `${ids}-loading`;
+  const loadErrorId = `${ids}-load-error`;
   const canSave = loaded !== null && !saving;
 
   return (
     <DiscoverSection
+      ref={headingRef}
       title="Filters"
       description="Narrow what gets filed. Matching ignores case and looks for the text anywhere in the title or description. Leave a list empty to let everything through."
     >
       {loadError ? (
         <div>
-          <p role="alert" className="error">
+          <p id={loadErrorId} role="alert" className="error">
             {loadError}
           </p>
-          <Button variant="secondary" size="sm" onClick={load}>
-            Try again
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => {
+              headingRef.current?.focus();
+              load();
+            }}
+          >
+            Reload filters
           </Button>
         </div>
       ) : loaded === null ? (
-        <p>Loading filters…</p>
+        <p id={loadingId}>Loading filters…</p>
       ) : null}
 
-      <div className="field">
-        <label htmlFor={includeId}>Include keywords</label>
+      <label className="field">
+        <span>Include keywords</span>
         <textarea
-          id={includeId}
           rows={3}
           value={include}
           onChange={(e) => setInclude(e.target.value)}
           aria-describedby={`${includeId}-hint`}
         />
-        <p id={`${includeId}-hint`} className="discover-hint">
-          One per line. A job needs at least one of them.
-        </p>
-      </div>
-      <div className="field">
-        <label htmlFor={excludeId}>Exclude keywords</label>
+      </label>
+      <p id={`${includeId}-hint`} className="muted discover-hint">
+        One per line. A job needs at least one of them.
+      </p>
+      <label className="field">
+        <span>Exclude keywords</span>
         <textarea
-          id={excludeId}
           rows={3}
           value={exclude}
           onChange={(e) => setExclude(e.target.value)}
           aria-describedby={`${excludeId}-hint`}
         />
-        <p id={`${excludeId}-hint`} className="discover-hint">
-          One per line. Jobs containing any of them are skipped.
-        </p>
-      </div>
-      <div className="field">
-        <label htmlFor={locationsId}>Locations</label>
+      </label>
+      <p id={`${excludeId}-hint`} className="muted discover-hint">
+        One per line. Jobs containing any of them are skipped.
+      </p>
+      <label className="field">
+        <span>Locations</span>
         <textarea
-          id={locationsId}
           rows={3}
           value={locations}
           onChange={(e) => setLocations(e.target.value)}
           aria-describedby={`${locationsId}-hint`}
         />
-        <p id={`${locationsId}-hint`} className="discover-hint">
-          One per line, for example Boston, MA.
-        </p>
-      </div>
+      </label>
+      <p id={`${locationsId}-hint`} className="muted discover-hint">
+        One per line, for example Boston, MA.
+      </p>
       <label className="field-inline">
         <input
           type="checkbox"
@@ -145,7 +150,7 @@ export function FiltersSection() {
         <span>Include remote jobs even when the location does not match</span>
       </label>
       {loaded ? (
-        <p className="discover-hint">
+        <p className="muted discover-hint">
           Up to {loaded.max_new_per_run} new jobs per run.
         </p>
       ) : null}
@@ -153,11 +158,14 @@ export function FiltersSection() {
       <div className="discover-form-actions">
         <Button
           aria-disabled={canSave ? undefined : "true"}
+          aria-describedby={
+            loaded === null ? (loadError ? loadErrorId : loadingId) : undefined
+          }
           onClick={() => {
             if (canSave) void handleSave();
           }}
         >
-          Save filters
+          {saving ? "Saving filters…" : "Save filters"}
         </Button>
       </div>
       <p role="status" className="discover-status">

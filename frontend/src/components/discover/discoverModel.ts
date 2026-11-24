@@ -115,10 +115,8 @@ export function hasDescription(capture: JobCapture): boolean {
   return Boolean(capture.description_text?.trim());
 }
 
-export function formatWhen(value: string | null | undefined): string | null {
-  const parsed = parseTimestamp(value ?? null);
-  if (!parsed) return null;
-  return parsed.toLocaleString(undefined, {
+export function formatWhen(when: Date): string {
+  return when.toLocaleString(undefined, {
     dateStyle: "medium",
     timeStyle: "short",
   });

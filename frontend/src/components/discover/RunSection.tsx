@@ -15,17 +15,20 @@ import {
 
 interface RunSectionProps {
   sources: DiscoverySource[] | null;
+  /** Why the boards could not be loaded, when they could not. */
+  sourcesError: string | null;
   /** Called after a run so the page can reload boards and the inbox. */
   onCompleted: () => void;
 }
 
-export function RunSection({ sources, onCompleted }: RunSectionProps) {
-  const hintId = useId();
+export function RunSection({ sources, sourcesError, onCompleted }: RunSectionProps) {
+  const ids = useId();
+  const hintId = `${ids}-hint`;
+  const captionId = `${ids}-caption`;
   const [busy, setBusy] = useState(false);
   const [run, setRun] = useState<DiscoveryRun | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState("");
-  const runningRef = useRef(false);
   const mounted = useRef(true);
 
   useEffect(() => {
@@ -38,7 +41,9 @@ export function RunSection({ sources, onCompleted }: RunSectionProps) {
   const enabledCount = sources ? enabledSources(sources).length : 0;
   const unavailableReason =
     sources === null
-      ? "Loading boards…"
+      ? sourcesError
+        ? "Could not load your boards. Use Reload boards above."
+        : "Loading boards…"
       : sources.length === 0
         ? "Add a company board first."
         : enabledCount === 0
@@ -47,8 +52,7 @@ export function RunSection({ sources, onCompleted }: RunSectionProps) {
   const canRun = unavailableReason === null && !busy;
 
   async function handleRun() {
-    if (!canRun || runningRef.current) return;
-    runningRef.current = true;
+    if (!canRun) return;
     setBusy(true);
     setError(null);
     setRun(null);
@@ -74,7 +78,6 @@ export function RunSection({ sources, onCompleted }: RunSectionProps) {
       setError(extractApiDetail(err));
       setStatus("");
     } finally {
-      runningRef.current = false;
       if (mounted.current) setBusy(false);
     }
   }
@@ -83,9 +86,8 @@ export function RunSection({ sources, onCompleted }: RunSectionProps) {
     <DiscoverSection
       title="Find new jobs"
       description="Check every board that is switched on and file what passes your filters for review."
-      busy={busy}
     >
-      <div className="discover-form-actions">
+      <div className="discover-form-actions" aria-busy={busy ? "true" : undefined}>
         <Button
           aria-disabled={canRun ? undefined : "true"}
           aria-describedby={unavailableReason ? hintId : undefined}
@@ -95,7 +97,7 @@ export function RunSection({ sources, onCompleted }: RunSectionProps) {
         </Button>
       </div>
       {unavailableReason ? (
-        <p id={hintId} className="discover-hint">
+        <p id={hintId} className="muted discover-hint">
           {unavailableReason}
         </p>
       ) : null}
@@ -109,9 +111,14 @@ export function RunSection({ sources, onCompleted }: RunSectionProps) {
       ) : null}
 
       {run && run.source_results.length > 0 ? (
-        <div className="discover-table-wrap">
+        <div
+          className="discover-table-wrap"
+          role="region"
+          aria-labelledby={captionId}
+          tabIndex={0}
+        >
           <table className="discover-table">
-            <caption>Results by board</caption>
+            <caption id={captionId}>Results by board</caption>
             <thead>
               <tr>
                 <th scope="col">Board</th>

@@ -733,7 +733,10 @@ button[type="submit"]:focus-visible {
   box-shadow: var(--focus-ring);
 }
 
+/* aria-disabled buttons stay focusable (busy or unavailable) and look the
+   same as the native :disabled state. */
 .ui-button:disabled,
+.ui-button[aria-disabled="true"],
 .button:disabled,
 button[type="submit"]:disabled,
 .run-actions button:disabled {
@@ -4895,16 +4898,14 @@ fieldset.field legend {
   gap: var(--space-4);
 }
 
-.discover-page .field label {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--content-fg);
+/* A field is followed by its hint, so the gap sits after the hint. */
+.discover-page .field {
+  margin-bottom: var(--space-1);
 }
 
 .discover-hint {
-  margin: 0;
+  margin: 0 0 var(--space-3);
   font-size: 12.5px;
-  color: var(--text-muted);
 }
 
 .discover-status {
@@ -4995,6 +4996,15 @@ fieldset.field legend {
   font-size: 13px;
 }
 
+/* Board names and tokens wrap between words, not inside them. */
+.discover-table .discover-row-meta {
+  overflow-wrap: normal;
+}
+
+.discover-table .status-badge {
+  margin-left: 0;
+}
+
 .discover-table caption {
   text-align: left;
   padding-bottom: var(--space-2);
@@ -5015,7 +5025,7 @@ fieldset.field legend {
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.06em;
-  color: var(--text-subtle);
+  color: var(--text-muted);
 }
 
 .discover-table tfoot th,
@@ -5023,14 +5033,6 @@ fieldset.field legend {
   font-weight: 700;
   border-top: 1px solid var(--border-strong);
   border-bottom: none;
-}
-
-/* A busy or unavailable button stays focusable (aria-disabled), so it needs
-   the same look as the native :disabled state. */
-.ui-button[aria-disabled="true"] {
-  opacity: 0.55;
-  cursor: not-allowed;
-  box-shadow: none;
 }
 
 .discover-page a:focus-visible,
