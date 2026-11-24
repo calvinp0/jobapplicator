@@ -3,15 +3,23 @@ from __future__ import annotations
 from typing import Optional
 from urllib.parse import unquote, urlsplit
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Response, status
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from .. import job_boards
 from ..db import get_db
+from ..discovery import (
+    DiscoveryRunInProgress,
+    UnknownDiscoverySource,
+    run_discovery,
+)
 from ..discovery_settings import get_discovery_filters, set_discovery_filters
-from ..models import DiscoverySource
+from ..models import DiscoveryRun, DiscoverySource
 from ..schemas import (
     DiscoveryFilters,
+    DiscoveryRunRead,
+    DiscoveryRunRequest,
     DiscoverySourceCreate,
     DiscoverySourceRead,
     DiscoverySourceUpdate,
@@ -187,3 +195,66 @@ def read_filters() -> DiscoveryFilters:
 @router.put("/filters", response_model=DiscoveryFilters)
 def replace_filters(payload: DiscoveryFilters) -> DiscoveryFilters:
     return set_discovery_filters(payload)
+
+
+def get_board_fetcher():
+    """Dependency that supplies the board fetch function; tests override it."""
+    return job_boards.fetch_postings
+
+
+@router.post(
+    "/run",
+    response_model=DiscoveryRunRead,
+    status_code=status.HTTP_201_CREATED,
+)
+def start_run(
+    payload: Optional[DiscoveryRunRequest] = Body(None),
+    db: Session = Depends(get_db),
+    fetch=Depends(get_board_fetcher),
+) -> DiscoveryRun:
+    try:
+        return run_discovery(
+            db,
+            source_ids=payload.source_ids if payload is not None else None,
+            trigger="manual",
+            fetch=fetch,
+        )
+    except UnknownDiscoverySource as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={
+                "message": "Discovery source not found",
+                "source_ids": exc.source_ids,
+            },
+        ) from exc
+    except DiscoveryRunInProgress as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "message": "A discovery run is already in progress",
+                "run_id": exc.run_id,
+            },
+        ) from exc
+
+
+@router.get("/runs", response_model=list[DiscoveryRunRead])
+def list_runs(
+    limit: int = Query(20, ge=1, le=200), db: Session = Depends(get_db)
+) -> list[DiscoveryRun]:
+    return list(
+        db.query(DiscoveryRun)
+        .order_by(DiscoveryRun.started_at.desc(), DiscoveryRun.id.desc())
+        .limit(limit)
+        .all()
+    )
+
+
+@router.get("/runs/{run_id}", response_model=DiscoveryRunRead)
+def get_run(run_id: str, db: Session = Depends(get_db)) -> DiscoveryRun:
+    run = db.get(DiscoveryRun, run_id)
+    if run is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"message": "Discovery run not found"},
+        )
+    return run

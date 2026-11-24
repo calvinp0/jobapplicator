@@ -7,6 +7,8 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from .models import (
     APPLICATION_STATUSES,
+    DISCOVERY_RUN_STATUSES,
+    DISCOVERY_RUN_TRIGGERS,
     EMAIL_CLASSIFIED_STATUSES,
     EMAIL_STATUSES,
     REVISION_FEEDBACK_STATUSES,
@@ -727,3 +729,48 @@ class DiscoveryFilters(BaseModel):
     @classmethod
     def _trim_and_drop_blanks(cls, values: list[str]) -> list[str]:
         return _clean_entries(values)
+
+
+class DiscoverySourceResult(BaseModel):
+    source_id: str
+    provider: str
+    board_token: str
+    company_name: str
+    fetched: int = 0
+    filtered_out: int = 0
+    duplicate: int = 0
+    created: int = 0
+    over_limit: int = 0
+    error_kind: Optional[str] = None
+    error: Optional[str] = None
+
+
+class DiscoveryRunTotals(BaseModel):
+    fetched: int = 0
+    filtered_out: int = 0
+    duplicate: int = 0
+    created: int = 0
+    over_limit: int = 0
+    sources: int = 0
+    errors: int = 0
+
+
+class DiscoveryRunRead(_ORMModel):
+    id: str
+    trigger: Literal[*DISCOVERY_RUN_TRIGGERS]
+    status: Literal[*DISCOVERY_RUN_STATUSES]
+    started_at: datetime
+    finished_at: Optional[datetime] = None
+    source_results: list[DiscoverySourceResult] = Field(default_factory=list)
+    totals: DiscoveryRunTotals
+
+    @field_validator("started_at", "finished_at")
+    @classmethod
+    def _utc(cls, value: Optional[datetime]) -> Optional[datetime]:
+        return _as_utc(value)
+
+
+class DiscoveryRunRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    source_ids: Optional[list[str]] = None

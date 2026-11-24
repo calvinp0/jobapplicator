@@ -59,6 +59,8 @@ APPLICATION_STATUSES = (
     "offer",
     "withdrawn",
 )
+DISCOVERY_RUN_TRIGGERS = ("manual", "scheduled")
+DISCOVERY_RUN_STATUSES = ("running", "completed", "failed")
 EMAIL_CLASSIFIED_STATUSES = (
     "confirmation",
     "rejection",
@@ -449,6 +451,60 @@ class DiscoverySource(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_now, onupdate=_now
     )
+
+
+DISCOVERY_COUNT_KEYS = (
+    "fetched",
+    "filtered_out",
+    "duplicate",
+    "created",
+    "over_limit",
+)
+
+
+class DiscoveryRun(Base):
+    """One pass over the discovery watchlist.
+
+    ``source_results_json`` holds one result object per polled source (see
+    docs/contracts/job_discovery.md). It deliberately has no foreign key to
+    ``discovery_sources``: the run history outlives a deleted source.
+    """
+
+    __tablename__ = "discovery_runs"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    trigger: Mapped[str] = mapped_column(String(16), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="running")
+    started_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_now
+    )
+    finished_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    source_results_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+
+    @property
+    def source_results(self) -> list:
+        """Decode ``source_results_json``; an unreadable value is ``[]``."""
+        try:
+            decoded = json.loads(self.source_results_json or "[]")
+        except (TypeError, ValueError):
+            return []
+        if not isinstance(decoded, list):
+            return []
+        return [item for item in decoded if isinstance(item, dict)]
+
+    @property
+    def totals(self) -> Dict[str, int]:
+        """Sums over the source results, plus ``sources`` and ``errors``."""
+        results = self.source_results
+        totals = {
+            key: sum(int(item.get(key) or 0) for item in results)
+            for key in DISCOVERY_COUNT_KEYS
+        }
+        totals["sources"] = len(results)
+        totals["errors"] = sum(1 for item in results if item.get("error_kind"))
+        return totals
 
 
 class AppSetting(Base):
