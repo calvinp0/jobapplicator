@@ -68,6 +68,9 @@ export interface JobCapture {
   diagnostics?: CaptureDiagnostics | null;
   captured_at: string;
   user_confirmed: boolean;
+  // Set when the capture was dismissed from the review inbox. The server
+  // hides dismissed captures from the default listing.
+  dismissed_at?: string | null;
   created_at: string;
   job_id: string | null;
 }
@@ -1082,4 +1085,85 @@ export interface GmailOAuthSettingsUpdate {
 // GET/PUT /jobs/{job_id}/evidence-selection.
 export interface JobEvidenceSelection {
   evidence_source_ids: string[];
+}
+
+// ----- Assisted job discovery -----
+
+export type DiscoveryProvider = "greenhouse" | "lever" | "ashby";
+
+export interface DiscoverySource {
+  id: string;
+  provider: DiscoveryProvider;
+  board_token: string;
+  company_name: string;
+  enabled: boolean;
+  last_polled_at: string | null;
+  last_error: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DiscoverySourceCreate {
+  board_url: string;
+  company_name?: string;
+  enabled?: boolean;
+}
+
+// The backend rejects any other key.
+export interface DiscoverySourceUpdate {
+  enabled?: boolean;
+  company_name?: string;
+}
+
+// PUT replaces the whole record, so callers send every field.
+export interface DiscoveryFilters {
+  include_keywords: string[];
+  exclude_keywords: string[];
+  locations: string[];
+  remote_ok: boolean;
+  max_new_per_run: number;
+}
+
+export type DiscoveryErrorKind =
+  | "not_found"
+  | "rate_limited"
+  | "unavailable"
+  | "bad_payload"
+  | "invalid_source";
+
+export interface DiscoverySourceResult {
+  source_id: string;
+  provider: string;
+  board_token: string;
+  company_name: string;
+  fetched: number;
+  filtered_out: number;
+  duplicate: number;
+  created: number;
+  over_limit: number;
+  // Typed loosely so a kind added on the server still renders.
+  error_kind: DiscoveryErrorKind | (string & {}) | null;
+  error: string | null;
+}
+
+export interface DiscoveryRunTotals {
+  fetched: number;
+  filtered_out: number;
+  duplicate: number;
+  created: number;
+  over_limit: number;
+  sources: number;
+  errors: number;
+}
+
+export interface DiscoveryRun {
+  id: string;
+  trigger: "manual" | "scheduled";
+  // "completed" includes runs where some sources errored; "failed" means the
+  // run itself stopped early. The HTTP status is 201 for both.
+  status: "running" | "completed" | "failed";
+  started_at: string;
+  finished_at: string | null;
+  source_results: DiscoverySourceResult[];
+  totals: DiscoveryRunTotals;
 }

@@ -12,6 +12,15 @@ import type {
   ApplicationEvent,
   ApplicationEventCreate,
   ClaudeRun,
+  DiscoveryErrorKind,
+  DiscoveryFilters,
+  DiscoveryProvider,
+  DiscoveryRun,
+  DiscoveryRunTotals,
+  DiscoverySource,
+  DiscoverySourceCreate,
+  DiscoverySourceResult,
+  DiscoverySourceUpdate,
   EmailLink,
   EmailLinkCreatePayload,
   EvidenceBank,
@@ -90,6 +99,15 @@ export type {
   ApplicationEvent,
   ApplicationEventCreate,
   ClaudeRun,
+  DiscoveryErrorKind,
+  DiscoveryFilters,
+  DiscoveryProvider,
+  DiscoveryRun,
+  DiscoveryRunTotals,
+  DiscoverySource,
+  DiscoverySourceCreate,
+  DiscoverySourceResult,
+  DiscoverySourceUpdate,
   EmailLink,
   EmailLinkCreatePayload,
   EvidenceBank,
@@ -181,6 +199,56 @@ export function confirmCapture(
   return apiRequest(`/captures/${captureId}/confirm`, {
     method: "POST",
     body: payload,
+  });
+}
+
+export function dismissCapture(captureId: string): Promise<JobCapture> {
+  return apiRequest(`/captures/${captureId}/dismiss`, { method: "POST" });
+}
+
+export function listDiscoverySources(): Promise<DiscoverySource[]> {
+  return apiRequest("/discovery/sources");
+}
+
+export function createDiscoverySource(
+  payload: DiscoverySourceCreate,
+): Promise<DiscoverySource> {
+  return apiRequest("/discovery/sources", { method: "POST", body: payload });
+}
+
+export function updateDiscoverySource(
+  sourceId: string,
+  patch: DiscoverySourceUpdate,
+): Promise<DiscoverySource> {
+  return apiRequest(`/discovery/sources/${sourceId}`, {
+    method: "PATCH",
+    body: patch,
+  });
+}
+
+export function deleteDiscoverySource(sourceId: string): Promise<void> {
+  return apiRequest(`/discovery/sources/${sourceId}`, { method: "DELETE" });
+}
+
+export function getDiscoveryFilters(): Promise<DiscoveryFilters> {
+  return apiRequest("/discovery/filters");
+}
+
+export function saveDiscoveryFilters(
+  filters: DiscoveryFilters,
+): Promise<DiscoveryFilters> {
+  return apiRequest("/discovery/filters", { method: "PUT", body: filters });
+}
+
+/**
+ * Start a discovery run. The server finishes the whole run before it
+ * answers, so this can take a long time. A run that stopped early still
+ * answers 201 with `status: "failed"`.
+ */
+export function runDiscovery(sourceIds?: string[]): Promise<DiscoveryRun> {
+  return apiRequest("/discovery/run", {
+    method: "POST",
+    body: sourceIds ? { source_ids: sourceIds } : undefined,
   });
 }
 

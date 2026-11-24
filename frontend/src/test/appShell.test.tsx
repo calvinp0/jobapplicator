@@ -23,6 +23,7 @@ function renderShell(initialPath: string = "/") {
         <Route element={<Layout />}>
           <Route index element={<div>home</div>} />
           <Route path="/applications" element={<div>apps</div>} />
+          <Route path="/discover" element={<div>discover</div>} />
           <Route path="/settings" element={<div>settings</div>} />
         </Route>
       </Routes>
@@ -86,6 +87,21 @@ describe("App shell", () => {
       name: /dashboard/i,
     });
     expect(dashLink.className).not.toMatch(/nav-link-active/);
+  });
+
+  it("links to the Discover page and marks it active on that route", () => {
+    const { unmount } = renderShell();
+    const primaryNav = screen.getByRole("navigation", { name: /primary/i });
+    const link = within(primaryNav).getByRole("link", { name: /discover/i });
+    expect(link).toHaveAttribute("href", "/discover");
+    expect(link.className).not.toMatch(/nav-link-active/);
+    unmount();
+
+    renderShell("/discover");
+    const activeNav = screen.getByRole("navigation", { name: /primary/i });
+    expect(
+      within(activeNav).getByRole("link", { name: /discover/i }).className,
+    ).toMatch(/nav-link-active/);
   });
 
   it("renders the activity center in the sidebar footer", async () => {

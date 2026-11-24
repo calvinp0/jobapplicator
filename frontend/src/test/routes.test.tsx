@@ -7,6 +7,14 @@ vi.mock("../api", async () => {
   return {
     ...actual,
     listCaptures: vi.fn().mockResolvedValue([]),
+    listDiscoverySources: vi.fn().mockResolvedValue([]),
+    getDiscoveryFilters: vi.fn().mockResolvedValue({
+      include_keywords: [],
+      exclude_keywords: [],
+      locations: [],
+      remote_ok: true,
+      max_new_per_run: 50,
+    }),
     getActivity: vi.fn().mockResolvedValue({
       summary: {
         running_count: 0,
@@ -59,6 +67,19 @@ describe("route smoke tests", () => {
       ).toBeInTheDocument(),
     );
     expect(screen.getByText(/no pending captures/i)).toBeInTheDocument();
+  });
+
+  it("renders /discover with the add-a-company-board empty state", async () => {
+    renderAt("/discover");
+    await waitFor(() =>
+      expect(
+        screen.getByRole("heading", { level: 2, name: "Discover" }),
+      ).toBeInTheDocument(),
+    );
+    expect(await screen.findByText(/no company boards yet/i)).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { level: 3, name: "Watched boards" }),
+    ).toBeInTheDocument();
   });
 
   it("renders /jobs with empty list", async () => {
