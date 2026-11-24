@@ -3388,7 +3388,7 @@ tasks:
     file: "agent_tasks/171-adr-assisted-job-discovery.md"
     branch: "agent/171-adr-assisted-job-discovery"
     worktree: "agent-171-adr-assisted-job-discovery"
-    status: "ready"
+    status: "done"
     depends_on: []
     verification:
       - "test -f docs/adr/012-assisted-job-discovery.md"
@@ -3409,7 +3409,7 @@ tasks:
     file: "agent_tasks/172-backend-discovery-sources-and-filters.md"
     branch: "agent/172-backend-discovery-sources-and-filters"
     worktree: "agent-172-backend-discovery-sources-and-filters"
-    status: "planned"
+    status: "ready"
     depends_on:
       - "171-adr-assisted-job-discovery"
     verification:
