@@ -29,6 +29,9 @@ import type {
   EvidenceSourceType,
   ExportSettings,
   FileImportResult,
+  FitImportance,
+  FitRequirement,
+  FitVerdict,
   ResetLocalDataResponse,
   GmailAuthUrlResponse,
   GmailCandidateEmail,
@@ -50,6 +53,8 @@ import type {
   Job,
   JobCapture,
   JobCaptureConfirm,
+  JobFit,
+  JobFitMeta,
   LlmProvider,
   LlmProviderSetting,
   LocalLlmJsonProbeResult,
@@ -116,6 +121,9 @@ export type {
   EvidenceSourceType,
   ExportSettings,
   FileImportResult,
+  FitImportance,
+  FitRequirement,
+  FitVerdict,
   ResetLocalDataResponse,
   GmailAuthUrlResponse,
   GmailCandidateEmail,
@@ -137,6 +145,8 @@ export type {
   Job,
   JobCapture,
   JobCaptureConfirm,
+  JobFit,
+  JobFitMeta,
   LlmProvider,
   LlmProviderSetting,
   LocalLlmJsonProbeResult,
@@ -252,8 +262,16 @@ export function runDiscovery(sourceIds?: string[]): Promise<DiscoveryRun> {
   });
 }
 
-export function listJobs(): Promise<Job[]> {
-  return apiRequest("/jobs");
+export function listJobs(options: { sort?: "fit" } = {}): Promise<Job[]> {
+  return apiRequest(options.sort === "fit" ? "/jobs?sort=fit" : "/jobs");
+}
+
+/**
+ * Score a job against the candidate files. The server answers only after the
+ * model has finished, so this can take a minute or two.
+ */
+export function scoreJobFit(jobId: string): Promise<Job> {
+  return apiRequest(`/jobs/${jobId}/score-fit`, { method: "POST" });
 }
 
 export function getJob(jobId: string): Promise<Job> {

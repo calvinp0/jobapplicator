@@ -4912,13 +4912,17 @@ fieldset.field legend {
   font-size: 12.5px;
 }
 
-.discover-status {
+.discover-status,
+.jobs-status,
+.fit-status {
   margin: var(--space-2) 0;
   font-size: 13px;
   font-weight: 500;
 }
 
-.discover-status:empty {
+.discover-status:empty,
+.jobs-status:empty,
+.fit-status:empty {
   margin: 0;
 }
 
@@ -4989,12 +4993,14 @@ fieldset.field legend {
   margin-bottom: 0;
 }
 
-.discover-table-wrap {
+.discover-table-wrap,
+.jobs-table-wrap {
   margin-top: var(--space-3);
   overflow-x: auto;
 }
 
-.discover-table {
+.discover-table,
+.jobs-table {
   width: 100%;
   border-collapse: collapse;
   font-size: 13px;
@@ -5005,11 +5011,13 @@ fieldset.field legend {
   overflow-wrap: normal;
 }
 
-.discover-table .status-badge {
+.discover-table .status-badge,
+.jobs-table .status-badge {
   margin-left: 0;
 }
 
-.discover-table caption {
+.discover-table caption,
+.jobs-table caption {
   text-align: left;
   padding-bottom: var(--space-2);
   font-size: 12.5px;
@@ -5017,14 +5025,17 @@ fieldset.field legend {
 }
 
 .discover-table th,
-.discover-table td {
+.discover-table td,
+.jobs-table th,
+.jobs-table td {
   padding: 8px 10px;
   text-align: left;
   vertical-align: top;
   border-bottom: 1px solid var(--border-soft);
 }
 
-.discover-table thead th {
+.discover-table thead th,
+.jobs-table thead th {
   background: var(--surface-muted);
   font-size: 11px;
   font-weight: 700;
@@ -5049,4 +5060,169 @@ fieldset.field legend {
 /* Links are underlined so they do not rely on colour alone. */
 .discover-page a:not(.ui-button) {
   text-decoration: underline;
+}
+
+/* ---------------------------------------------------------------------------
+   Job fit: the Jobs table, the fit badge, the fit card and the skip warning.
+   --------------------------------------------------------------------------- */
+
+.jobs-sort-label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.jobs-table tbody th {
+  font-weight: 600;
+}
+
+.jobs-table a {
+  text-decoration: underline;
+}
+
+.jobs-row-meta {
+  display: block;
+  font-weight: 400;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+.jobs-table .ui-button {
+  white-space: nowrap;
+}
+
+.jobs-hint {
+  margin: var(--space-2) 0 0;
+  font-size: 12.5px;
+}
+
+.jobs-table-wrap:focus-visible,
+.jobs-page a:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Fit badge: text carries the meaning; colour only reinforces it. */
+.fit-badge {
+  white-space: nowrap;
+}
+
+.fit-badge-unscored {
+  background: transparent;
+  color: var(--text-muted);
+  border: 1px dashed var(--border-strong);
+}
+
+.fit-badge-placeholder {
+  background: var(--warning-soft);
+  color: var(--warning-fg);
+  border: 1px dashed var(--warning);
+}
+
+.fit-badge-skip {
+  border: 1px solid var(--danger);
+}
+
+.fit-card {
+  margin-top: var(--space-4);
+  padding: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-muted);
+}
+
+.fit-card-title {
+  margin: 0 0 var(--space-2);
+  font-size: 14px;
+}
+
+.fit-card-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+
+.fit-card-summary .status-badge {
+  margin-left: 0;
+}
+
+.fit-card-section {
+  margin-bottom: var(--space-3);
+}
+
+.fit-card-subheading {
+  margin: 0 0 var(--space-1);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+.fit-card-list {
+  margin: 0;
+  padding-left: var(--space-5);
+  font-size: 13.5px;
+}
+
+.fit-card-list li + li {
+  margin-top: var(--space-1);
+}
+
+.fit-card-none {
+  margin: 0;
+  font-size: 13px;
+}
+
+.fit-tag {
+  display: inline-block;
+  padding: 1px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.fit-dealbreakers {
+  margin-bottom: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--danger);
+  border-radius: var(--radius-sm);
+  background: var(--danger-soft);
+  color: var(--danger-fg);
+}
+
+.fit-dealbreakers .fit-card-list {
+  margin-top: var(--space-1);
+}
+
+.fit-dealbreakers-note {
+  margin: var(--space-2) 0 0;
+  font-size: 13px;
+}
+
+.fit-placeholder-notice,
+.fit-skip-warning {
+  margin: 0 0 var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--warning);
+  border-radius: var(--radius-sm);
+  background: var(--warning-soft);
+  color: var(--warning-fg);
+  font-size: 13.5px;
+}
+
+.fit-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+@media (max-width: 640px) {
+  .jobs-table {
+    min-width: 520px;
+  }
 }
