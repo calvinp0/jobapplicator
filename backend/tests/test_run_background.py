@@ -367,6 +367,37 @@ def test_worker_exception_marks_the_run_failed(client, tmp_path, monkeypatch, sp
     assert run_background._LIVE == {}
 
 
+def test_import_step_that_dies_does_not_leave_the_run_looking_in_progress(
+    client, tmp_path, monkeypatch, spawned
+):
+    import app.claude_worker as worker
+    from app import run_background
+
+    def _complete(run_id, db, **kwargs):
+        from app.models import ClaudeRun
+
+        run = db.get(ClaudeRun, run_id)
+        run.status = "completed"
+        db.commit()
+        db.refresh(run)
+        return run
+
+    def _import_dies(run_id):
+        raise RuntimeError("database is locked")
+
+    monkeypatch.setattr(worker, "invoke_claude_run", _complete)
+    monkeypatch.setattr(run_background, "_import", _import_dies)
+    run = _seed_run(client, tmp_path, monkeypatch)
+    client.post(f"/runs/{run['id']}/start")
+
+    run_background._execute(run["id"])
+
+    row = _row(run["id"])
+    assert row.status == "completed"
+    assert (row.error_message or "").startswith("Import failed:")
+    assert "database is locked" in row.error_message
+
+
 def test_import_failure_is_recorded_and_a_manual_import_clears_it(
     client, tmp_path, monkeypatch, spawned
 ):

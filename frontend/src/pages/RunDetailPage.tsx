@@ -468,7 +468,16 @@ export function RunDetailPage() {
     setIsStarting(true);
     setActionError(null);
     try {
-      setRun(await startRun(runId));
+      const started = await startRun(runId);
+      if (started.id === runId) {
+        setRun(started);
+      } else {
+        // The job already has a draft being generated; the server returned
+        // that run instead of starting this one.
+        setActionError(
+          "Another draft for this job is already being generated. This one was not started.",
+        );
+      }
     } catch (err: unknown) {
       setActionError(extractApiDetail(err));
     } finally {

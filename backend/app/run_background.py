@@ -175,6 +175,11 @@ def _mark_failed(run_id: str, message: str) -> None:
             run.status = "failed"
             run.error_message = message
             run.completed_at = _now()
+        elif run.status == "completed" and not run.error_message:
+            # Claude finished but the import step died before it could record
+            # why. Leave the run completed and say so, so the page offers
+            # "Import again" instead of showing it as in progress for ever.
+            run.error_message = f"{IMPORT_FAILED_PREFIX}{message}"
 
     _record(run_id, apply)
 
