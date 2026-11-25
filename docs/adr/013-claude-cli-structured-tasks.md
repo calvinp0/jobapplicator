@@ -124,8 +124,13 @@ Structured tasks send data to Anthropic through the CLI. Per task:
 
 - Preflight (task 170): the job description and the names of the staged
   evidence files.
-- Job fit scoring (task 177): the job description, the candidate profile,
-  the skills inventory, and the optional `candidate_context/dealbreakers.md`.
+- Job fit scoring (tasks 177, 203): the job description, the candidate
+  profile, the skills inventory, the optional
+  `candidate_context/dealbreakers.md`, and the text of one master resume.
+  The resume text is sent as it is, including the name, email address,
+  phone number and links in its header, as resume tailoring already does;
+  nothing is stripped. Files that are empty or only a heading and `TODO`
+  lines are not sent.
 - Email classification (task 191): the sender domain, subject and snippet.
   Never the message body or attachments.
 
@@ -177,6 +182,9 @@ operator chooses it.
 - Task 170 adds a preflight provider setting (`claude_code`, `local` or
   `deterministic`) and keeps the per-artifact fallback.
 - Task 177 adds job fit scoring that fails visibly with no stored result.
+- Task 203 adds the master resume as a fit scoring input, so resume text,
+  including contact details, now leaves the machine for fit scoring. It also
+  stops placeholder candidate files from being scored against.
 - Task 179 adds the preflight provider setting to the Settings page and
   moves the Local LLM monitor and settings to a legacy group.
 - Task 191 adds the opt-in Claude second pass for emails.
