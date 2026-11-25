@@ -59,6 +59,7 @@ from __future__ import annotations
 import json
 import logging
 import threading
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Callable, Iterable, Optional
 
@@ -69,6 +70,7 @@ from .discovery_settings import get_discovery_filters
 from .job_boards import BoardFetchResult, NormalizedPosting
 from .models import (
     DISCOVERY_COUNT_KEYS,
+    DISCOVERY_BOARD_RUN_TRIGGERS,
     DISCOVERY_RUN_TRIGGERS,
     DiscoveryRun,
     DiscoverySource,
@@ -193,6 +195,19 @@ def _aware(value: datetime) -> datetime:
 
 
 # ---------------------------------------------------------------------------
+# Intake
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class IntakePosting:
+    """A posting entering the pipeline, with what its capture row records beyond it."""
+
+    posting: NormalizedPosting
+    diagnostics: dict = field(default_factory=dict)
+
+
+# ---------------------------------------------------------------------------
 # Dedupe
 # ---------------------------------------------------------------------------
 
@@ -263,6 +278,47 @@ def _usable(posting: NormalizedPosting) -> bool:
     )
 
 
+def _file_postings(
+    db: Session,
+    items: Iterable[IntakePosting],
+    state: _RunState,
+    make_capture: Callable[[IntakePosting, datetime], JobCapture],
+    clock: Callable[[], datetime],
+) -> tuple[dict[str, int], list[str]]:
+    """Filter, dedupe, cap and file ``items``; the one pipeline every intake uses.
+
+    Returns the counts (``DISCOVERY_COUNT_KEYS``) and one outcome per item, in
+    order: ``filtered_out``, ``duplicate``, ``created`` or ``over_limit``.
+    ``make_capture`` builds the row of a new item; the caller owns the commit.
+    """
+    counts = {key: 0 for key in DISCOVERY_COUNT_KEYS}
+    outcomes: list[str] = []
+    max_new = state.filters.max_new_per_run
+
+    def settle(outcome: str) -> None:
+        counts[outcome] += 1
+        outcomes.append(outcome)
+
+    for item in items:
+        posting = item.posting
+        counts["fetched"] += 1
+        if not passes_filters(posting, state.filters):
+            settle("filtered_out")
+            continue
+        external_id = _cut(posting.external_job_id, EXTERNAL_ID_MAX) or ""
+        if state.is_duplicate(posting, external_id):
+            settle("duplicate")
+            continue
+        state.mark_seen(posting, external_id)
+        if state.created >= max_new:
+            settle("over_limit")
+            continue
+        db.add(make_capture(item, clock()))
+        state.created += 1
+        settle("created")
+    return counts, outcomes
+
+
 def _poll_source(
     db: Session,
     run: DiscoveryRun,
@@ -290,23 +346,14 @@ def _poll_source(
     if error_kind is not None:
         return entry
 
-    max_new = state.filters.max_new_per_run
-    for posting in (p for p in postings if _usable(p)):
-        entry["fetched"] += 1
-        if not passes_filters(posting, state.filters):
-            entry["filtered_out"] += 1
-            continue
-        external_id = _cut(posting.external_job_id, EXTERNAL_ID_MAX) or ""
-        if state.is_duplicate(posting, external_id):
-            entry["duplicate"] += 1
-            continue
-        state.mark_seen(posting, external_id)
-        if state.created >= max_new:
-            entry["over_limit"] += 1
-            continue
-        db.add(capture_from_posting(posting, source, run.id, clock()))
-        state.created += 1
-        entry["created"] += 1
+    counts, _ = _file_postings(
+        db,
+        (IntakePosting(p) for p in postings if _usable(p)),
+        state,
+        lambda item, now: capture_from_posting(item.posting, source, run.id, now),
+        clock,
+    )
+    entry.update(counts)
     return entry
 
 
@@ -337,6 +384,13 @@ def _resolve_requested(db: Session, source_ids: Optional[list[str]]) -> Optional
     return wanted
 
 
+def _clock(now: Optional[datetime]) -> Callable[[], datetime]:
+    def clock() -> datetime:
+        return now if now is not None else datetime.now(timezone.utc)
+
+    return clock
+
+
 def _mark_failed(db: Session, run_id: str, now: datetime) -> None:
     db.rollback()
     run = db.get(DiscoveryRun, run_id)
@@ -344,6 +398,52 @@ def _mark_failed(db: Session, run_id: str, now: datetime) -> None:
         run.status = "failed"
         run.finished_at = now
         db.commit()
+
+
+def _run_locked(
+    db: Session,
+    *,
+    trigger: str,
+    filters: DiscoveryFilters,
+    clock: Callable[[], datetime],
+    work: Callable[[DiscoveryRun, _RunState], None],
+) -> DiscoveryRun:
+    """Hold the run lock and record one run around ``work``.
+
+    The ``running`` row is committed before ``work(run, state)`` files
+    anything. When ``work`` returns the run is marked ``completed`` and
+    committed; when it raises, everything it left uncommitted is rolled back
+    and the run is marked ``failed``. Raises :class:`DiscoveryRunInProgress`
+    while another run is ``running``.
+    """
+    if not _RUN_LOCK.acquire(blocking=False):
+        live = (
+            db.query(DiscoveryRun.id).filter(DiscoveryRun.status == "running").first()
+        )
+        raise DiscoveryRunInProgress(live[0] if live else None)
+    try:
+        live_id = _recover_stale_runs(db, clock())
+        if live_id is not None:
+            raise DiscoveryRunInProgress(live_id)
+
+        run = DiscoveryRun(trigger=trigger, status="running", started_at=clock())
+        db.add(run)
+        db.commit()
+        run_id = run.id
+
+        try:
+            work(run, _RunState(db, filters))
+            run.status = "completed"
+            run.finished_at = clock()
+            db.commit()
+        except Exception:
+            logger.exception("discovery run %s failed", run_id)
+            _mark_failed(db, run_id, clock())
+        run = db.get(DiscoveryRun, run_id)
+        db.refresh(run)
+        return run
+    finally:
+        _RUN_LOCK.release()
 
 
 def run_discovery(
@@ -361,58 +461,31 @@ def run_discovery(
     is written. ``fetch`` defaults to ``job_boards.fetch_postings``, looked up
     at call time, and is called as ``fetch(provider, board_token)``. ``now``
     pins the clock for tests. Raises :class:`DiscoveryRunInProgress` while
-    another run is ``running`` and ``ValueError`` for an unknown ``trigger``.
+    another run is ``running`` and ``ValueError`` for a ``trigger`` other than
+    ``manual`` or ``scheduled``.
     """
-    if trigger not in DISCOVERY_RUN_TRIGGERS:
+    if trigger not in DISCOVERY_BOARD_RUN_TRIGGERS:
         raise ValueError(
-            f"trigger must be one of {DISCOVERY_RUN_TRIGGERS}, got {trigger!r}"
+            f"trigger must be one of {DISCOVERY_BOARD_RUN_TRIGGERS}, got {trigger!r}"
         )
     if fetch is None:
         fetch = job_boards.fetch_postings
-
-    def clock() -> datetime:
-        return now if now is not None else datetime.now(timezone.utc)
+    clock = _clock(now)
 
     wanted = _resolve_requested(db, source_ids)
     # Reads through its own session, so do it before this session writes.
     filters = get_discovery_filters()
 
-    if not _RUN_LOCK.acquire(blocking=False):
-        live = (
-            db.query(DiscoveryRun.id).filter(DiscoveryRun.status == "running").first()
-        )
-        raise DiscoveryRunInProgress(live[0] if live else None)
-    try:
-        live_id = _recover_stale_runs(db, clock())
-        if live_id is not None:
-            raise DiscoveryRunInProgress(live_id)
+    def work(run: DiscoveryRun, state: _RunState) -> None:
+        query = db.query(DiscoverySource).filter(DiscoverySource.enabled.is_(True))
+        if wanted is not None:
+            query = query.filter(DiscoverySource.id.in_(wanted))
+        sources = query.order_by(DiscoverySource.created_at, DiscoverySource.id).all()
 
-        run = DiscoveryRun(trigger=trigger, status="running", started_at=clock())
-        db.add(run)
-        db.commit()
-        run_id = run.id
-
-        try:
-            query = db.query(DiscoverySource).filter(DiscoverySource.enabled.is_(True))
-            if wanted is not None:
-                query = query.filter(DiscoverySource.id.in_(wanted))
-            sources = query.order_by(DiscoverySource.created_at, DiscoverySource.id).all()
-
-            state = _RunState(db, filters)
-            results: list[dict] = []
-            for source in sources:
-                results.append(_poll_source(db, run, source, fetch, state, clock))
-                run.source_results_json = json.dumps(results)
-                db.commit()
-
-            run.status = "completed"
-            run.finished_at = clock()
+        results: list[dict] = []
+        for source in sources:
+            results.append(_poll_source(db, run, source, fetch, state, clock))
+            run.source_results_json = json.dumps(results)
             db.commit()
-        except Exception:
-            logger.exception("discovery run %s failed", run_id)
-            _mark_failed(db, run_id, clock())
-        run = db.get(DiscoveryRun, run_id)
-        db.refresh(run)
-        return run
-    finally:
-        _RUN_LOCK.release()
+
+    return _run_locked(db, trigger=trigger, filters=filters, clock=clock, work=work)
