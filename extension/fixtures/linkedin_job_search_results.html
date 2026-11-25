@@ -1,0 +1,108 @@
+<!doctype html>
+<!--
+  Reproduces LinkedIn's /jobs/search-results/ two-pane layout (invented data).
+
+  Key properties this fixture exercises:
+    - Every class name is a content hash; none of the classic
+      `.job-details-jobs-unified-top-card__*` nodes exist and there is no h1.
+    - The results list is made of role="button" cards carrying
+      componentkey="job-card-component-ref-<id>". They hold other jobs'
+      titles, companies and places and must never be read.
+    - In the detail pane the title is a link to /jobs/view/<id>, the company
+      is a link to /company/..., and the location is the first segment of the
+      "place · posted · applicants" paragraph that follows the title.
+    - A second paragraph ("Promoted by hirer · Responses managed off
+      LinkedIn") follows and must not be taken for a location.
+-->
+<html lang="en">
+  <head>
+    <title>(3) platform engineer Jobs | LinkedIn</title>
+  </head>
+  <body>
+    <main id="workspace" class="_a1b2c3d4 e5f60718">
+      <div class="_19ab22cd">
+        <div class="_77aa01bc" data-testid="lazy-column" data-component-type="LazyColumn">
+          <div role="button" componentkey="job-card-component-ref-4100000001" class="_c0ffee01">
+            <p class="_d00d0001">Platform Engineer (Verified job)</p>
+            <p class="_d00d0002">Example Corp</p>
+            <p class="_d00d0003">Springfield (Hybrid)</p>
+          </div>
+          <div role="button" componentkey="job-card-component-ref-4100000002" class="_c0ffee01">
+            <p class="_d00d0001">Data Analyst</p>
+            <p class="_d00d0002">Other Example Ltd</p>
+            <p class="_d00d0003">Shelbyville · 2 days ago · 12 applicants</p>
+          </div>
+        </div>
+
+        <div class="_88bb02cd" data-testid="lazy-column" data-component-type="LazyColumn">
+          <button aria-label="Back to results list" class="_0a0a0a0a"><span></span></button>
+          <div class="_31415926" componentkey="edb584c6-0000-4000-8000-000000000001">
+            <div class="_27182818">
+              <a
+                href="https://www.linkedin.com/company/example-corp/life/"
+                aria-label="Company, Example Corp."
+                class="_5eed0001"
+              ></a>
+              <div class="_5eed0002">
+                <a href="https://www.linkedin.com/company/example-corp/life/" class="_5eed0003">Example Corp</a>
+              </div>
+              <button aria-label="More options" class="_5eed0004"><span></span></button>
+            </div>
+            <div class="_16180339">
+              <p class="_7a7a0001">
+                <a
+                  href="https://www.linkedin.com/jobs/view/4100000001/?trk=abc&amp;refId=xyz"
+                  class="_7a7a0002"
+                  >Platform Engineer</a
+                ><span> </span
+                ><a href="#" class="_7a7a0003"><span role="img" aria-label="Verified job"></span></a>
+              </p>
+              <p class="_7a7a0004">
+                <span>Springfield, Example State, Exampleland</span><span> </span>·<span> </span
+                ><span>1 day ago</span><span> </span>·<span> </span
+                ><span>Over 100 people clicked apply</span>
+              </p>
+              <p class="_7a7a0005">
+                <span>Promoted by hirer · </span><span>Responses managed off LinkedIn</span>
+              </p>
+              <a href="https://www.linkedin.com/jobs/search-results/?f_WT=3" class="_7a7a0006"
+                ><span>Hybrid</span></a
+              >
+              <a href="https://www.linkedin.com/jobs/search-results/?f_JT=F" class="_7a7a0006"
+                ><span>Full-time</span></a
+              >
+              <a
+                href="https://www.linkedin.com/safety/go/?url=https%3A%2F%2Fexample.com%2Fapply"
+                aria-label="Apply on company website"
+                class="_7a7a0007"
+                ><span>Apply</span></a
+              >
+              <button aria-label="Save the job" class="_7a7a0008"><span>Save</span></button>
+            </div>
+          </div>
+
+          <div class="_99cc03de" componentkey="c0f6f132-0000-4000-8000-000000000002">
+            <h2 class="_4b4b0001">About the job</h2>
+            <div class="_4b4b0002">
+              <span data-testid="expandable-text-box" class="_4b4b0003">
+                Example Corp builds tools for people who run platforms.<br />
+                What you will do: keep the build and deploy pipeline healthy,
+                work with product teams, and improve reliability.<br />
+                What you bring: three years of platform or backend experience
+                and clear written communication.
+              </span>
+              <button aria-hidden="true" data-testid="expandable-text-button"><span>… more</span></button>
+            </div>
+          </div>
+
+          <div class="_aadd04ef" componentkey="JobDetails_AboutTheCompany_4100000001">
+            <h2 class="_4b4b0001">About the company</h2>
+            <a href="https://www.linkedin.com/company/example-corp/life/" class="_5eed0005"
+              ><span>Example Corp</span><span>1,234 followers</span></a
+            >
+          </div>
+        </div>
+      </div>
+    </main>
+  </body>
+</html>
