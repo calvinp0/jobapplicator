@@ -4082,3 +4082,25 @@ tasks:
       - "frontend/src/test/discoverPage.test.tsx"
       - "agent_tasks/202-frontend-discover-alerts-and-sources.md"
       - "agent_tasks/queue.yaml"
+
+  - id: "203-backend-fit-scoring-reads-master-resume"
+    title: "Fit scoring reads a master resume and refuses placeholder inputs"
+    file: "agent_tasks/203-backend-fit-scoring-reads-master-resume.md"
+    branch: "agent/203-backend-fit-scoring-reads-master-resume"
+    worktree: "agent-203-backend-fit-scoring-reads-master-resume"
+    status: "ready"
+    depends_on:
+      - "177-backend-job-fit-scoring"
+    verification:
+      - "python -m pytest backend/tests/test_job_fit.py backend/tests/test_jobs.py"
+      - "python -m pytest backend/tests"
+    allowed_paths:
+      - "backend/app/job_fit.py"
+      - "backend/app/schemas.py"
+      - "backend/app/routers/jobs.py"
+      - "backend/tests/test_job_fit.py"
+      - "backend/tests/test_jobs.py"
+      - "docs/adr/013-claude-cli-structured-tasks.md"
+      - "docs/llm_providers.md"
+      - "agent_tasks/203-backend-fit-scoring-reads-master-resume.md"
+      - "agent_tasks/queue.yaml"
