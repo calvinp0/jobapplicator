@@ -162,6 +162,17 @@ def ensure_runtime_columns() -> None:
                 "evidence_selection",
                 "ALTER TABLE jobs ADD COLUMN evidence_selection TEXT",
             ),
+            # Job fit scoring: all nullable, NULL means not scored yet.
+            ("fit_json", "ALTER TABLE jobs ADD COLUMN fit_json TEXT"),
+            ("fit_score", "ALTER TABLE jobs ADD COLUMN fit_score INTEGER"),
+            (
+                "fit_verdict",
+                "ALTER TABLE jobs ADD COLUMN fit_verdict VARCHAR(16)",
+            ),
+            (
+                "fit_scored_at",
+                "ALTER TABLE jobs ADD COLUMN fit_scored_at DATETIME",
+            ),
         ):
             if col_name not in existing_job_cols:
                 with engine.begin() as conn:

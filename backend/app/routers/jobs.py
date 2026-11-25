@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import json
+from typing import Literal, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
+from .. import job_fit
 from ..db import get_db
 from ..models import Job
 from ..schemas import JobCreate, JobEvidenceSelectionRead, JobEvidenceSelectionUpdate, JobRead
@@ -22,8 +24,17 @@ def create_job(payload: JobCreate, db: Session = Depends(get_db)) -> Job:
 
 
 @router.get("", response_model=list[JobRead])
-def list_jobs(db: Session = Depends(get_db)) -> list[Job]:
-    return list(db.query(Job).order_by(Job.created_at.desc()).all())
+def list_jobs(
+    sort: Optional[Literal["fit"]] = Query(
+        None,
+        description="'fit' puts scored jobs first by score; default is newest first.",
+    ),
+    db: Session = Depends(get_db),
+) -> list[Job]:
+    query = db.query(Job)
+    if sort == "fit":
+        return list(query.order_by(*job_fit.fit_order(Job)).all())
+    return list(query.order_by(Job.created_at.desc()).all())
 
 
 @router.get("/{job_id}", response_model=JobRead)
@@ -57,3 +68,30 @@ def update_job_evidence_selection(
     db.commit()
     db.refresh(job)
     return JobEvidenceSelectionRead(evidence_source_ids=job.evidence_source_ids)
+
+
+@router.post("/{job_id}/score-fit", response_model=JobRead)
+def score_job_fit(job_id: str, db: Session = Depends(get_db)) -> Job:
+    try:
+        job_fit.score_job(db, job_id)
+    except job_fit.JobFitNotFound:
+        raise HTTPException(status_code=404, detail="job not found") from None
+    except job_fit.JobFitInputError as exc:
+        detail: dict = {"error": exc.kind, "message": exc.message}
+        if exc.missing:
+            detail["missing"] = exc.missing
+        raise HTTPException(status_code=422, detail=detail) from None
+    except job_fit.JobFitCallError as exc:
+        raise HTTPException(
+            status_code=502,
+            detail={
+                "error": "fit_scoring_failed",
+                "error_kind": exc.kind,
+                "message": exc.message,
+            },
+        ) from None
+    job = db.get(Job, job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="job not found")
+    db.refresh(job)
+    return job

@@ -122,6 +122,41 @@ class JobCreate(BaseModel):
     created_from_capture_id: Optional[str] = None
 
 
+class FitRequirement(BaseModel):
+    requirement: str
+    importance: Literal["required", "preferred"]
+    skill: str
+
+
+class JobFitMeta(BaseModel):
+    provider: str
+    model: Optional[str] = None
+    dry_run: bool
+    # The verdict the model gave before a dealbreaker hit forced ``skip``.
+    model_verdict: Literal["strong", "possible", "stretch", "skip"]
+    dealbreakers_supplied: bool
+    # Names of inputs that were cut to fit the prompt cap.
+    truncated_inputs: list[str]
+
+
+class JobFit(BaseModel):
+    """Stored fit result for one job."""
+
+    score: int = Field(strict=True, ge=0, le=100)
+    verdict: Literal["strong", "possible", "stretch", "skip"]
+    dealbreakers_hit: list[str]
+    matched_requirements: list[FitRequirement]
+    missing_requirements: list[FitRequirement]
+    reasons: list[str] = Field(max_length=5)
+    scored_at: datetime
+    meta: JobFitMeta
+
+    @field_validator("scored_at")
+    @classmethod
+    def _scored_at_utc(cls, value: datetime) -> datetime:
+        return _as_utc(value)
+
+
 class JobRead(_ORMModel):
     id: str
     source_platform: str
@@ -138,6 +173,26 @@ class JobRead(_ORMModel):
     created_from_capture_id: Optional[str]
     created_at: datetime
     updated_at: datetime
+    fit_score: Optional[int] = None
+    fit_verdict: Optional[str] = None
+    fit_scored_at: Optional[datetime] = None
+    fit: Optional[JobFit] = None
+
+    @field_validator("fit_scored_at")
+    @classmethod
+    def _fit_scored_at_utc(cls, value: Optional[datetime]) -> Optional[datetime]:
+        return _as_utc(value)
+
+    @field_validator("fit", mode="before")
+    @classmethod
+    def _fit_tolerant(cls, value: Any) -> Any:
+        """Drop a stored fit that no longer validates instead of failing reads."""
+        if value is None or isinstance(value, JobFit):
+            return value
+        try:
+            return JobFit.model_validate(value)
+        except ValueError:
+            return None
 
 
 # ---- Job evidence selection (task 157, ADR-011) ----
