@@ -261,6 +261,12 @@ describe("RunDetailPage default UI", () => {
     });
     expect(startBtn).toBeEnabled();
 
+    // A run that never started has no agent activity to wait for.
+    expect(screen.getByText(/This run has not been started/i)).toBeInTheDocument();
+    expect(
+      screen.queryByText(/Waiting for the tailoring agent/i),
+    ).not.toBeInTheDocument();
+
     await user.click(startBtn);
 
     await waitFor(() => expect(startRunMock).toHaveBeenCalledWith("run-1"));

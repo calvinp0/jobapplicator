@@ -605,12 +605,14 @@ export function RunDetailPage() {
         </p>
       ) : null}
 
-      <RunActivityPanel
-        progressLines={progressLines}
-        lines={logLines}
-        hasLoadedOnce={activityHasLoadedOnce}
-        truncated={activityTruncated}
-      />
+      {notStarted ? null : (
+        <RunActivityPanel
+          progressLines={progressLines}
+          lines={logLines}
+          hasLoadedOnce={activityHasLoadedOnce}
+          truncated={activityTruncated}
+        />
+      )}
 
       <ProviderTracePanel
         summary={run.provider_summary}
