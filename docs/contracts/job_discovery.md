@@ -24,7 +24,7 @@ Examples use neutral placeholders (`Example Corp`, `example-co`,
 ## Rules in force
 
 - A board run reads only public, unauthenticated job-board endpoints of
-  Greenhouse, Lever and Ashby, for boards on the user's watchlist.
+  Greenhouse, Lever, Ashby and Comeet, for boards on the user's watchlist.
 - The app never reads LinkedIn: no request from the backend, the frontend
   or the extension, and no stored LinkedIn session (ADR-014). LinkedIn
   postings arrive only through a job-alert email or an operator import.
@@ -62,6 +62,7 @@ its own method (for example `browser_extension_current_page`).
 | `greenhouse` | `https://boards.greenhouse.io/<board_token>` |
 | `lever` | `https://jobs.lever.co/<board_token>` |
 | `ashby` | `https://jobs.ashbyhq.com/<board_token>` |
+| `comeet` | `https://www.comeet.com/jobs/<slug>/<company_uid>` (the company's hosted page; a position path may follow) |
 
 The provider ids are lowercase and stable. They are stored in
 `DiscoverySource.provider` and in `JobCapture.source_platform`, and they
@@ -79,12 +80,14 @@ One row per watched company board.
 | Field | Type | Rules |
 | --- | --- | --- |
 | `id` | string (36-char uuid) | Server-assigned. |
-| `provider` | string | One of `greenhouse`, `lever`, `ashby`. |
-| `board_token` | string | The vendor's identifier for the company board. Trimmed, non-empty. Unique together with `provider`. |
+| `provider` | string | One of `greenhouse`, `lever`, `ashby`, `comeet`. |
+| `board_token` | string | The vendor's identifier for the company board. Trimmed, non-empty. Unique together with `provider`. For `comeet` it is the company uid, upper case, such as `E6.001`. |
 | `company_name` | string | Display name. Required. When a source is created from a board URL without a name, it defaults to `board_token`. |
 | `enabled` | boolean | Default `true`. A disabled source is skipped by runs. |
 | `last_polled_at` | datetime or null | Set on every attempt to poll the source, successful or not. |
 | `last_error` | string or null | Message from the most recent failed poll; cleared when a later poll succeeds. |
+| `api_token` | string or null | Stored only. The Comeet company token, upper case hex of 16 to 64 characters. Required for `comeet` and null for every other provider. A nullable column added to existing databases at startup; existing sources read null. Never returned by the API. |
+| `api_token_masked` | string or null | API only. For a source with a token, an ellipsis and the token's last four characters (`…BCDE`); null otherwise. |
 | `created_at` | datetime | Server-assigned. |
 | `updated_at` | datetime | Server-assigned, updated on change. |
 
@@ -99,11 +102,21 @@ Datetimes in this contract are ISO 8601 and timezone-aware (UTC).
     (`enabled` is optional)
   - `{ "board_url": "https://boards.greenhouse.io/<board_token>" }`
     (`company_name` and `enabled` are optional)
+  - `{ "provider": "comeet", "board_token": "<company_uid>", "api_token": "<token>", "company_name": "Example Corp" }`
+    (`enabled` is optional). `api_token` is required for `comeet` and not
+    accepted for any other provider.
+  - `{ "board_url": "https://www.comeet.com/jobs/<slug>/<company_uid>" }`
+    (`company_name` and `enabled` are optional), with or without a position
+    path after the uid.
 
   Given a board URL, the server derives `provider` from the host and
-  `board_token` from the first path segment.
+  `board_token` from the first path segment. A Comeet URL is handled by the
+  add-by-URL lookup described under "Comeet" below. `board_url` cannot be
+  combined with `provider`, `board_token` or `api_token`.
 - `PATCH /discovery/sources/{id}` changes `enabled` and `company_name`.
-  `provider` and `board_token` do not change; delete and re-add instead.
+  `provider`, `board_token` and `api_token` do not change; delete and re-add
+  instead.
+- Every endpoint above returns `api_token_masked`, never `api_token`.
 - `DELETE /discovery/sources/{id}` returns `204`. Captures that the source
   produced and the run history are kept.
 
@@ -112,8 +125,12 @@ Errors:
 | Case | Status |
 | --- | --- |
 | Same `provider` and `board_token` already exists | `409` |
-| Board URL has an unsupported host or no token | `422`, with a message that names the supported providers (`greenhouse`, `lever`, `ashby`) |
+| Board URL has an unsupported host or no token | `422`, with a message that names the supported providers (`greenhouse`, `lever`, `ashby`, `comeet`) |
 | `provider` is not a supported value, or a required field is missing | `422` |
+| Comeet uid is not of the form `E6.001`, or the Comeet token is missing or not 16 to 64 hex characters | `422`. The message never contains the token. |
+| `api_token` is given for a provider other than `comeet` | `422` |
+| Comeet URL is not `https`, is not on `www.comeet.com` or `comeet.com`, has user info or a port, or does not have the path `/jobs/<slug>/<company_uid>` | `422`, with no lookup request |
+| Comeet lookup failed (HTTP error, redirect, unreadable or oversized page), the page has no token, or the page's uid differs from the URL's | `422`, with a message that says to enter the uid and token by hand. Nothing is stored. |
 | Unknown source id | `404` |
 
 A new source is not polled when it is created. It is polled by the next
@@ -167,7 +184,7 @@ Nothing in it depends on the database.
 
 | Field | Type | Rules |
 | --- | --- | --- |
-| `provider` | string | `greenhouse`, `lever` or `ashby`. |
+| `provider` | string | `greenhouse`, `lever`, `ashby` or `comeet`. |
 | `external_job_id` | string | The vendor's id for the posting, as a string. See below. |
 | `title` | string | Non-empty. |
 | `company_name` | string or null | The company name when the vendor supplies one; otherwise null. |
@@ -200,15 +217,18 @@ Rules for fetchers:
 
 ### Fetch result: `BoardFetchResult`
 
-`fetch_postings(provider, board_token, *, opener=None, timeout=20)` returns
-a `BoardFetchResult` and never raises on a transport or parse failure.
+`fetch_postings(provider, board_token, *, api_token=None, opener=None, timeout=20)`
+returns a `BoardFetchResult` and never raises on a transport or parse failure.
+`api_token` is the Comeet token: required for `comeet`, rejected (`ValueError`)
+for every other provider. A run passes it only for a source that has one, so
+the fetch function of the other providers is still called with two arguments.
 
 | Field | Type | Rules |
 | --- | --- | --- |
 | `ok` | boolean | `true` when the board was read and parsed. An empty board is `ok` with no postings. |
 | `postings` | array of normalized postings | Empty when `ok` is `false`. |
 | `error` | string or null | Human-readable message when `ok` is `false`. |
-| `error_kind` | string or null | `not_found` (HTTP 404), `rate_limited` (HTTP 429), `unavailable` (connection error or HTTP 5xx), `bad_payload` (response is not the expected shape). Null when `ok` is `true`. |
+| `error_kind` | string or null | `not_found` (HTTP 404), `rate_limited` (HTTP 429), `unavailable` (connection error or HTTP 5xx), `bad_payload` (response is not the expected shape), `invalid_source` (Comeet only: HTTP 400, a wrong uid or token). Null when `ok` is `true`. Comeet maps throttling to `unavailable`. |
 
 Requests are `GET` only, with a `User-Agent` of `jobapply-local/1`, no
 cookies, no authorization header, and no personal details.
@@ -236,6 +256,55 @@ For each provider, task 173 records:
 | Response field for `description_text` source | to be confirmed by task 173 | to be confirmed by task 173 | to be confirmed by task 173 |
 | Response field for `posted_at` | to be confirmed by task 173 | to be confirmed by task 173 | to be confirmed by task 173 |
 | Whether ids are unique across boards | to be confirmed by task 173 | to be confirmed by task 173 | to be confirmed by task 173 |
+
+### Comeet
+
+Comeet publishes a Careers API that lists a company's published positions.
+
+| Item | Value |
+| --- | --- |
+| List endpoint | `GET https://www.comeet.co/careers-api/2.0/company/{company_uid}/positions?token={token}&details=true`. No login, cookie or header is needed. |
+| Descriptions in the list response | Yes, with `details=true`. |
+| `external_job_id` | `<company_uid>:<position uid>`, for example `E6.001:CC.372`. |
+| `title` | `name` |
+| `company_name` | `company_name` |
+| `location` | `location.name` |
+| `remote` | `true` when `location.is_remote` is true or `workplace_type` is `Remote` (any case). `false` when `location.is_remote` is false or `workplace_type` is `Hybrid` or `On-site`. Null when neither says. `Hybrid` is never `true`. |
+| `url` | `url_active_page`, else `url_comeet_hosted_page` (http or https only) |
+| `description_text` | The `details` sections that are objects with a non-empty HTML `value`, each as its `name` followed by the value converted to text. Other entries are skipped. |
+| `posted_at` | `time_updated` |
+| Ids unique across boards | Not stated, so the `<company_uid>:` prefix is applied. |
+
+The position's e-mail alias, street address fields, arrival instructions and
+referral reward fields are never read, stored or shown.
+
+Errors: HTTP 400 (a wrong uid or token) is `invalid_source`; 404 and 410 are
+`not_found`; any other status, throttling and 5xx included, and any
+connection error is `unavailable`; a response that is not a JSON list is
+`bad_payload`. Comeet throttles by IP when requests arrive quickly, which is
+one reason a run makes one request per company.
+
+Token handling. The company uid and the token are public: Comeet's script
+embeds both in the company's careers page. The token is still treated with
+care. It is in the query string of the request, so no error text, `last_error`,
+run record, capture diagnostic or log line contains the request URL, a
+`token=` query or the token, and a Comeet failure is logged without a
+traceback. The API returns only `api_token_masked`.
+
+Add by URL. For a `board_url` on `www.comeet.com` (or `comeet.com`, read as
+`www.comeet.com`) of the form `/jobs/<slug>/<company_uid>`, optionally followed
+by a position path, the server makes one request: `GET
+https://www.comeet.com/jobs/<slug>/<company_uid>`, rebuilt from the parsed
+slug and uid and never the pasted string. It uses the same `User-Agent`,
+timeout and size cap as a board request, follows no redirect, and talks only to
+`www.comeet.com` over https. The request is made only when the user adds the
+source, after the URL and the duplicate check have passed. The page is treated
+as untrusted text and is neither stored nor shown: the server reads the
+`company_uid`, `token` and company name from it, the page's uid must equal the
+uid in the URL, and the token must be the one next to it. A page without a
+token, or any lookup failure, returns `422` with a message that says to enter
+the uid and token by hand. The company name is the one in the request, else the
+one on the page, else the slug.
 
 ## Mapping a posting to a `JobCapture`
 
@@ -324,7 +393,8 @@ dedupe key" under "LinkedIn intake (ADR-014)" below.
 
 The provider and id match against extension captures relies on the extension
 sending the same `external_job_id` form as the fetchers, including the
-`<board_token>:<id>` prefix for Greenhouse, Lever and Ashby (see
+`<board_token>:<id>` prefix for Greenhouse, Lever and Ashby, and the
+`<company_uid>:<position uid>` form for Comeet (see
 `docs/contracts/browser_extension_capture.md`).
 
 ## Lifecycle of a discovered capture
@@ -767,7 +837,11 @@ manual run in that state returns `409`.
 
 - Outbound traffic of a board run is the board requests above and nothing
   else: `GET`, no cookies, no authorization header,
-  `User-Agent: jobapply-local/1`.
+  `User-Agent: jobapply-local/1`. A Comeet request carries the company's
+  public token in its query string; the token is never logged, put in a run
+  record or error text, or returned unmasked.
+- Adding a Comeet source by URL makes one extra `GET` to the company's hosted
+  page on `www.comeet.com`, at add time only. No other host is contacted.
 - One request per board per run. No follow-up request per posting.
 - An alert check makes Gmail API calls under the existing `gmail.readonly`
   scope and nothing else. An import makes no outbound request.
@@ -788,7 +862,7 @@ manual run in that state returns `409`.
 - Fit scoring of discovered postings (task 177).
 - The Discover page and its client code (task 175).
 - Form prefill or any submission assistance.
-- Board polling for providers other than `greenhouse`, `lever` and `ashby`.
+- Board polling for providers other than `greenhouse`, `lever`, `ashby` and `comeet`.
 - Indeed, and alert emails from senders other than LinkedIn.
 - Scheduling of alert checks (task 189).
 - Fetching a LinkedIn page to fill in a description. The extension capture

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from typing import Optional
 from urllib.parse import unquote, urlsplit
 
@@ -40,9 +41,19 @@ _BOARD_HOSTS = {
 _UNSUPPORTED_URL_MESSAGE = (
     "Unsupported board URL; supported providers: greenhouse "
     "(https://boards.greenhouse.io/<board_token>), lever "
-    "(https://jobs.lever.co/<board_token>) and ashby "
-    "(https://jobs.ashbyhq.com/<board_token>)"
+    "(https://jobs.lever.co/<board_token>), ashby "
+    "(https://jobs.ashbyhq.com/<board_token>) and comeet "
+    "(https://www.comeet.com/jobs/<slug>/<company_uid>)"
 )
+
+# Hosts of Comeet's hosted pages. A bare comeet.com is read as www.comeet.com.
+_COMEET_HOSTS = frozenset({"www.comeet.com", "comeet.com"})
+_COMEET_SLUG = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+_COMEET_URL_MESSAGE = (
+    "Unsupported Comeet URL; expected https://www.comeet.com/jobs/<slug>/<company_uid>, "
+    "for example https://www.comeet.com/jobs/example-corp/E6.001"
+)
+_COMEET_BY_HAND = "Enter the company uid and token by hand."
 
 
 def parse_board_url(url: str) -> tuple[str, str]:
@@ -67,6 +78,46 @@ def parse_board_url(url: str) -> tuple[str, str]:
             "greenhouse, lever, ashby"
         )
     return provider, token
+
+
+def _url_host(url: str) -> str:
+    try:
+        return (urlsplit(url.strip()).hostname or "").lower()
+    except ValueError:
+        return ""
+
+
+def parse_comeet_url(url: str) -> tuple[str, str]:
+    """Return ``(slug, company_uid)`` for a Comeet hosted-page URL.
+
+    Pure string handling. The scheme must be https and the host exactly
+    ``www.comeet.com`` or ``comeet.com``, with no user info and no port; the
+    path is ``/jobs/<slug>/<company_uid>`` optionally followed by a position
+    path, which, like a query or fragment, is ignored. The uid is returned in
+    upper case. Raises ``ValueError`` for any other URL.
+    """
+    try:
+        parts = urlsplit(url.strip())
+        host = (parts.hostname or "").lower()
+        port = parts.port
+    except ValueError as exc:
+        raise ValueError(_COMEET_URL_MESSAGE) from exc
+    if (
+        parts.scheme.lower() != "https"
+        or host not in _COMEET_HOSTS
+        or parts.username is not None
+        or parts.password is not None
+        or port is not None
+    ):
+        raise ValueError(_COMEET_URL_MESSAGE)
+    segments = parts.path.split("/")[1:]
+    if len(segments) < 3 or segments[0] != "jobs" or not _COMEET_SLUG.match(segments[1]):
+        raise ValueError(_COMEET_URL_MESSAGE)
+    try:
+        uid = job_boards.normalize_comeet_uid(segments[2])
+    except ValueError as exc:
+        raise ValueError(_COMEET_URL_MESSAGE) from exc
+    return segments[1], uid
 
 
 def _unprocessable(message: str) -> HTTPException:
@@ -109,25 +160,94 @@ def list_sources(db: Session = Depends(get_db)) -> list[DiscoverySource]:
     )
 
 
+def get_comeet_lookup():
+    """Dependency that supplies the Comeet hosted-page lookup; tests override it."""
+    return job_boards.lookup_comeet_company
+
+
+def _conflict(provider: str, board_token: str) -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_409_CONFLICT,
+        detail={
+            "message": "Source already exists for this provider and board_token",
+            "provider": provider,
+            "board_token": board_token,
+        },
+    )
+
+
+def _exists(db: Session, provider: str, board_token: str) -> bool:
+    return (
+        db.query(DiscoverySource)
+        .filter(
+            DiscoverySource.provider == provider,
+            DiscoverySource.board_token == board_token,
+        )
+        .first()
+        is not None
+    )
+
+
+def _comeet_from_url(
+    db: Session, board_url: str, lookup
+) -> tuple[str, str, Optional[str]]:
+    """Return ``(uid, token, page company name)`` for a Comeet URL.
+
+    One lookup request is made, after the URL and the duplicate check have
+    passed, so a rejected or duplicate add sends nothing.
+    """
+    try:
+        slug, uid = parse_comeet_url(board_url)
+    except ValueError as exc:
+        raise _unprocessable(str(exc)) from exc
+    if _exists(db, "comeet", uid):
+        raise _conflict("comeet", uid)
+    try:
+        found = lookup(slug, uid)
+    except ValueError as exc:
+        raise _unprocessable(f"{_COMEET_URL_MESSAGE}. {_COMEET_BY_HAND}") from exc
+    if not found.ok:
+        raise _unprocessable(
+            f"{found.error or 'The Comeet page could not be read'}. {_COMEET_BY_HAND}"
+        )
+    return uid, found.token, found.company_name or slug
+
+
 @router.post(
     "/sources",
     response_model=DiscoverySourceRead,
     status_code=status.HTTP_201_CREATED,
 )
 def create_source(
-    payload: DiscoverySourceCreate, db: Session = Depends(get_db)
+    payload: DiscoverySourceCreate,
+    db: Session = Depends(get_db),
+    lookup=Depends(get_comeet_lookup),
 ) -> DiscoverySource:
     company_name = _clean(payload.company_name)
+    api_token: Optional[str] = None
+    from_comeet_url = False
     if payload.board_url is not None:
-        if payload.provider is not None or payload.board_token is not None:
+        if (
+            payload.provider is not None
+            or payload.board_token is not None
+            or payload.api_token is not None
+        ):
             raise _unprocessable(
                 "Give either board_url or provider and board_token, not both"
             )
-        try:
-            provider, board_token = parse_board_url(payload.board_url)
-        except ValueError as exc:
-            raise _unprocessable(str(exc)) from exc
-        company_name = company_name or board_token
+        if _url_host(payload.board_url) in _COMEET_HOSTS:
+            provider = "comeet"
+            from_comeet_url = True
+            board_token, api_token, page_name = _comeet_from_url(
+                db, payload.board_url, lookup
+            )
+            company_name = company_name or page_name or board_token
+        else:
+            try:
+                provider, board_token = parse_board_url(payload.board_url)
+            except ValueError as exc:
+                raise _unprocessable(str(exc)) from exc
+            company_name = company_name or board_token
     else:
         provider = payload.provider
         board_token = _clean(payload.board_token)
@@ -136,38 +256,33 @@ def create_source(
                 "provider, board_token and company_name are required "
                 "unless board_url is given"
             )
+        if provider == "comeet":
+            # Checked here, not in the schema, so a rejected token is not echoed.
+            try:
+                board_token = job_boards.normalize_comeet_uid(board_token)
+                api_token = job_boards.normalize_comeet_token(payload.api_token)
+            except ValueError as exc:
+                raise _unprocessable(str(exc)) from exc
+        elif payload.api_token is not None:
+            raise _unprocessable("api_token is only used for comeet sources")
 
-    duplicate = (
-        db.query(DiscoverySource)
-        .filter(
-            DiscoverySource.provider == provider,
-            DiscoverySource.board_token == board_token,
-        )
-        .first()
-    )
-    conflict = HTTPException(
-        status_code=status.HTTP_409_CONFLICT,
-        detail={
-            "message": "Source already exists for this provider and board_token",
-            "provider": provider,
-            "board_token": board_token,
-        },
-    )
-    if duplicate is not None:
-        raise conflict
+    # The Comeet URL path already checked before its lookup request.
+    if not from_comeet_url and _exists(db, provider, board_token):
+        raise _conflict(provider, board_token)
 
     source = DiscoverySource(
         provider=provider,
         board_token=board_token,
         company_name=company_name,
         enabled=payload.enabled,
+        api_token=api_token,
     )
     db.add(source)
     try:
         db.commit()
     except IntegrityError as exc:
         db.rollback()
-        raise conflict from exc
+        raise _conflict(provider, board_token) from exc
     db.refresh(source)
     return source
 
@@ -179,6 +294,9 @@ def update_source(
     db: Session = Depends(get_db),
 ) -> DiscoverySource:
     source = _get_source_or_404(db, source_id)
+    if payload.api_token is not None:
+        # Rejected here, not by the schema, so the token is not echoed back.
+        raise _unprocessable("api_token cannot be changed; delete and re-add the source")
     if payload.company_name is not None:
         company_name = _clean(payload.company_name)
         if not company_name:

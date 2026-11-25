@@ -106,6 +106,20 @@ def ensure_runtime_columns() -> None:
                         "ADD COLUMN email_search_state VARCHAR(32)"
                     )
                 )
+    if "discovery_sources" in table_names:
+        existing_source_cols = {
+            col["name"] for col in inspector.get_columns("discovery_sources")
+        }
+        # Comeet's company token. Nullable with no default, so existing
+        # watchlist rows keep reading NULL and are not touched.
+        if "api_token" not in existing_source_cols:
+            with engine.begin() as conn:
+                conn.execute(
+                    text(
+                        "ALTER TABLE discovery_sources "
+                        "ADD COLUMN api_token VARCHAR(64)"
+                    )
+                )
     if "job_captures" in table_names:
         existing_capture_cols = {
             col["name"] for col in inspector.get_columns("job_captures")

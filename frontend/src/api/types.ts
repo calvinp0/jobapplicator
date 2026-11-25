@@ -1126,7 +1126,7 @@ export interface JobEvidenceSelection {
 
 // ----- Assisted job discovery -----
 
-export type DiscoveryProvider = "greenhouse" | "lever" | "ashby";
+export type DiscoveryProvider = "greenhouse" | "lever" | "ashby" | "comeet";
 
 export interface DiscoverySource {
   id: string;
@@ -1138,13 +1138,31 @@ export interface DiscoverySource {
   last_error: string | null;
   created_at: string;
   updated_at: string;
+  // Comeet only: the last four characters of the company token behind an
+  // ellipsis. The full token is never returned. Null for the other providers.
+  api_token_masked: string | null;
 }
 
-export interface DiscoverySourceCreate {
+// A board address of any provider. A Comeet URL makes the backend look the
+// company's uid and token up on its hosted page.
+export interface DiscoverySourceCreateByUrl {
   board_url: string;
   company_name?: string;
   enabled?: boolean;
 }
+
+// A Comeet company by its uid and token, for when the page has no token.
+export interface DiscoverySourceCreateComeet {
+  provider: "comeet";
+  board_token: string;
+  api_token: string;
+  company_name: string;
+  enabled?: boolean;
+}
+
+export type DiscoverySourceCreate =
+  | DiscoverySourceCreateByUrl
+  | DiscoverySourceCreateComeet;
 
 // The backend rejects any other key.
 export interface DiscoverySourceUpdate {
