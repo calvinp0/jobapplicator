@@ -4088,7 +4088,7 @@ tasks:
     file: "agent_tasks/203-backend-fit-scoring-reads-master-resume.md"
     branch: "agent/203-backend-fit-scoring-reads-master-resume"
     worktree: "agent-203-backend-fit-scoring-reads-master-resume"
-    status: "ready"
+    status: "done"
     depends_on:
       - "177-backend-job-fit-scoring"
     verification:
