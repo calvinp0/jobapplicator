@@ -7,17 +7,46 @@ stores the checked result on the job. The score is advisory triage; nothing
 else in the application reads it.
 
 Inputs
-    The job description plus ``candidate_profile.md``, ``skills_inventory.md``
-    and an optional ``dealbreakers.md`` from the candidate context root. These
-    four, and the job's title, company and location, are the only things sent
-    to the Claude CLI. A missing or blank ``dealbreakers.md`` means no hard
-    constraints. A missing or blank profile or skills inventory is an input
-    error and no call is made.
+    The job description, ``candidate_profile.md`` and ``skills_inventory.md``
+    and an optional ``dealbreakers.md`` from the candidate context root, and
+    the text of one master resume. These, and the job's title, company and
+    location, are the only things sent to the Claude CLI. The resume text goes
+    out as it is, including the name, email, phone number and links in its
+    header; nothing is stripped.
+
+    A candidate file that is missing, blank, or only a heading followed by
+    ``TODO`` lines is treated as not supplied: it is not sent and it is listed
+    in ``meta.skipped_inputs`` with the reason ``missing``, ``empty`` or
+    ``placeholder``. A missing ``dealbreakers.md`` means no hard constraints
+    and is not listed; a blank or placeholder one is listed. When the profile,
+    the skills inventory and the resume are all unusable the call is an input
+    error (``candidate_context_missing``, naming the three) and no model call
+    is made; when at least one has content, scoring runs with what there is.
+
+Master resume
+    The resume is chosen the way tailoring chooses one, from the job's own
+    history, because no job column or setting stores a default:
+
+    1. The resume attached to the job's most recent run (``ClaudeRun``) when
+       it still resolves. A ``fs:`` id resolves to a file under the master
+       resumes folder and is read with the same extraction run creation uses
+       (``.docx`` through ``docx_extract``, ``.md`` and ``.txt`` as text). Any
+       other id resolves to a ``MasterResume`` row and its
+       ``content_markdown`` is used. If that resume is empty, a placeholder
+       or unreadable it is skipped with that reason and no other resume is
+       substituted. The seeded demo row counts as a placeholder.
+    2. Otherwise, if exactly one usable resume exists (files plus non-demo
+       database rows; zero-byte and placeholder files do not count), that one.
+    3. Otherwise no resume is sent. ``meta.skipped_inputs`` then lists
+       ``master_resume`` with the reason ``no_default_selected`` when several
+       usable resumes exist, or ``missing`` when none does.
+
+    ``meta.master_resume`` holds the file name only, never a folder.
 
 Prompt size
     Each input is cut to a character cap and marked ``[truncated: N more
-    characters]``: job description 12000, profile 8000, skills inventory 8000,
-    dealbreakers 3000. The whole prompt stays within
+    characters]``: job description 12000, master resume 12000, profile 8000,
+    skills inventory 8000, dealbreakers 3000. The whole prompt stays within
     :data:`MAX_PROMPT_CHARS`. Names of cut inputs are stored in
     ``meta.truncated_inputs``.
 
@@ -41,7 +70,10 @@ Storing
 Dry run
     With ``JOBAPPLY_CLAUDE_DRY_RUN`` set no process starts; a labelled stub
     (score 0, ``meta.dry_run`` true, a reason saying it is not a real score)
-    is stored in place of a model answer.
+    is stored in place of a model answer. No master resume is looked up or
+    read; ``meta.skipped_inputs`` lists ``master_resume`` with the reason
+    ``dry_run``, and the all-inputs-unusable check looks only at the profile
+    and the skills inventory.
 
 Ordering for ``GET /jobs?sort=fit``
     Scored jobs first by ``fit_score`` descending, newest ``created_at`` first
@@ -63,8 +95,16 @@ from sqlalchemy import case
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.exc import StaleDataError
 
-from . import claude_structured, run_directory
-from .models import FIT_IMPORTANCE, FIT_MAX_REASONS, FIT_VERDICTS, Job
+from . import claude_structured, master_resume_discovery, run_directory
+from .models import (
+    FIT_IMPORTANCE,
+    FIT_MAX_REASONS,
+    FIT_VERDICTS,
+    ClaudeRun,
+    Job,
+    MasterResume,
+)
+from .routers.master_resumes import DEMO_MASTER_RESUME_NAME
 from .schemas import JobFit
 
 TASK = "job_fit"
@@ -72,14 +112,24 @@ TASK = "job_fit"
 PROFILE_FILE = "candidate_profile.md"
 SKILLS_FILE = "skills_inventory.md"
 DEALBREAKERS_FILE = "dealbreakers.md"
+RESUME_INPUT = "master_resume"
 
 MAX_JOB_DESCRIPTION_CHARS = 12_000
+MAX_MASTER_RESUME_CHARS = 12_000
 MAX_CANDIDATE_FILE_CHARS = 8_000
 MAX_DEALBREAKERS_CHARS = 3_000
 MAX_HEADER_FIELD_CHARS = 200
-# Caps above sum to 31200; the rest is the fixed instructions, the cut
+# Caps above sum to 43000; the rest is the fixed instructions, the cut
 # markers and the header lines.
-MAX_PROMPT_CHARS = 36_000
+MAX_PROMPT_CHARS = 48_000
+
+# Reasons an input is listed in ``meta.skipped_inputs``.
+REASON_MISSING = "missing"
+REASON_EMPTY = "empty"
+REASON_PLACEHOLDER = "placeholder"
+REASON_UNREADABLE = "unreadable"
+REASON_NO_DEFAULT = "no_default_selected"
+REASON_DRY_RUN = "dry_run"
 
 MAX_REASONS = FIT_MAX_REASONS
 MAX_REASON_CHARS = 300
@@ -96,11 +146,18 @@ class JobFitNotFound(LookupError):
 class JobFitInputError(Exception):
     """An input is unusable; no model call was made."""
 
-    def __init__(self, kind: str, message: str, missing: Optional[list[str]] = None):
+    def __init__(
+        self,
+        kind: str,
+        message: str,
+        missing: Optional[list[str]] = None,
+        skipped: Optional[list[dict[str, str]]] = None,
+    ):
         super().__init__(message)
         self.kind = kind
         self.message = message
         self.missing = missing or []
+        self.skipped = skipped or []
 
 
 class JobFitCallError(Exception):
@@ -171,20 +228,49 @@ DRY_RUN_STUB: dict[str, Any] = {
     "reasons": ["Dry run: Claude Code was not called; this is not a real fit score."],
 }
 
-_TAG_NAMES = ("job_description", "candidate_profile", "skills_inventory", "dealbreakers")
+_TAG_NAMES = (
+    "job_description",
+    "candidate_profile",
+    "skills_inventory",
+    "master_resume",
+    "dealbreakers",
+)
 _TAG_RE = re.compile(r"<(/?)\s*(" + "|".join(_TAG_NAMES) + r")\s*>", re.IGNORECASE)
+
+# A line that is only a TODO note, optionally as a list item or quote.
+_TODO_LINE_RE = re.compile(r"^(?:[-*>]\s*)?TODO(?::|\s|$)")
+
+
+@dataclass
+class ResumeSelection:
+    """The outcome of choosing a master resume for one job.
+
+    ``text`` is set only when a usable resume was found; otherwise
+    ``skipped_reason`` says why none is sent.
+    """
+
+    name: Optional[str] = None
+    text: Optional[str] = None
+    skipped_reason: Optional[str] = None
 
 
 @dataclass
 class FitInputs:
-    """The text blocks that go into the prompt, already capped."""
+    """The text blocks that go into the prompt, already capped.
+
+    ``profile``, ``skills``, ``resume`` and ``dealbreakers`` are ``None`` when
+    not supplied; ``skipped`` lists what was left out and why.
+    """
 
     job_description: str
-    profile: str
-    skills: str
+    profile: Optional[str]
+    skills: Optional[str]
+    resume: Optional[str]
+    resume_name: Optional[str]
     dealbreakers: Optional[str]
     header: str
     truncated: list[str]
+    skipped: list[dict[str, str]]
 
 
 def _cap(name: str, text: str, limit: int, truncated: list[str]) -> str:
@@ -195,47 +281,171 @@ def _cap(name: str, text: str, limit: int, truncated: list[str]) -> str:
     return f"{text[:limit]}\n[truncated: {len(text) - limit} more characters]"
 
 
-def _read_candidate_file(root: Path, name: str) -> Optional[str]:
-    path = root / name
+def _unusable_reason(text: str) -> Optional[str]:
+    """Return ``empty`` or ``placeholder`` for text with no real content.
+
+    Blank text is empty. Text that is only a heading, or whose every line
+    after an optional leading heading is a ``TODO`` note, is a placeholder.
+    Anything else is usable and gives ``None``.
+    """
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    if not lines:
+        return REASON_EMPTY
+    if lines[0].startswith("#"):
+        lines = lines[1:]
+    if not lines or all(_TODO_LINE_RE.match(line) for line in lines):
+        return REASON_PLACEHOLDER
+    return None
+
+
+def _read_candidate_file(root: Path, name: str) -> tuple[Optional[str], Optional[str]]:
+    """Return ``(text, None)`` for a usable file, else ``(None, reason)``."""
     try:
-        text = path.read_text(encoding="utf-8", errors="replace")
+        text = (root / name).read_text(encoding="utf-8", errors="replace")
     except OSError:
-        return None
-    return text if text.strip() else None
+        return None, REASON_MISSING
+    reason = _unusable_reason(text)
+    return (None, reason) if reason else (text, None)
 
 
 def _one_line(value: Optional[str]) -> str:
     return " ".join((value or "").split())[:MAX_HEADER_FIELD_CHARS]
 
 
-def load_inputs(job: Job, *, candidate_root: Optional[Path] = None) -> FitInputs:
-    """Read and cap the prompt inputs; raise :class:`JobFitInputError` if unusable.
+def _filesystem_resume(
+    record: master_resume_discovery.FilesystemMasterResume,
+) -> ResumeSelection:
+    try:
+        if record.absolute_path.stat().st_size == 0:
+            return ResumeSelection(name=record.name, skipped_reason=REASON_EMPTY)
+        text = master_resume_discovery.load_filesystem_master_resume_text(record)
+    except Exception:
+        return ResumeSelection(name=record.name, skipped_reason=REASON_UNREADABLE)
+    reason = _unusable_reason(text)
+    if reason:
+        return ResumeSelection(name=record.name, skipped_reason=reason)
+    return ResumeSelection(name=record.name, text=text)
 
-    Only the three named candidate files are ever opened.
+
+def _database_resume(row: MasterResume) -> ResumeSelection:
+    name = Path(row.source_path).name if row.source_path else row.name
+    if row.name == DEMO_MASTER_RESUME_NAME:
+        return ResumeSelection(name=name, skipped_reason=REASON_PLACEHOLDER)
+    text = row.content_markdown or ""
+    reason = _unusable_reason(text)
+    if reason:
+        return ResumeSelection(name=name, skipped_reason=reason)
+    return ResumeSelection(name=name, text=text)
+
+
+def _resume_by_id(
+    db: Session, resume_id: str, resumes_root: Path
+) -> Optional[ResumeSelection]:
+    """Resolve a run's resume id; ``None`` when it no longer exists."""
+    if master_resume_discovery.is_filesystem_id(resume_id):
+        record = master_resume_discovery.resolve_filesystem_master_resume(
+            resume_id, root=resumes_root
+        )
+        return _filesystem_resume(record) if record is not None else None
+    row = db.get(MasterResume, resume_id)
+    return _database_resume(row) if row is not None else None
+
+
+def resolve_master_resume(
+    db: Session, job: Job, *, resumes_root: Path
+) -> ResumeSelection:
+    """Choose the master resume to score ``job`` against.
+
+    See the module docstring for the rule. Never raises for a bad resume.
     """
+    latest = (
+        db.query(ClaudeRun)
+        .filter(ClaudeRun.job_id == job.id)
+        .order_by(ClaudeRun.created_at.desc(), ClaudeRun.id.desc())
+        .first()
+    )
+    if latest is not None:
+        chosen = _resume_by_id(db, latest.master_resume_id, resumes_root)
+        if chosen is not None:
+            return chosen
+
+    usable: list[ResumeSelection] = []
+    for record in master_resume_discovery.list_filesystem_master_resumes(resumes_root):
+        if len(usable) > 1:
+            break
+        candidate = _filesystem_resume(record)
+        if candidate.text is not None:
+            usable.append(candidate)
+    if len(usable) < 2:
+        rows = db.query(MasterResume).order_by(MasterResume.created_at.desc()).all()
+        for row in rows:
+            if len(usable) > 1:
+                break
+            candidate = _database_resume(row)
+            if candidate.text is not None:
+                usable.append(candidate)
+    if len(usable) == 1:
+        return usable[0]
+    return ResumeSelection(
+        skipped_reason=REASON_NO_DEFAULT if usable else REASON_MISSING
+    )
+
+
+def _require_description(job: Job) -> None:
     if not (job.description_text or "").strip():
         raise JobFitInputError(
             "empty_description", "the job has no description text to score"
         )
+
+
+def load_inputs(
+    job: Job,
+    *,
+    candidate_root: Optional[Path] = None,
+    resume: Optional[ResumeSelection] = None,
+) -> FitInputs:
+    """Read and cap the prompt inputs; raise :class:`JobFitInputError` if unusable.
+
+    Only the three named candidate files are ever opened. ``resume`` is the
+    already chosen master resume; ``None`` means there is none.
+    """
+    _require_description(job)
     root = Path(
         candidate_root
         if candidate_root is not None
         else run_directory.default_candidate_context_root()
     )
-    profile = _read_candidate_file(root, PROFILE_FILE)
-    skills = _read_candidate_file(root, SKILLS_FILE)
-    missing = [
-        name
-        for name, text in ((PROFILE_FILE, profile), (SKILLS_FILE, skills))
-        if text is None
-    ]
-    if missing:
+    resume = resume or ResumeSelection(skipped_reason=REASON_MISSING)
+    profile, profile_reason = _read_candidate_file(root, PROFILE_FILE)
+    skills, skills_reason = _read_candidate_file(root, SKILLS_FILE)
+    dealbreakers, dealbreakers_reason = _read_candidate_file(root, DEALBREAKERS_FILE)
+
+    skipped: list[dict[str, str]] = []
+    for name, reason in (
+        (PROFILE_FILE, profile_reason),
+        (SKILLS_FILE, skills_reason),
+        (RESUME_INPUT, resume.skipped_reason if resume.text is None else None),
+        # An absent dealbreakers file is normal and stays unlisted.
+        (
+            DEALBREAKERS_FILE,
+            None if dealbreakers_reason == REASON_MISSING else dealbreakers_reason,
+        ),
+    ):
+        if reason:
+            skipped.append({"input": name, "reason": reason})
+
+    if profile is None and skills is None and resume.text is None:
+        considered = [PROFILE_FILE, SKILLS_FILE]
+        if resume.skipped_reason != REASON_DRY_RUN:
+            considered.append(RESUME_INPUT)
+        details = {item["input"]: item["reason"] for item in skipped}
         raise JobFitInputError(
             "candidate_context_missing",
-            "candidate context files are missing or empty: " + ", ".join(missing),
-            missing=missing,
+            "no candidate input has content: "
+            + ", ".join(f"{name} ({details[name]})" for name in considered),
+            missing=considered,
+            skipped=skipped,
         )
-    dealbreakers = _read_candidate_file(root, DEALBREAKERS_FILE)
 
     truncated: list[str] = []
     header = (
@@ -247,12 +457,22 @@ def load_inputs(job: Job, *, candidate_root: Optional[Path] = None) -> FitInputs
         job_description=_cap(
             "job_description", job.description_text, MAX_JOB_DESCRIPTION_CHARS, truncated
         ),
-        profile=_cap(
-            "candidate_profile", profile or "", MAX_CANDIDATE_FILE_CHARS, truncated
+        profile=(
+            _cap("candidate_profile", profile, MAX_CANDIDATE_FILE_CHARS, truncated)
+            if profile is not None
+            else None
         ),
-        skills=_cap(
-            "skills_inventory", skills or "", MAX_CANDIDATE_FILE_CHARS, truncated
+        skills=(
+            _cap("skills_inventory", skills, MAX_CANDIDATE_FILE_CHARS, truncated)
+            if skills is not None
+            else None
         ),
+        resume=(
+            _cap(RESUME_INPUT, resume.text, MAX_MASTER_RESUME_CHARS, truncated)
+            if resume.text is not None
+            else None
+        ),
+        resume_name=resume.name if resume.text is not None else None,
         dealbreakers=(
             _cap("dealbreakers", dealbreakers, MAX_DEALBREAKERS_CHARS, truncated)
             if dealbreakers is not None
@@ -260,12 +480,19 @@ def load_inputs(job: Job, *, candidate_root: Optional[Path] = None) -> FitInputs
         ),
         header=header,
         truncated=truncated,
+        skipped=skipped,
     )
 
 
 def _neutralise(text: str) -> str:
     """Stop input text from closing or reopening one of the prompt blocks."""
     return _TAG_RE.sub(r"<\1\2_>", text)
+
+
+def _candidate_block(tag: str, label: str, text: Optional[str]) -> str:
+    if text is None:
+        return f"The {label} was not supplied.\n\n"
+    return f"<{tag}>\n{_neutralise(text)}\n</{tag}>\n\n"
 
 
 def build_prompt(inputs: FitInputs) -> str:
@@ -292,9 +519,10 @@ def build_prompt(inputs: FitInputs) -> str:
         "- score is an integer from 0 to 100; verdict is one of "
         + ", ".join(FIT_VERDICTS)
         + ".\n"
-        "- Mark a requirement as matched only when the candidate profile or "
-        "skills inventory supports it. If support is missing or unclear, "
-        "list it under missing_requirements.\n"
+        "- Mark a requirement as matched only when a supplied candidate input "
+        "(candidate profile, skills inventory or master resume) supports it. "
+        "If support is missing or unclear, list it under "
+        "missing_requirements.\n"
         "- Each requirement item has requirement (the posting's wording), "
         "importance (" + " or ".join(FIT_IMPORTANCE) + ") and skill (a short "
         "lowercase label).\n"
@@ -311,12 +539,14 @@ def build_prompt(inputs: FitInputs) -> str:
         "<job_description>\n"
         + _neutralise(inputs.job_description)
         + "\n</job_description>\n\n"
-        "<candidate_profile>\n"
-        + _neutralise(inputs.profile)
-        + "\n</candidate_profile>\n\n"
-        "<skills_inventory>\n"
-        + _neutralise(inputs.skills)
-        + "\n</skills_inventory>\n\n"
+        + "".join(
+            _candidate_block(tag, label, text)
+            for tag, label, text in (
+                ("candidate_profile", "candidate profile", inputs.profile),
+                ("skills_inventory", "skills inventory", inputs.skills),
+                ("master_resume", "master resume", inputs.resume),
+            )
+        )
         + dealbreaker_block
     )
 
@@ -330,8 +560,22 @@ def fit_order(job_model: Any) -> list[Any]:
     ]
 
 
+def _resumes_root(
+    candidate_root: Optional[Path], master_resumes_root: Optional[Path]
+) -> Path:
+    if master_resumes_root is not None:
+        return Path(master_resumes_root)
+    if candidate_root is not None:
+        return Path(candidate_root) / "master_resumes"
+    return master_resume_discovery.default_master_resumes_root()
+
+
 def score_job(
-    db: Session, job_id: str, *, candidate_root: Optional[Path] = None
+    db: Session,
+    job_id: str,
+    *,
+    candidate_root: Optional[Path] = None,
+    master_resumes_root: Optional[Path] = None,
 ) -> JobFit:
     """Score a job, store the result on it and return it.
 
@@ -341,7 +585,15 @@ def score_job(
     job = db.get(Job, job_id)
     if job is None:
         raise JobFitNotFound(job_id)
-    inputs = load_inputs(job, candidate_root=candidate_root)
+    _require_description(job)
+    dry_run = claude_structured._truthy_env(claude_structured.DRY_RUN_ENV)
+    if dry_run:
+        resume = ResumeSelection(skipped_reason=REASON_DRY_RUN)
+    else:
+        resume = resolve_master_resume(
+            db, job, resumes_root=_resumes_root(candidate_root, master_resumes_root)
+        )
+    inputs = load_inputs(job, candidate_root=candidate_root, resume=resume)
     prompt = build_prompt(inputs)
 
     result = claude_structured.run_structured(
@@ -368,12 +620,12 @@ def score_job(
                 "meta": {
                     "provider": PROVIDER,
                     "model": result.model,
-                    "dry_run": claude_structured._truthy_env(
-                        claude_structured.DRY_RUN_ENV
-                    ),
+                    "dry_run": dry_run,
                     "model_verdict": model_verdict,
                     "dealbreakers_supplied": dealbreakers_supplied,
                     "truncated_inputs": inputs.truncated,
+                    "master_resume": inputs.resume_name,
+                    "skipped_inputs": inputs.skipped,
                 },
             }
         )
