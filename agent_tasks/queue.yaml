@@ -3700,11 +3700,11 @@ tasks:
     status: "ready"
     depends_on: []
     verification:
-      - "test -f docs/adr/014-independent-review-stages.md"
+      - "test -f docs/adr/016-independent-review-stages.md"
       - "grep -q claim_audit.json docs/contracts/claude_run_directory.md"
-      - "grep -q ADR-004 docs/adr/014-independent-review-stages.md"
+      - "grep -q ADR-004 docs/adr/016-independent-review-stages.md"
     allowed_paths:
-      - "docs/adr/014-independent-review-stages.md"
+      - "docs/adr/016-independent-review-stages.md"
       - "docs/contracts/claude_run_directory.md"
       - "agent_tasks/185-contract-independent-review-stages.md"
       - "agent_tasks/queue.yaml"

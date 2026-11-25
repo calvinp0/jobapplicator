@@ -2,7 +2,7 @@
 
 ## Goal
 
-Implement the independent claim audit stage and the approval gate from ADR-014.
+Implement the independent claim audit stage and the approval gate from ADR-016.
 
 ## Background
 
@@ -10,7 +10,7 @@ Read these first:
 
 - `docs/architecture.md` — backend owns the database; Claude Code is a worker.
 - `docs/product_requirements.md` — goals, non-goals, human-in-the-loop rules.
-- `docs/adr/014-independent-review-stages.md` and the run-directory contract.
+- `docs/adr/016-independent-review-stages.md` and the run-directory contract.
 - `backend/app/claude_worker.py`, `backend/app/run_directory.py`, `backend/app/run_import.py`, `backend/app/routers/resume_versions.py` (approve endpoint).
 
 Depends on: `186-runtime-prompts-split-audit-and-review`, `180-claude-worker-stream-json-progress`.

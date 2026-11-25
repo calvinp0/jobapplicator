@@ -10,7 +10,7 @@ Read these first:
 
 - `docs/architecture.md` — backend owns the database; Claude Code is a worker.
 - `docs/product_requirements.md` — goals, non-goals, human-in-the-loop rules.
-- `docs/adr/014-independent-review-stages.md`.
+- `docs/adr/016-independent-review-stages.md`.
 - `backend/app/claude_worker.py` stage runner from task 187.
 
 Depends on: `187-worker-claim-audit-stage`.

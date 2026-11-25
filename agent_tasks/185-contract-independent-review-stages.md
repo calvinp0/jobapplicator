@@ -17,13 +17,13 @@ Read these first:
 
 ## Scope
 
-- Add `docs/adr/014-independent-review-stages.md` (Status: Accepted): tailoring, claim audit and recruiter review are three separate worker invocations; the auditor sees evidence and the tailored resume but not the writer's reasoning or change log.
+- Add `docs/adr/016-independent-review-stages.md` (Status: Accepted): tailoring, claim audit and recruiter review are three separate worker invocations; the auditor sees evidence and the tailored resume but not the writer's reasoning or change log.
 - Update the contract: stage order, which stage owns which output file, a new machine-readable `output/claim_audit.json` (`verdict` in {pass, needs_changes}, and per claim: text, location, `supported` | `partially_supported` | `unsupported`, evidence file and quote), per-stage log files, and failure semantics.
 - State the gate: a `needs_changes` verdict does not fail the run, but the resume version cannot be approved until each unsupported claim is removed, revised, or explicitly overridden by the operator with a recorded reason.
 
 ## Allowed files
 
-- `docs/adr/014-independent-review-stages.md`
+- `docs/adr/016-independent-review-stages.md`
 - `docs/contracts/claude_run_directory.md`
 - `agent_tasks/185-contract-independent-review-stages.md`
 - `agent_tasks/queue.yaml`
@@ -53,9 +53,9 @@ Read these first:
 ## Verification
 
 ```bash
-test -f docs/adr/014-independent-review-stages.md
+test -f docs/adr/016-independent-review-stages.md
 grep -q claim_audit.json docs/contracts/claude_run_directory.md
-grep -q ADR-004 docs/adr/014-independent-review-stages.md
+grep -q ADR-004 docs/adr/016-independent-review-stages.md
 ```
 
 ## Git instructions
@@ -63,7 +63,7 @@ grep -q ADR-004 docs/adr/014-independent-review-stages.md
 Commit locally on the task branch with the message:
 
 ```
-Add ADR-014 and contract for independent review stages (task 185)
+Add ADR-016 and contract for independent review stages (task 185)
 ```
 
 Do not push.
