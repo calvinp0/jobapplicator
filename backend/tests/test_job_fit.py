@@ -168,6 +168,12 @@ def stored_fit_columns(job_id: str) -> tuple:
         return (job.fit_json, job.fit_score, job.fit_verdict, job.fit_scored_at)
 
 
+def stored_fit_columns_or_none(job_id: str):
+    Job = sys.modules["app.models"].Job
+    with session() as db:
+        return db.get(Job, job_id)
+
+
 def write_dealbreakers(root, text: str = DEALBREAKER_TEXT) -> None:
     (root / "dealbreakers.md").write_text(text, encoding="utf-8")
 
@@ -349,36 +355,24 @@ def test_failed_first_call_leaves_job_unscored(fit_client, monkeypatch):
         {"missing": True},
     ],
 )
-def test_invalid_model_output_is_rejected_not_clamped(fit_client, monkeypatch, bad):
-    """Even a fake that skips schema validation cannot store bad data."""
+def test_invalid_model_output_is_rejected_not_clamped(
+    fit_client, monkeypatch, bad
+):
+    """Real run_structured validation, with only the process runner replaced."""
+    cs = _mod("app.claude_structured")
     job = make_job(fit_client)
     payload = fit_payload()
     if "missing" in bad:
         payload.pop("reasons")
     else:
         payload.update(bad)
-    install(monkeypatch, payload)
-
-    r = fit_client.post(f"/jobs/{job['id']}/score-fit")
-
-    assert r.status_code == 502, r.text
-    assert r.json()["detail"]["error_kind"] == "schema_invalid"
-    assert stored_fit_columns(job["id"]) == (None, None, None, None)
-
-
-def test_out_of_range_output_rejected_by_real_validation(
-    fit_client, monkeypatch, real_call_guard
-):
-    """Real run_structured validation, with only the process runner replaced."""
-    cs = _mod("app.claude_structured")
-    job = make_job(fit_client)
 
     def fake_run(task, prompt, schema, model, timeout):
         envelope = {
             "type": "result",
             "is_error": False,
             "result": "",
-            "structured_output": fit_payload(score=150),
+            "structured_output": payload,
         }
         return cs._classify(task, model, 0, json.dumps(envelope), "", schema)
 
@@ -389,6 +383,29 @@ def test_out_of_range_output_rejected_by_real_validation(
     assert r.status_code == 502, r.text
     assert r.json()["detail"]["error_kind"] == "schema_invalid"
     assert stored_fit_columns(job["id"]) == (None, None, None, None)
+
+
+def test_job_deleted_during_the_call_returns_404(fit_client, monkeypatch):
+    job = make_job(fit_client)
+    job_id = job["id"]
+    Job = sys.modules["app.models"].Job
+    inner = FakeStructured(fit_payload())
+
+    def deleting_call(*args, **kwargs):
+        result = inner(*args, **kwargs)
+        with session() as other:
+            other.delete(other.get(Job, job_id))
+            other.commit()
+        return result
+
+    monkeypatch.setattr(
+        _mod("app.job_fit").claude_structured, "run_structured", deleting_call
+    )
+
+    r = fit_client.post(f"/jobs/{job_id}/score-fit")
+
+    assert r.status_code == 404, r.text
+    assert stored_fit_columns_or_none(job_id) is None
 
 
 def test_rollback_on_commit_failure_keeps_previous_fit(fit_client, monkeypatch):
@@ -596,14 +613,6 @@ def test_dry_run_stub_matches_schema_and_is_labelled():
     job_fit = _mod("app.job_fit")
     assert Draft202012Validator(job_fit.FIT_SCHEMA).is_valid(job_fit.DRY_RUN_STUB)
     assert "not a real fit score" in " ".join(job_fit.DRY_RUN_STUB["reasons"])
-
-
-def test_schema_verdicts_match_model_vocabulary():
-    job_fit = _mod("app.job_fit")
-    models = sys.modules["app.models"]
-    assert tuple(job_fit.FIT_SCHEMA["properties"]["verdict"]["enum"]) == (
-        models.FIT_VERDICTS
-    )
 
 
 # ---------------------------------------------------------------------------

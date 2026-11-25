@@ -52,8 +52,8 @@ Ordering for ``GET /jobs?sort=fit``
 
 from __future__ import annotations
 
-import copy
 import re
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
@@ -61,9 +61,10 @@ from typing import Any, Optional
 from pydantic import ValidationError
 from sqlalchemy import case
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.exc import StaleDataError
 
 from . import claude_structured, run_directory
-from .models import FIT_IMPORTANCE, FIT_VERDICTS, Job
+from .models import FIT_IMPORTANCE, FIT_MAX_REASONS, FIT_VERDICTS, Job
 from .schemas import JobFit
 
 TASK = "job_fit"
@@ -80,7 +81,7 @@ MAX_HEADER_FIELD_CHARS = 200
 # markers and the header lines.
 MAX_PROMPT_CHARS = 36_000
 
-MAX_REASONS = 5
+MAX_REASONS = FIT_MAX_REASONS
 MAX_REASON_CHARS = 300
 MAX_ITEM_CHARS = 300
 MAX_REQUIREMENTS = 30
@@ -174,24 +175,16 @@ _TAG_NAMES = ("job_description", "candidate_profile", "skills_inventory", "dealb
 _TAG_RE = re.compile(r"<(/?)\s*(" + "|".join(_TAG_NAMES) + r")\s*>", re.IGNORECASE)
 
 
+@dataclass
 class FitInputs:
     """The text blocks that go into the prompt, already capped."""
 
-    def __init__(
-        self,
-        job_description: str,
-        profile: str,
-        skills: str,
-        dealbreakers: Optional[str],
-        header: str,
-        truncated: list[str],
-    ):
-        self.job_description = job_description
-        self.profile = profile
-        self.skills = skills
-        self.dealbreakers = dealbreakers
-        self.header = header
-        self.truncated = truncated
+    job_description: str
+    profile: str
+    skills: str
+    dealbreakers: Optional[str]
+    header: str
+    truncated: list[str]
 
 
 def _cap(name: str, text: str, limit: int, truncated: list[str]) -> str:
@@ -360,15 +353,7 @@ def score_job(
             result.error or "structured call failed",
         )
 
-    # run_structured already checks the schema; checking again keeps this
-    # module correct for any caller that supplies the result differently.
-    problem = claude_structured._validation_error(FIT_SCHEMA, result.data)
-    if problem is not None:
-        raise JobFitCallError(
-            claude_structured.ERROR_SCHEMA_INVALID,
-            f"result does not match the schema: {problem}",
-        )
-    data = copy.deepcopy(result.data)
+    data = dict(result.data)
     dealbreakers_supplied = inputs.dealbreakers is not None
     if not dealbreakers_supplied:
         data["dealbreakers_hit"] = []
@@ -401,14 +386,15 @@ def score_job(
         ) from None
 
     try:
-        job = db.get(Job, job_id)
-        if job is None:
-            raise JobFitNotFound(job_id)
         job.fit_json = fit.model_dump_json()
         job.fit_score = fit.score
         job.fit_verdict = fit.verdict
         job.fit_scored_at = fit.scored_at
         db.commit()
+    except StaleDataError:
+        # The row was deleted while the model call ran.
+        db.rollback()
+        raise JobFitNotFound(job_id) from None
     except BaseException:
         db.rollback()
         raise

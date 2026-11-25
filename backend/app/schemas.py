@@ -11,6 +11,9 @@ from .models import (
     DISCOVERY_RUN_TRIGGERS,
     EMAIL_CLASSIFIED_STATUSES,
     EMAIL_STATUSES,
+    FIT_IMPORTANCE,
+    FIT_MAX_REASONS,
+    FIT_VERDICTS,
     REVISION_FEEDBACK_STATUSES,
 )
 
@@ -124,7 +127,7 @@ class JobCreate(BaseModel):
 
 class FitRequirement(BaseModel):
     requirement: str
-    importance: Literal["required", "preferred"]
+    importance: Literal[*FIT_IMPORTANCE]
     skill: str
 
 
@@ -133,7 +136,7 @@ class JobFitMeta(BaseModel):
     model: Optional[str] = None
     dry_run: bool
     # The verdict the model gave before a dealbreaker hit forced ``skip``.
-    model_verdict: Literal["strong", "possible", "stretch", "skip"]
+    model_verdict: Literal[*FIT_VERDICTS]
     dealbreakers_supplied: bool
     # Names of inputs that were cut to fit the prompt cap.
     truncated_inputs: list[str]
@@ -143,11 +146,11 @@ class JobFit(BaseModel):
     """Stored fit result for one job."""
 
     score: int = Field(strict=True, ge=0, le=100)
-    verdict: Literal["strong", "possible", "stretch", "skip"]
+    verdict: Literal[*FIT_VERDICTS]
     dealbreakers_hit: list[str]
     matched_requirements: list[FitRequirement]
     missing_requirements: list[FitRequirement]
-    reasons: list[str] = Field(max_length=5)
+    reasons: list[str] = Field(max_length=FIT_MAX_REASONS)
     scored_at: datetime
     meta: JobFitMeta
 

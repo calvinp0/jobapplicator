@@ -62,6 +62,7 @@ APPLICATION_STATUSES = (
 # Job fit scoring: verdict vocabulary and requirement importance labels.
 FIT_VERDICTS = ("strong", "possible", "stretch", "skip")
 FIT_IMPORTANCE = ("required", "preferred")
+FIT_MAX_REASONS = 5
 DISCOVERY_RUN_TRIGGERS = ("manual", "scheduled")
 DISCOVERY_RUN_STATUSES = ("running", "completed", "failed")
 EMAIL_CLASSIFIED_STATUSES = (
