@@ -92,7 +92,7 @@ Both paths follow the Required discovery behavior above: each posting lands as a
 
 Forbidden discovery behavior:
 - crawling search results or following links between postings
-- the app (backend, frontend or extension) reading LinkedIn, Indeed, or any source that needs a login or forbids automated access, or holding a session for one
+- the app (backend, frontend or extension) reading LinkedIn, Indeed, or any job site that needs a login or forbids automated access, or holding a session for one
 - profile/contact harvesting
 - auto-clicking Easy Apply
 - auto-attaching files

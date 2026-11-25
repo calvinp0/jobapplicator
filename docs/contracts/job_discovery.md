@@ -307,8 +307,8 @@ Further rules:
 The match on provider and id does not exist in the code today. Task 174 adds
 it.
 
-For LinkedIn postings the key and the canonical URL form are in LinkedIn
-dedupe key, under LinkedIn intake.
+For LinkedIn postings, the key and the canonical URL form are in "LinkedIn
+dedupe key" under "LinkedIn intake (ADR-014)" below.
 
 Coupling with task 176: the provider and id match against extension captures
 works only if task 176 produces the same `external_job_id` form as the
@@ -500,9 +500,9 @@ For both methods the row is filed by the run, not by `POST /captures`.
 | `source_platform` | The item's `source_platform`. | `linkedin` |
 | `capture_method` | `operator_import` | `gmail_job_alert` |
 | `external_job_id` | The item's `external_job_id`. | The numeric id from the link. |
-| `canonical_url` | `canonicalize_job_url(external_url)` for `linkedin`; the item's URL otherwise. | `https://www.linkedin.com/jobs/view/<id>` |
+| `canonical_url` | `canonicalize_job_url(external_url).canonical_url`, for every item. | `https://www.linkedin.com/jobs/view/<id>` |
 | `external_url` | Same as `canonical_url`. | Same as `canonical_url`. |
-| `source_url` | Same as `canonical_url`. | Same as `canonical_url`. |
+| `source_url` | The canonical URL, or the URL as received (to be confirmed by task 199). | Same as `canonical_url`. |
 | `company` | The item's `company`, or null when absent. | From the email text, or null. |
 | `title` | The item's `title`. | From the email text. |
 | `location` | The item's `location`. | From the email text, or null. |
@@ -513,9 +513,12 @@ For both methods the row is filed by the run, not by `POST /captures`.
 | `user_confirmed` | `false` | `false` |
 | `dismissed_at` | null | null |
 
-`source_url`, `canonical_url` and `external_url` hold the canonical URL, so
-no tracking parameter is kept. Whether an imported non-LinkedIn item keeps
-the URL as received in `source_url` is to be confirmed by task 199.
+`canonical_url` and `external_url` hold the canonical URL for every platform,
+as board runs and `POST /captures` do, so no tracking parameter is kept and
+the URL check matches an extension capture of the same posting. Whether an
+imported item keeps the URL as received in `source_url` is to be confirmed
+by task 199. An alert row always holds the canonical URL in all three
+columns.
 
 `diagnostics_json` holds a small JSON object. It never holds an email body,
 subject or sender, cookies, tokens or a response body.
@@ -551,7 +554,9 @@ posting with the extension, `POST /captures` updates the existing row
 instead of adding one. This applies when the match is unconfirmed, not
 dismissed, and has `capture_method` `ats_board_poll`, `operator_import` or
 `gmail_job_alert`. The row takes the incoming fields, prefers non-empty
-values and keeps its original `created_at`. Then the existing auto-confirm
+values and keeps its original `created_at`. Its `capture_method` becomes the
+incoming method (for example `browser_extension_current_page`), so a
+consumer sees the row as an operator capture (to be confirmed by task 201). Then the existing auto-confirm
 rule applies, because the operator started this capture.
 
 - A match that is dismissed files nothing and is not un-dismissed. The
@@ -616,9 +621,11 @@ manual run in that state returns `409`.
 - The watchlist and the filters stay in the local database. They are not
   copied into docs, fixtures or tests; fixtures use invented companies and
   postings.
-- Discovery does not read LinkedIn or Indeed, does not use a login, does
-  not crawl search results or follow links, and does not collect profile or
-  contact data. LinkedIn postings reach the app only through an alert email
+- Discovery does not read LinkedIn or Indeed, does not log in to a job
+  site, does not crawl search results or follow links, and does not collect
+  profile or contact data. The only authenticated source is the operator's
+  own mailbox, read through the existing read-only Gmail connection.
+  LinkedIn postings reach the app only through an alert email
   in the operator's own mailbox or through an import list.
 
 ## Out of scope
