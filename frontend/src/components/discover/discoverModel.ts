@@ -66,6 +66,7 @@ const PROVIDER_LABELS: Record<DiscoveryProvider, string> = {
   greenhouse: "Greenhouse",
   lever: "Lever",
   ashby: "Ashby",
+  comeet: "Comeet",
 };
 
 /** Board providers by name; the two capture-method providers by their source. */
@@ -75,6 +76,14 @@ export function providerLabel(provider: string): string {
     SOURCE_LABELS[provider as DiscoveryCaptureMethod] ??
     provider
   );
+}
+
+/** Provider and board token of a watched board, with the masked token if it has one. */
+export function sourceMeta(
+  source: Pick<DiscoverySource, "provider" | "board_token" | "api_token_masked">,
+): string {
+  const base = `${providerLabel(source.provider)} · ${source.board_token}`;
+  return source.api_token_masked ? `${base} · token ${source.api_token_masked}` : base;
 }
 
 const TRIGGER_LABELS: Record<DiscoveryRunTrigger, string> = {

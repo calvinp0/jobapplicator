@@ -36,6 +36,7 @@ function source(over: Partial<DiscoverySource> = {}): DiscoverySource {
     last_error: null,
     created_at: "2025-01-01T00:00:00Z",
     updated_at: "2025-01-01T00:00:00Z",
+    api_token_masked: null,
     ...over,
   };
 }
@@ -63,6 +64,9 @@ function capture(over: Record<string, unknown> = {}) {
     ...over,
   };
 }
+
+// An invented token.
+const COMEET_TOKEN = "ABCDEF0123456789ABCDEF0123456789ABCDE";
 
 const DEFAULT_FILTERS: DiscoveryFilters = {
   include_keywords: [],
@@ -121,12 +125,23 @@ function makeBackend(
       method: "POST",
       pattern: /^\/discovery\/sources$/,
       handler: (call) => {
-        const body = call.body as { board_url: string; company_name?: string };
-        const token = body.board_url.split("/").filter(Boolean).pop() ?? "x";
+        const body = call.body as {
+          board_url?: string;
+          provider?: DiscoverySource["provider"];
+          board_token?: string;
+          api_token?: string;
+          company_name?: string;
+        };
+        const token =
+          body.board_token ??
+          body.board_url?.split("/").filter(Boolean).pop() ??
+          "x";
         const created = source({
           id: `src-${state.sources.length + 1}`,
+          provider: body.provider ?? "greenhouse",
           board_token: token,
           company_name: body.company_name ?? token,
+          api_token_masked: body.api_token ? `…${body.api_token.slice(-4)}` : null,
         });
         state.sources = [...state.sources, created];
         return { status: 201, body: created };
@@ -437,6 +452,111 @@ describe("watchlist", () => {
       board_url: "https://boards.greenhouse.io/example-co",
       company_name: "Example Corp",
     });
+  });
+
+  it("shows a Comeet board with its masked token and never the full one", async () => {
+    setup({
+      sources: [
+        source({
+          provider: "comeet",
+          board_token: "ZZ.001",
+          api_token_masked: "…BCDE",
+        }),
+      ],
+    });
+    await ready();
+    const watch = screen.getByRole("region", { name: "Watched boards" });
+    expect(within(watch).getByText("Comeet · ZZ.001 · token …BCDE")).toBeInTheDocument();
+    expect(watch).not.toHaveTextContent(COMEET_TOKEN);
+  });
+
+  it("explains where to find a Comeet link", async () => {
+    setup();
+    await ready();
+    const watch = screen.getByRole("region", { name: "Watched boards" });
+    expect(within(watch).getByText(/comeet/i, { selector: "p.discover-hint" })).toHaveTextContent(
+      /open any job on the company's careers page.*comeet\.com\/jobs/i,
+    );
+  });
+
+  it("adds a Comeet board from a pasted comeet.com URL", async () => {
+    const { backend, user } = setup();
+    await ready();
+    await user.type(
+      screen.getByLabelText("Board URL"),
+      "https://www.comeet.com/jobs/example-corp/ZZ.001",
+    );
+    await user.click(screen.getByRole("button", { name: "Add board" }));
+    await screen.findByRole("checkbox", { name: /include zz\.001 in runs/i });
+    expect(backend.callsTo("POST", /\/discovery\/sources$/)[0].body).toEqual({
+      board_url: "https://www.comeet.com/jobs/example-corp/ZZ.001",
+    });
+  });
+
+  it("adds a Comeet board by uid and token and clears the token", async () => {
+    const { backend, user } = setup();
+    await ready();
+    const toggle = screen.getByRole("button", { name: "Enter Comeet uid and token" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByLabelText("Comeet token")).not.toBeInTheDocument();
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(screen.queryByLabelText("Board URL")).not.toBeInTheDocument();
+
+    await user.type(screen.getByLabelText("Comeet company uid"), " ZZ.001 ");
+    await user.type(screen.getByLabelText("Comeet token"), COMEET_TOKEN);
+    await user.type(screen.getByLabelText(/company name/i), "Example Corp");
+    await user.click(screen.getByRole("button", { name: "Add board" }));
+
+    await screen.findByRole("checkbox", { name: /include example corp in runs/i });
+    const posts = backend.callsTo("POST", /\/discovery\/sources$/);
+    expect(posts).toHaveLength(1);
+    expect(posts[0].body).toEqual({
+      provider: "comeet",
+      board_token: "ZZ.001",
+      api_token: COMEET_TOKEN,
+      company_name: "Example Corp",
+    });
+    expect(screen.getByLabelText("Comeet token")).toHaveValue("");
+    expect(screen.getByText("Comeet · ZZ.001 · token …BCDE")).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Watched boards" })).not.toHaveTextContent(
+      COMEET_TOKEN,
+    );
+  });
+
+  it("does not send a Comeet request with an empty uid, token or name", async () => {
+    const { backend, user } = setup();
+    await ready();
+    await user.click(screen.getByRole("button", { name: "Enter Comeet uid and token" }));
+    await user.type(screen.getByLabelText("Comeet company uid"), "ZZ.001");
+    await user.type(screen.getByLabelText(/company name/i), "Example Corp");
+    await user.click(screen.getByRole("button", { name: "Add board" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/uid, token and company name/i);
+    expect(screen.getByLabelText("Comeet token")).toHaveFocus();
+    expect(backend.callsTo("POST", /\/discovery\/sources$/)).toHaveLength(0);
+  });
+
+  it("shows the backend message when a Comeet page has no token", async () => {
+    const { backend, user } = setup();
+    backend.on("POST", /^\/discovery\/sources$/, () => ({
+      status: 422,
+      body: {
+        detail: {
+          message:
+            "The Comeet page does not show a token. Enter the company uid and token by hand.",
+        },
+      },
+    }));
+    await ready();
+    await user.type(
+      screen.getByLabelText("Board URL"),
+      "https://www.comeet.com/jobs/example-corp/ZZ.001",
+    );
+    await user.click(screen.getByRole("button", { name: "Add board" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/by hand/i);
+    expect(screen.getByLabelText("Board URL")).toHaveValue(
+      "https://www.comeet.com/jobs/example-corp/ZZ.001",
+    );
   });
 
   it("shows the backend message for a 422 and keeps the typed value", async () => {
@@ -1572,6 +1692,40 @@ describe("check job-alert emails", () => {
       "Greenhouse · example-co",
     );
     expect(table).not.toHaveTextContent(/skipped/i);
+  });
+
+  it("labels a Comeet run result by provider and uid, with its error label", async () => {
+    const { backend, user } = setup({
+      sources: [
+        source({ provider: "comeet", board_token: "ZZ.001", api_token_masked: "…BCDE" }),
+      ],
+    });
+    backend.on("POST", /^\/discovery\/run$/, () => ({
+      status: 201,
+      body: emptyRun({
+        source_results: [
+          {
+            source_id: "src-1",
+            provider: "comeet",
+            board_token: "ZZ.001",
+            company_name: "Example Corp",
+            fetched: 0,
+            filtered_out: 0,
+            duplicate: 0,
+            created: 0,
+            over_limit: 0,
+            error_kind: "invalid_source",
+            error: "Comeet rejected the company uid or token (HTTP 400)",
+          },
+        ],
+      }),
+    }));
+    await ready();
+    await user.click(screen.getByRole("button", { name: "Find new jobs" }));
+    const table = await within(runRegion()).findByRole("table");
+    const row = within(table).getByRole("row", { name: /example corp/i });
+    expect(row).toHaveTextContent("Comeet · ZZ.001");
+    expect(row).toHaveTextContent("Invalid board");
   });
 });
 
