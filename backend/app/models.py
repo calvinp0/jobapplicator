@@ -59,6 +59,10 @@ APPLICATION_STATUSES = (
     "offer",
     "withdrawn",
 )
+# Job fit scoring: verdict vocabulary and requirement importance labels.
+FIT_VERDICTS = ("strong", "possible", "stretch", "skip")
+FIT_IMPORTANCE = ("required", "preferred")
+FIT_MAX_REASONS = 5
 DISCOVERY_RUN_TRIGGERS = ("manual", "scheduled")
 DISCOVERY_RUN_STATUSES = ("running", "completed", "failed")
 EMAIL_CLASSIFIED_STATUSES = (
@@ -184,6 +188,15 @@ class Job(Base):
     # as JSON text. NULL on pre-existing rows; always surfaced as list[str]
     # via the ``evidence_source_ids`` property below.
     evidence_selection: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    # Latest fit score (see ``app.job_fit``). ``fit_json`` holds the full
+    # result; the other three columns are copies kept for sorting and lists.
+    # All are NULL until the job has been scored.
+    fit_json: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    fit_score: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    fit_verdict: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
+    fit_scored_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_now)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_now, onupdate=_now
@@ -215,6 +228,11 @@ class Job(Base):
         except (TypeError, ValueError):
             return []
         return decoded if isinstance(decoded, list) else []
+
+    @property
+    def fit(self) -> Optional[Dict[str, Any]]:
+        """Decode ``fit_json`` into a dict, or ``None`` when absent or invalid."""
+        return _decode_json_object(self.fit_json)
 
 
 class MasterResume(Base):
