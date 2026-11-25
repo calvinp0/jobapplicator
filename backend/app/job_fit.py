@@ -14,8 +14,8 @@ Inputs
     out as it is, including the name, email, phone number and links in its
     header; nothing is stripped.
 
-    A candidate file that is missing, blank, or only a heading followed by
-    ``TODO`` lines is treated as not supplied: it is not sent and it is listed
+    A candidate file that is missing, blank, or only headings and ``TODO``
+    lines is treated as not supplied: it is not sent and it is listed
     in ``meta.skipped_inputs`` with the reason ``missing``, ``empty`` or
     ``placeholder``. A missing ``dealbreakers.md`` means no hard constraints
     and is not listed; a blank or placeholder one is listed. When the profile,
@@ -39,7 +39,10 @@ Master resume
        database rows; zero-byte and placeholder files do not count), that one.
     3. Otherwise no resume is sent. ``meta.skipped_inputs`` then lists
        ``master_resume`` with the reason ``no_default_selected`` when several
-       usable resumes exist, or ``missing`` when none does.
+       usable resumes exist. When none is usable the reason is ``missing`` if
+       there are no resume files or rows at all, else the reason they were
+       skipped (``empty``, ``placeholder`` or ``unreadable``; ``placeholder``
+       when they differ).
 
     ``meta.master_resume`` holds the file name only, never a folder.
 
@@ -119,7 +122,7 @@ MAX_MASTER_RESUME_CHARS = 12_000
 MAX_CANDIDATE_FILE_CHARS = 8_000
 MAX_DEALBREAKERS_CHARS = 3_000
 MAX_HEADER_FIELD_CHARS = 200
-# Caps above sum to 43000; the rest is the fixed instructions, the cut
+# Caps above sum to 43200; the rest is the fixed instructions, the cut
 # markers and the header lines.
 MAX_PROMPT_CHARS = 48_000
 
@@ -284,15 +287,14 @@ def _cap(name: str, text: str, limit: int, truncated: list[str]) -> str:
 def _unusable_reason(text: str) -> Optional[str]:
     """Return ``empty`` or ``placeholder`` for text with no real content.
 
-    Blank text is empty. Text that is only a heading, or whose every line
-    after an optional leading heading is a ``TODO`` note, is a placeholder.
-    Anything else is usable and gives ``None``.
+    Blank text is empty. Text that is only headings, or whose every line
+    outside the headings is a ``TODO`` note, is a placeholder. Anything else
+    is usable and gives ``None``.
     """
     lines = [line.strip() for line in text.splitlines() if line.strip()]
     if not lines:
         return REASON_EMPTY
-    if lines[0].startswith("#"):
-        lines = lines[1:]
+    lines = [line for line in lines if not line.startswith("#")]
     if not lines or all(_TODO_LINE_RE.match(line) for line in lines):
         return REASON_PLACEHOLDER
     return None
@@ -317,24 +319,24 @@ def _filesystem_resume(
 ) -> ResumeSelection:
     try:
         if record.absolute_path.stat().st_size == 0:
-            return ResumeSelection(name=record.name, skipped_reason=REASON_EMPTY)
+            return ResumeSelection(skipped_reason=REASON_EMPTY)
         text = master_resume_discovery.load_filesystem_master_resume_text(record)
     except Exception:
-        return ResumeSelection(name=record.name, skipped_reason=REASON_UNREADABLE)
+        return ResumeSelection(skipped_reason=REASON_UNREADABLE)
     reason = _unusable_reason(text)
     if reason:
-        return ResumeSelection(name=record.name, skipped_reason=reason)
+        return ResumeSelection(skipped_reason=reason)
     return ResumeSelection(name=record.name, text=text)
 
 
 def _database_resume(row: MasterResume) -> ResumeSelection:
     name = Path(row.source_path).name if row.source_path else row.name
     if row.name == DEMO_MASTER_RESUME_NAME:
-        return ResumeSelection(name=name, skipped_reason=REASON_PLACEHOLDER)
+        return ResumeSelection(skipped_reason=REASON_PLACEHOLDER)
     text = row.content_markdown or ""
     reason = _unusable_reason(text)
     if reason:
-        return ResumeSelection(name=name, skipped_reason=reason)
+        return ResumeSelection(skipped_reason=reason)
     return ResumeSelection(name=name, text=text)
 
 
@@ -370,24 +372,39 @@ def resolve_master_resume(
             return chosen
 
     usable: list[ResumeSelection] = []
-    for record in master_resume_discovery.list_filesystem_master_resumes(resumes_root):
-        if len(usable) > 1:
-            break
-        candidate = _filesystem_resume(record)
+    seen: set[str] = set()
+    candidates = (
+        _filesystem_resume(record)
+        for record in master_resume_discovery.list_filesystem_master_resumes(
+            resumes_root
+        )
+    )
+    for candidate in candidates:
         if candidate.text is not None:
             usable.append(candidate)
+            if len(usable) > 1:
+                break
+        elif candidate.skipped_reason:
+            seen.add(candidate.skipped_reason)
     if len(usable) < 2:
         rows = db.query(MasterResume).order_by(MasterResume.created_at.desc()).all()
         for row in rows:
-            if len(usable) > 1:
-                break
             candidate = _database_resume(row)
             if candidate.text is not None:
                 usable.append(candidate)
+                if len(usable) > 1:
+                    break
+            elif candidate.skipped_reason:
+                seen.add(candidate.skipped_reason)
     if len(usable) == 1:
         return usable[0]
+    if usable:
+        return ResumeSelection(skipped_reason=REASON_NO_DEFAULT)
+    if not seen:
+        return ResumeSelection(skipped_reason=REASON_MISSING)
+    # Files or rows exist but none has content; name the problem, not "missing".
     return ResumeSelection(
-        skipped_reason=REASON_NO_DEFAULT if usable else REASON_MISSING
+        skipped_reason=seen.pop() if len(seen) == 1 else REASON_PLACEHOLDER
     )
 
 
@@ -407,9 +424,9 @@ def load_inputs(
     """Read and cap the prompt inputs; raise :class:`JobFitInputError` if unusable.
 
     Only the three named candidate files are ever opened. ``resume`` is the
-    already chosen master resume; ``None`` means there is none.
+    already chosen master resume; ``None`` means there is none. The caller
+    has already checked the job has a description (:func:`_require_description`).
     """
-    _require_description(job)
     root = Path(
         candidate_root
         if candidate_root is not None
@@ -560,22 +577,11 @@ def fit_order(job_model: Any) -> list[Any]:
     ]
 
 
-def _resumes_root(
-    candidate_root: Optional[Path], master_resumes_root: Optional[Path]
-) -> Path:
-    if master_resumes_root is not None:
-        return Path(master_resumes_root)
-    if candidate_root is not None:
-        return Path(candidate_root) / "master_resumes"
-    return master_resume_discovery.default_master_resumes_root()
-
-
 def score_job(
     db: Session,
     job_id: str,
     *,
     candidate_root: Optional[Path] = None,
-    master_resumes_root: Optional[Path] = None,
 ) -> JobFit:
     """Score a job, store the result on it and return it.
 
@@ -590,9 +596,12 @@ def score_job(
     if dry_run:
         resume = ResumeSelection(skipped_reason=REASON_DRY_RUN)
     else:
-        resume = resolve_master_resume(
-            db, job, resumes_root=_resumes_root(candidate_root, master_resumes_root)
+        resumes_root = (
+            Path(candidate_root) / "master_resumes"
+            if candidate_root is not None
+            else master_resume_discovery.default_master_resumes_root()
         )
+        resume = resolve_master_resume(db, job, resumes_root=resumes_root)
     inputs = load_inputs(job, candidate_root=candidate_root, resume=resume)
     prompt = build_prompt(inputs)
 

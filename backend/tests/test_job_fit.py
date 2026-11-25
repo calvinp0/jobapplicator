@@ -731,6 +731,10 @@ def test_todo_profile_is_skipped_and_scoring_still_runs(
         ("# Heading\n\nTODO: x\n", "placeholder"),
         ("# Heading\n- TODO later\n", "placeholder"),
         ("# Heading\nTODO\nTODO: more\n", "placeholder"),
+        ("# Profile\n\n## Summary\nTODO: fill in", "placeholder"),
+        ("# Profile\n## Summary\nTODO\n## Experience\nTODO", "placeholder"),
+        ("# Profile\n## Summary\n## Experience\n", "placeholder"),
+        ("# Profile\n## Summary\nTODO\n## Experience\nReal text", None),
         ("# Heading\nReal text", None),
         ("# Heading\nTODO: x\nReal text", None),
         ("Todoist integration at Example Corp", None),
@@ -897,6 +901,37 @@ def test_zero_byte_docx_is_empty_not_unreadable(
     (resumes_dir(candidate_root) / "blank.docx").write_bytes(b"")
     job = make_job(fit_client)
     add_run(job["id"], fs_id(candidate_root, "blank.docx"), T0, tmp_path)
+    install(monkeypatch, fit_payload())
+
+    body = fit_client.post(f"/jobs/{job['id']}/score-fit").json()
+
+    assert {"input": "master_resume", "reason": "empty"} in skipped(body)
+
+
+def test_only_unusable_resumes_report_why_not_missing(
+    fit_client, monkeypatch, candidate_root
+):
+    clear_resumes(candidate_root)
+    folder = resumes_dir(candidate_root)
+    (folder / "empty_one.md").write_bytes(b"")
+    (folder / "todo_resume.md").write_text("# Resume\nTODO: write\n", encoding="utf-8")
+    job = make_job(fit_client)
+    install(monkeypatch, fit_payload())
+
+    body = fit_client.post(f"/jobs/{job['id']}/score-fit").json()
+
+    assert {"input": "master_resume", "reason": "placeholder"} in skipped(body)
+    assert {"input": "master_resume", "reason": "missing"} not in skipped(body)
+
+
+def test_only_zero_byte_resumes_report_empty(
+    fit_client, monkeypatch, candidate_root
+):
+    clear_resumes(candidate_root)
+    folder = resumes_dir(candidate_root)
+    (folder / "empty_one.md").write_bytes(b"")
+    (folder / "empty_two.md").write_bytes(b"")
+    job = make_job(fit_client)
     install(monkeypatch, fit_payload())
 
     body = fit_client.post(f"/jobs/{job['id']}/score-fit").json()

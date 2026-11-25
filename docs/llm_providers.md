@@ -569,9 +569,12 @@ Master resume choice, in order:
 2. Otherwise the only usable resume, counting files in the master resumes
    folder and database rows. Zero-byte files, placeholder files and the demo
    row do not count.
-3. Otherwise no resume is sent.
+3. Otherwise no resume is sent. With several usable resumes the reason is
+   `no_default_selected`. With none usable it is `missing` when the folder
+   and database hold no resume at all, else the reason they were skipped
+   (`empty`, `placeholder` or `unreadable`; `placeholder` when they differ).
 
-Skipped inputs: a candidate file that is missing, blank, or only a heading
+Skipped inputs: a candidate file that is missing, blank, or only headings
 and `TODO` lines is not sent. Scoring still runs when at least one of the
 profile, the skills inventory and the resume has content; when none has, the
 endpoint returns 422 `candidate_context_missing` and makes no call.
