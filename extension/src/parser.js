@@ -733,3 +733,141 @@ export function parseLinkedInJob({ document, url, selectedText } = {}) {
 function stripLinkedInTitleSuffix(title) {
   return title.replace(/\s*[|·]\s*LinkedIn\s*$/i, "").trim() || title;
 }
+
+// ---------------------------------------------------------------------------
+// Job pages beyond LinkedIn: Greenhouse, Lever, Ashby and any page carrying a
+// schema.org JobPosting JSON-LD block. Everything above this line is the
+// LinkedIn parser and is intentionally untouched.
+// ---------------------------------------------------------------------------
+
+import {
+  detectJobPlatform,
+  extractBoardJobId,
+  isCapturableUrl,
+} from "./ats_urls.js";
+import { cleanText } from "./html_text.js";
+import { readJobPostingJsonLd } from "./jsonld.js";
+import { parseSitePage } from "./site_parsers.js";
+
+export { isCapturableUrl };
+
+function pick(...candidates) {
+  for (const [value, source] of candidates) {
+    if (value) return { value, source };
+  }
+  return { value: null, source: null };
+}
+
+/**
+ * Parse the current page as a job posting.
+ *
+ * LinkedIn job URLs go through `parseLinkedInJob` unchanged. Every other
+ * http(s) page needs either a hosted Greenhouse/Lever/Ashby posting URL or a
+ * JobPosting JSON-LD block, and must yield a title or a description.
+ *
+ * @param {{ document: Document, url: string, selectedText?: string }} input
+ * @returns {object} the same payload shape as `parseLinkedInJob`
+ * @throws {Error} "Not a job page" when the page has no recognizable job content.
+ */
+export function parseJobPage({ document, url, selectedText } = {}) {
+  if (isLinkedInJobUrl(url)) {
+    return parseLinkedInJob({ document, url, selectedText });
+  }
+  if (!isCapturableUrl(url)) {
+    throw new Error("Not a job page");
+  }
+  const platform = detectJobPlatform(url);
+  const boardJobId = extractBoardJobId(url);
+  if (!document || typeof document.querySelector !== "function") {
+    throw new Error("parseJobPage requires a Document with querySelector");
+  }
+
+  const { posting, counts } = readJobPostingJsonLd(document);
+  if (platform === "company_site" && !posting) throw new Error("Not a job page");
+  if (platform !== "company_site" && !boardJobId && !posting) {
+    throw new Error("Not a job page");
+  }
+
+  const site = parseSitePage(platform, document);
+  const og_title = metaContent(document, 'meta[property="og:title"]');
+  const meta_description = metaContent(document, 'meta[name="description"]');
+  const page_title = documentTitle(document);
+
+  const ld = posting || {};
+  const dom = site || { matched_selectors: {} };
+  const ogTitleText = cleanText(document, og_title);
+  const docTitleText = cleanText(document, page_title);
+  const metaDescText = cleanText(document, meta_description, PAGE_TEXT_MAX_CHARS);
+
+  const titlePick = pick(
+    [ld.title, "jsonld"],
+    [dom.title, dom.matched_selectors.title],
+    [ogTitleText, "og:title"],
+    [docTitleText, "title"],
+  );
+  const company = pick(
+    [ld.company, "jsonld"],
+    [dom.company, dom.matched_selectors.company],
+  );
+  const location = pick(
+    [ld.location, "jsonld"],
+    [dom.location, dom.matched_selectors.location],
+  );
+  const description = pick(
+    [ld.description, "jsonld"],
+    [dom.description, dom.matched_selectors.description],
+    [metaDescText, "meta:description"],
+  );
+
+  if (!titlePick.value && !description.value) throw new Error("Not a job page");
+
+  const page_text = extractPageText(document);
+  const selected = typeof selectedText === "string" ? selectedText.trim() : "";
+  const selected_text = selected ? selected.slice(0, PAGE_TEXT_MAX_CHARS) : null;
+  const structured = (hit, fallbackSources) =>
+    Boolean(hit.value) && !fallbackSources.includes(hit.source);
+
+  const diagnostics = {
+    extractor: platform === "company_site" ? "jsonld" : platform,
+    platform,
+    selectors_matched: {
+      title: structured(titlePick, ["og:title", "title"]),
+      company: Boolean(company.value),
+      location: Boolean(location.value),
+      description: structured(description, ["meta:description"]),
+    },
+    matched_selectors: {
+      title: titlePick.source,
+      company: company.source,
+      location: location.source,
+      description: description.source,
+    },
+    fallbacks_used: {
+      og_title: titlePick.source === "og:title",
+      document_title: titlePick.source === "title",
+      meta_description: description.source === "meta:description",
+    },
+    jsonld: { ...counts, identifier: ld.identifier ?? null },
+    document_title: page_title,
+    body_text_length: page_text ? page_text.length : 0,
+    url_has_current_job_id: false,
+    has_selected_text: Boolean(selected_text),
+  };
+
+  return {
+    source_platform: platform,
+    capture_method: "browser_extension_current_page",
+    external_url: url,
+    external_job_id: boardJobId,
+    company: company.value,
+    title: titlePick.value,
+    location: location.value,
+    description_text: description.value || "",
+    application_method: "external",
+    raw_text: null,
+    page_title,
+    page_text,
+    selected_text,
+    diagnostics,
+  };
+}

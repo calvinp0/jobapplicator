@@ -2,7 +2,7 @@
   "manifest_version": 2,
   "name": "Job Application Cockpit — Current-Page Capture",
   "version": "0.1.0",
-  "description": "User-triggered current-page capture of LinkedIn job postings. Sends a normalized payload to the local job application cockpit backend.",
+  "description": "User-triggered current-page capture of job postings (LinkedIn, Greenhouse, Lever, Ashby and schema.org JobPosting pages). Sends a normalized payload to the local job application cockpit backend.",
   "browser_specific_settings": {
     "gecko": {
       "id": "jobapply-current-page-capture@localhost",
