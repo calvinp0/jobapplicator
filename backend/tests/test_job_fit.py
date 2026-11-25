@@ -807,7 +807,7 @@ def test_job_latest_run_resume_is_used(
     assert body["fit"]["meta"]["master_resume"] == "resume_b.md"
 
 
-def test_runs_of_other_jobs_do_not_select_a_resume(
+def test_last_used_resume_of_another_job_stands_in_for_a_default(
     fit_client, monkeypatch, candidate_root, tmp_path
 ):
     clear_resumes(candidate_root)
@@ -822,8 +822,29 @@ def test_runs_of_other_jobs_do_not_select_a_resume(
     body = fit_client.post(f"/jobs/{job['id']}/score-fit").json()
 
     prompt = fake.calls[0]["prompt"]
-    assert "SENTINEL-AAA" not in prompt and "SENTINEL-BBB" not in prompt
-    assert body["fit"]["meta"]["master_resume"] is None
+    assert "SENTINEL-AAA" in prompt and "SENTINEL-BBB" not in prompt
+    assert body["fit"]["meta"]["master_resume"] == "resume_a.md"
+    assert not [s for s in skipped(body) if s["input"] == "master_resume"]
+
+
+def test_unusable_last_used_resume_of_another_job_is_not_a_default(
+    fit_client, monkeypatch, candidate_root, tmp_path
+):
+    clear_resumes(candidate_root)
+    folder = resumes_dir(candidate_root)
+    (folder / "resume_a.md").write_text("# Resume\n\nTODO: write it", encoding="utf-8")
+    (folder / "resume_b.md").write_text("Resume B. SENTINEL-BBB", encoding="utf-8")
+    (folder / "resume_c.md").write_text("Resume C. SENTINEL-CCC", encoding="utf-8")
+    job = make_job(fit_client)
+    other = make_job(fit_client, external_url="https://example.com/jobs/2")
+    add_run(other["id"], fs_id(candidate_root, "resume_a.md"), T0, tmp_path)
+    fake = install(monkeypatch, fit_payload())
+
+    body = fit_client.post(f"/jobs/{job['id']}/score-fit").json()
+
+    prompt = fake.calls[0]["prompt"]
+    assert "SENTINEL-BBB" not in prompt and "SENTINEL-CCC" not in prompt
+    assert {"input": "master_resume", "reason": "no_default_selected"} in skipped(body)
 
 
 def test_database_resume_from_run_is_used(

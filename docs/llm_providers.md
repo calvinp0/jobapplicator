@@ -566,10 +566,13 @@ Master resume choice, in order:
 1. The resume attached to the job's most recent run, when it still exists.
    If that resume is empty, a placeholder or unreadable it is skipped and no
    other resume is substituted.
-2. Otherwise the only usable resume, counting files in the master resumes
+2. Otherwise the resume attached to the most recent run of any job, when it
+   still exists and has content. The resume last tailored from stands in for
+   a default, so a job can be scored before its first run.
+3. Otherwise the only usable resume, counting files in the master resumes
    folder and database rows. Zero-byte files, placeholder files and the demo
    row do not count.
-3. Otherwise no resume is sent. With several usable resumes the reason is
+4. Otherwise no resume is sent. With several usable resumes the reason is
    `no_default_selected`. With none usable it is `missing` when the folder
    and database hold no resume at all, else the reason they were skipped
    (`empty`, `placeholder` or `unreadable`; `placeholder` when they differ).

@@ -35,9 +35,13 @@ Master resume
        ``content_markdown`` is used. If that resume is empty, a placeholder
        or unreadable it is skipped with that reason and no other resume is
        substituted. The seeded demo row counts as a placeholder.
-    2. Otherwise, if exactly one usable resume exists (files plus non-demo
+    2. Otherwise the resume attached to the most recent run of any job, when
+       it resolves and has content: the resume the operator last tailored
+       from stands in for a default, so a job can be scored before its first
+       run.
+    3. Otherwise, if exactly one usable resume exists (files plus non-demo
        database rows; zero-byte and placeholder files do not count), that one.
-    3. Otherwise no resume is sent. ``meta.skipped_inputs`` then lists
+    4. Otherwise no resume is sent. ``meta.skipped_inputs`` then lists
        ``master_resume`` with the reason ``no_default_selected`` when several
        usable resumes exist. When none is usable the reason is ``missing`` if
        there are no resume files or rows at all, else the reason they were
@@ -370,6 +374,18 @@ def resolve_master_resume(
     if latest is not None:
         chosen = _resume_by_id(db, latest.master_resume_id, resumes_root)
         if chosen is not None:
+            return chosen
+
+    # No run for this job yet: the resume the operator last tailored from, on
+    # any job, stands in for a default. Only a usable one is taken.
+    last_used = (
+        db.query(ClaudeRun)
+        .order_by(ClaudeRun.created_at.desc(), ClaudeRun.id.desc())
+        .first()
+    )
+    if last_used is not None:
+        chosen = _resume_by_id(db, last_used.master_resume_id, resumes_root)
+        if chosen is not None and chosen.text is not None:
             return chosen
 
     usable: list[ResumeSelection] = []
