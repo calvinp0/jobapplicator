@@ -64,7 +64,7 @@ const LOCATION_FALLBACK_SELECTORS = [
 const LOCATION_NOISE_PATTERNS = [
   /^reposted\b/i,
   /^posted\b/i,
-  /^promoted$/i,
+  /^promoted\b/i,
   /^over\s+\d+\s+(?:people|applicants|connections)/i,
   /\bago\b/i,
   /\bclicked apply\b/i,
@@ -314,6 +314,85 @@ function normalizeMultiline(raw) {
     .map((line) => line.replace(INLINE_WS_RE, " ").trim())
     .filter((line) => line.length > 0)
     .join("\n");
+}
+
+// --- Hashed-class (SDUI) top card -------------------------------------------
+//
+// LinkedIn's /jobs/search-results/ page renders the top card with
+// content-hashed class names and no h1, so none of the class selectors above
+// match. What stays stable is structural: the title is a link to
+// /jobs/view/<id>, the company is a link to /company/..., and the location is
+// the first segment of the "place · posted · applicants" line that follows.
+// Job cards in the results list are marked with a componentkey and are never
+// read.
+const SDUI_JOB_CARD_SELECTOR = '[componentkey^="job-card-component-ref"]';
+const SDUI_TITLE_LINK_SELECTOR = 'a[href*="/jobs/view/"]';
+const SDUI_COMPANY_LINK_SELECTOR = 'a[href*="/company/"]';
+const SDUI_CARD_CLIMB_LIMIT = 12;
+const NODE_FOLLOWING = 4; // Node.DOCUMENT_POSITION_FOLLOWING
+
+function inlineText(node) {
+  return (node.textContent || "").replace(INLINE_WS_RE, " ").replace(/\s+/g, " ").trim();
+}
+
+// The detail pane's title link. When the URL names a job id the link must
+// point at that job; otherwise any job link outside the results list counts.
+function findSduiTitleLink(document, jobId) {
+  for (const link of document.querySelectorAll(SDUI_TITLE_LINK_SELECTOR)) {
+    if (link.closest(SDUI_JOB_CARD_SELECTOR)) continue;
+    const match = (link.getAttribute("href") || "").match(/\/jobs\/view\/(\d+)/);
+    if (!match) continue;
+    if (jobId && match[1] !== jobId) continue;
+    if (inlineText(link)) return link;
+  }
+  return null;
+}
+
+// Smallest ancestor of the title link that also holds a named company link:
+// the top card. Stops before any ancestor that contains the results list.
+function findSduiTopCard(titleLink) {
+  let node = titleLink.parentElement;
+  for (let depth = 0; node && depth < SDUI_CARD_CLIMB_LIMIT; depth += 1) {
+    if (node.querySelector(SDUI_JOB_CARD_SELECTOR)) return null;
+    for (const link of node.querySelectorAll(SDUI_COMPANY_LINK_SELECTOR)) {
+      if (inlineText(link)) return { card: node, companyLink: link };
+    }
+    node = node.parentElement;
+  }
+  return null;
+}
+
+function extractSduiTopCard(document, jobId) {
+  const titleLink = findSduiTitleLink(document, jobId);
+  if (!titleLink) return null;
+  const result = {
+    title: { text: inlineText(titleLink), selector: SDUI_TITLE_LINK_SELECTOR },
+    company: null,
+    location: null,
+  };
+  const top = findSduiTopCard(titleLink);
+  if (!top) return result;
+  result.company = {
+    text: inlineText(top.companyLink),
+    selector: SDUI_COMPANY_LINK_SELECTOR,
+  };
+  // The metadata line is the first paragraph after the title that mixes a
+  // place with timing/applicant chatter, e.g.
+  //   "Haifa, Haifa District, Israel · 1 day ago · Over 100 people clicked apply"
+  for (const para of top.card.querySelectorAll("p")) {
+    if (!(titleLink.compareDocumentPosition(para) & NODE_FOLLOWING)) continue;
+    const segments = inlineText(para)
+      .split("·")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (segments.length < 2 || !segments.some(isLocationNoise)) continue;
+    const place = segments.find((seg) => !isLocationNoise(seg));
+    if (place) {
+      result.location = { text: place, selector: `${SDUI_TITLE_LINK_SELECTOR} ~ p` };
+      break;
+    }
+  }
+  return result;
 }
 
 function extractTitle(document) {
@@ -644,13 +723,15 @@ export function parseLinkedInJob({ document, url, selectedText } = {}) {
   }
 
   const pane = findActivePane(document);
-  const titleHit = extractTitle(document);
-  const companyHit = extractCompany(document);
-  const locationHit = extractLocation(document);
+  const external_job_id = extractExternalJobId(url);
+  // Hashed-class top card: consulted only for fields the class selectors miss.
+  const sdui = extractSduiTopCard(document, external_job_id);
+  const titleHit = extractTitle(document) || (sdui && sdui.title);
+  const companyHit = extractCompany(document) || (sdui && sdui.company);
+  const locationHit = extractLocation(document) || (sdui && sdui.location);
   const descriptionHit = extractDescription(document);
   const application_method = detectApplicationMethod(document);
   const raw_text = extractRawText(document);
-  const external_job_id = extractExternalJobId(url);
 
   const og_title = metaContent(document, 'meta[property="og:title"]');
   const meta_description = metaContent(document, 'meta[name="description"]');
