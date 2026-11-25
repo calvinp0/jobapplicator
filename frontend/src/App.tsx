@@ -3,6 +3,7 @@ import { Layout } from "./layout/Layout";
 import { DashboardPage } from "./pages/DashboardPage";
 import { CapturesPage } from "./pages/CapturesPage";
 import { CaptureDetailPage } from "./pages/CaptureDetailPage";
+import { DiscoverPage } from "./pages/DiscoverPage";
 import { JobsPage } from "./pages/JobsPage";
 import { JobDetailPage } from "./pages/JobDetailPage";
 import { RunsPage } from "./pages/RunsPage";
@@ -22,6 +23,7 @@ export function App() {
         <Route index element={<DashboardPage />} />
         <Route path="/captures" element={<CapturesPage />} />
         <Route path="/captures/:captureId" element={<CaptureDetailPage />} />
+        <Route path="/discover" element={<DiscoverPage />} />
         <Route path="/jobs" element={<JobsPage />} />
         <Route path="/jobs/:jobId" element={<JobDetailPage />} />
         <Route path="/runs" element={<RunsPage />} />

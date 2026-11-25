@@ -733,13 +733,20 @@ button[type="submit"]:focus-visible {
   box-shadow: var(--focus-ring);
 }
 
+/* aria-disabled buttons stay focusable (busy or unavailable) and look the
+   same as the native :disabled state. */
 .ui-button:disabled,
+.ui-button[aria-disabled="true"],
 .button:disabled,
 button[type="submit"]:disabled,
 .run-actions button:disabled {
   opacity: 0.55;
   cursor: not-allowed;
   box-shadow: none;
+}
+
+.ui-button[aria-disabled="true"]:focus-visible {
+  box-shadow: var(--focus-ring);
 }
 
 .ui-button-sm {
@@ -4885,4 +4892,161 @@ fieldset.field legend {
 
 .setting-info-callout[hidden] {
   display: none;
+}
+
+/* ----- Discover page (task 175) ----- */
+
+.discover-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+/* A field is followed by its hint, so the gap sits after the hint. */
+.discover-page .field {
+  margin-bottom: var(--space-1);
+}
+
+.discover-hint {
+  margin: 0 0 var(--space-3);
+  font-size: 12.5px;
+}
+
+.discover-status {
+  margin: var(--space-2) 0;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.discover-status:empty {
+  margin: 0;
+}
+
+.discover-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+
+.discover-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.discover-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.discover-row:last-child {
+  border-bottom: none;
+}
+
+.discover-row-main {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+.discover-row-main p {
+  margin: 0 0 2px;
+}
+
+.discover-row-title {
+  font-size: 14px;
+}
+
+.discover-row-meta {
+  display: block;
+  font-size: 12.5px;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.discover-row-error {
+  font-size: 12.5px;
+  color: var(--danger-fg);
+  overflow-wrap: anywhere;
+}
+
+.discover-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.discover-row-actions .field-inline {
+  margin-bottom: 0;
+}
+
+.discover-table-wrap {
+  margin-top: var(--space-3);
+  overflow-x: auto;
+}
+
+.discover-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+/* Board names and tokens wrap between words, not inside them. */
+.discover-table .discover-row-meta {
+  overflow-wrap: normal;
+}
+
+.discover-table .status-badge {
+  margin-left: 0;
+}
+
+.discover-table caption {
+  text-align: left;
+  padding-bottom: var(--space-2);
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+.discover-table th,
+.discover-table td {
+  padding: 8px 10px;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.discover-table thead th {
+  background: var(--surface-muted);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+}
+
+.discover-table tfoot th,
+.discover-table tfoot td {
+  font-weight: 700;
+  border-top: 1px solid var(--border-strong);
+  border-bottom: none;
+}
+
+.discover-page a:focus-visible,
+.discover-page input[type="checkbox"]:focus-visible,
+.discover-page h3:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Links are underlined so they do not rely on colour alone. */
+.discover-page a:not(.ui-button) {
+  text-decoration: underline;
 }

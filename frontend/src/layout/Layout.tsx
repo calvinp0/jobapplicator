@@ -20,6 +20,7 @@ const TRACK_GROUP: NavGroup = {
   label: "Track",
   items: [
     { to: "/", label: "Dashboard", hint: "Overview" },
+    { to: "/discover", label: "Discover", hint: "Watched boards" },
     { to: "/jobs", label: "Jobs", hint: "Confirmed roles" },
     { to: "/applications", label: "Applications", hint: "Status + email" },
   ],
@@ -51,7 +52,7 @@ const CONFIGURE_GROUP: NavGroup = {
 };
 
 // Routes that benefit from the wider content shell (dashboards / data tables).
-const WIDE_PATHS = ["/applications", "/runs", "/jobs", "/"];
+const WIDE_PATHS = ["/applications", "/runs", "/jobs", "/discover", "/"];
 
 function isWidePath(pathname: string): boolean {
   if (pathname === "/") return true;

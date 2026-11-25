@@ -1,0 +1,1243 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+
+import type { DiscoveryFilters, DiscoverySource } from "../api";
+import { DiscoverPage } from "../pages/DiscoverPage";
+
+// ---------------------------------------------------------------------------
+// In-test fake backend. Every request is routed on method + pathname and
+// recorded. Anything that is not routed throws, so no test can reach a real
+// host (and in particular can never start a real discovery run).
+// ---------------------------------------------------------------------------
+
+interface Call {
+  method: string;
+  path: string;
+  body: unknown;
+}
+
+interface Reply {
+  status: number;
+  body?: unknown;
+}
+
+type Handler = (call: Call) => Reply | Promise<Reply>;
+
+function source(over: Partial<DiscoverySource> = {}): DiscoverySource {
+  return {
+    id: "src-1",
+    provider: "greenhouse",
+    board_token: "example-co",
+    company_name: "Example Corp",
+    enabled: true,
+    last_polled_at: null,
+    last_error: null,
+    created_at: "2025-01-01T00:00:00Z",
+    updated_at: "2025-01-01T00:00:00Z",
+    ...over,
+  };
+}
+
+function capture(over: Record<string, unknown> = {}) {
+  return {
+    id: "cap-1",
+    source_platform: "greenhouse",
+    capture_method: "ats_board_poll",
+    external_url: "https://example.com/jobs/1",
+    source_url: "https://example.com/jobs/1",
+    canonical_url: "https://example.com/jobs/1",
+    external_job_id: "1",
+    company: "Example Corp",
+    title: "Senior Engineer",
+    location: "Boston, MA",
+    description_text: "Build things.",
+    application_method: "external",
+    raw_text: null,
+    captured_at: "2025-03-01T10:00:00Z",
+    user_confirmed: false,
+    dismissed_at: null as string | null,
+    created_at: "2025-03-01T10:00:00Z",
+    job_id: null,
+    ...over,
+  };
+}
+
+const DEFAULT_FILTERS: DiscoveryFilters = {
+  include_keywords: [],
+  exclude_keywords: [],
+  locations: [],
+  remote_ok: true,
+  max_new_per_run: 50,
+};
+
+function emptyRun(over: Record<string, unknown> = {}) {
+  return {
+    id: "run-1",
+    trigger: "manual",
+    status: "completed",
+    started_at: "2025-03-01T10:00:00Z",
+    finished_at: "2025-03-01T10:00:05Z",
+    source_results: [],
+    totals: {
+      fetched: 0,
+      filtered_out: 0,
+      duplicate: 0,
+      created: 0,
+      over_limit: 0,
+      sources: 0,
+      errors: 0,
+    },
+    ...over,
+  };
+}
+
+function makeBackend(
+  init: {
+    sources?: DiscoverySource[];
+    filters?: DiscoveryFilters;
+    captures?: ReturnType<typeof capture>[];
+  } = {},
+) {
+  const state = {
+    sources: init.sources ?? [],
+    filters: init.filters ?? { ...DEFAULT_FILTERS },
+    captures: init.captures ?? [],
+  };
+  const calls: Call[] = [];
+  const overrides: Array<{ method: string; pattern: RegExp; handler: Handler }> =
+    [];
+
+  const defaults: Array<{ method: string; pattern: RegExp; handler: Handler }> = [
+    {
+      method: "GET",
+      pattern: /^\/discovery\/sources$/,
+      handler: () => ({ status: 200, body: state.sources }),
+    },
+    {
+      method: "POST",
+      pattern: /^\/discovery\/sources$/,
+      handler: (call) => {
+        const body = call.body as { board_url: string; company_name?: string };
+        const token = body.board_url.split("/").filter(Boolean).pop() ?? "x";
+        const created = source({
+          id: `src-${state.sources.length + 1}`,
+          board_token: token,
+          company_name: body.company_name ?? token,
+        });
+        state.sources = [...state.sources, created];
+        return { status: 201, body: created };
+      },
+    },
+    {
+      method: "PATCH",
+      pattern: /^\/discovery\/sources\/[^/]+$/,
+      handler: (call) => {
+        const id = call.path.split("/").pop();
+        const patch = call.body as Partial<DiscoverySource>;
+        state.sources = state.sources.map((s) =>
+          s.id === id ? { ...s, ...patch } : s,
+        );
+        return { status: 200, body: state.sources.find((s) => s.id === id) };
+      },
+    },
+    {
+      method: "DELETE",
+      pattern: /^\/discovery\/sources\/[^/]+$/,
+      handler: (call) => {
+        const id = call.path.split("/").pop();
+        state.sources = state.sources.filter((s) => s.id !== id);
+        return { status: 204 };
+      },
+    },
+    {
+      method: "GET",
+      pattern: /^\/discovery\/filters$/,
+      handler: () => ({ status: 200, body: state.filters }),
+    },
+    {
+      method: "PUT",
+      pattern: /^\/discovery\/filters$/,
+      handler: (call) => {
+        state.filters = call.body as DiscoveryFilters;
+        return { status: 200, body: state.filters };
+      },
+    },
+    {
+      method: "POST",
+      pattern: /^\/discovery\/run$/,
+      handler: () => ({ status: 201, body: emptyRun() }),
+    },
+    {
+      method: "GET",
+      pattern: /^\/captures$/,
+      handler: () => ({ status: 200, body: state.captures }),
+    },
+    {
+      method: "POST",
+      pattern: /^\/captures\/[^/]+\/confirm$/,
+      handler: (call) => {
+        const id = call.path.split("/")[2];
+        state.captures = state.captures.map((c) =>
+          c.id === id ? { ...c, user_confirmed: true } : c,
+        );
+        return { status: 201, body: { id: `job-for-${id}`, title: "Job" } };
+      },
+    },
+    {
+      method: "POST",
+      pattern: /^\/captures\/[^/]+\/dismiss$/,
+      handler: (call) => {
+        const id = call.path.split("/")[2];
+        state.captures = state.captures.map((c) =>
+          c.id === id ? { ...c, dismissed_at: "2025-03-02T00:00:00Z" } : c,
+        );
+        return { status: 200, body: state.captures.find((c) => c.id === id) };
+      },
+    },
+  ];
+
+  const fetchStub = vi.fn(
+    async (input: RequestInfo | URL, initArg?: RequestInit) => {
+      const url = new URL(String(input));
+      const method = (initArg?.method ?? "GET").toUpperCase();
+      const raw = typeof initArg?.body === "string" ? initArg.body : undefined;
+      const call: Call = {
+        method,
+        path: url.pathname,
+        body: raw === undefined ? undefined : JSON.parse(raw),
+      };
+      calls.push(call);
+      const match = [...overrides, ...defaults].find(
+        (r) => r.method === method && r.pattern.test(url.pathname),
+      );
+      if (!match) {
+        throw new Error(`Unexpected request: ${method} ${url.pathname}`);
+      }
+      const reply = await match.handler(call);
+      return new Response(
+        reply.status === 204 ? null : JSON.stringify(reply.body ?? null),
+        { status: reply.status },
+      );
+    },
+  );
+
+  return {
+    state,
+    calls,
+    fetchStub,
+    on(method: string, pattern: RegExp, handler: Handler) {
+      overrides.unshift({ method, pattern, handler });
+    },
+    callsTo(method: string, pattern: RegExp) {
+      return calls.filter((c) => c.method === method && pattern.test(c.path));
+    },
+  };
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((res) => {
+    resolve = res;
+  });
+  return { promise, resolve };
+}
+
+function setup(
+  init?: Parameters<typeof makeBackend>[0],
+  configure?: (backend: ReturnType<typeof makeBackend>) => void,
+) {
+  const backend = makeBackend(init);
+  configure?.(backend);
+  vi.stubGlobal("fetch", backend.fetchStub);
+  const user = userEvent.setup();
+  const view = render(
+    <MemoryRouter initialEntries={["/discover"]}>
+      <Routes>
+        <Route path="/discover" element={<DiscoverPage />} />
+        <Route
+          path="/captures/:captureId"
+          element={<div data-testid="capture-detail">capture detail</div>}
+        />
+        <Route
+          path="/jobs/:jobId"
+          element={<div data-testid="job-landing">job page</div>}
+        />
+      </Routes>
+    </MemoryRouter>,
+  );
+  return { backend, user, ...view };
+}
+
+async function ready() {
+  await screen.findByRole("heading", { level: 2, name: "Discover" });
+  // Wait for the three initial loads to settle.
+  await waitFor(() =>
+    expect(screen.queryAllByText(/loading/i)).toHaveLength(0),
+  );
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+beforeEach(() => {
+  vi.restoreAllMocks();
+});
+
+// ---------------------------------------------------------------------------
+
+describe("DiscoverPage structure", () => {
+  it("has a page heading, named section regions and labelled inputs", async () => {
+    setup({ sources: [source()] });
+    await ready();
+
+    for (const name of [
+      "Watched boards",
+      "Filters",
+      "Find new jobs",
+      "Jobs to review",
+    ]) {
+      const region = screen.getByRole("region", { name });
+      expect(
+        within(region).getByRole("heading", { level: 3, name }),
+      ).toBeInTheDocument();
+    }
+
+    // Every text input / textarea has an accessible name.
+    for (const el of [
+      ...screen.getAllByRole("textbox"),
+      ...screen.getAllByRole("checkbox"),
+    ]) {
+      expect(el).toHaveAccessibleName();
+    }
+    expect(screen.getByLabelText("Board URL")).toBeInTheDocument();
+    expect(screen.getByLabelText(/company name/i)).toBeInTheDocument();
+    expect(screen.getByLabelText("Include keywords")).toBeInTheDocument();
+    expect(screen.getByLabelText("Exclude keywords")).toBeInTheDocument();
+    expect(screen.getByLabelText("Locations")).toBeInTheDocument();
+  });
+});
+
+describe("empty states", () => {
+  it("tells the user to add a company board first in every section", async () => {
+    setup();
+    await ready();
+
+    const watch = screen.getByRole("region", { name: "Watched boards" });
+    expect(within(watch).getByText(/no company boards yet/i)).toBeInTheDocument();
+    expect(within(watch).getByText(/add a company board/i)).toBeInTheDocument();
+
+    const run = screen.getByRole("region", { name: "Find new jobs" });
+    const button = within(run).getByRole("button", { name: /find new jobs/i });
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    expect(within(run).getByText(/add a company board first/i)).toBeInTheDocument();
+
+    const inbox = screen.getByRole("region", { name: "Jobs to review" });
+    expect(within(inbox).getByText(/nothing to review yet/i)).toBeInTheDocument();
+    expect(within(inbox).getByText(/add a company board/i)).toBeInTheDocument();
+  });
+
+  it("does not post a run from the unavailable button", async () => {
+    const { backend, user } = setup();
+    await ready();
+    await user.click(screen.getByRole("button", { name: /find new jobs/i }));
+    expect(backend.callsTo("POST", /\/discovery\/run$/)).toHaveLength(0);
+  });
+
+  it("explains when every board is paused", async () => {
+    setup({ sources: [source({ enabled: false })] });
+    await ready();
+    const run = screen.getByRole("region", { name: "Find new jobs" });
+    expect(within(run).getByText(/all boards are paused/i)).toBeInTheDocument();
+    expect(
+      within(run).getByRole("button", { name: /find new jobs/i }),
+    ).toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("shows the checked-for-jobs copy in the inbox once boards exist", async () => {
+    setup({ sources: [source()] });
+    await ready();
+    const inbox = screen.getByRole("region", { name: "Jobs to review" });
+    expect(within(inbox).getByText(/no new jobs to review/i)).toBeInTheDocument();
+  });
+});
+
+describe("watchlist", () => {
+  it("shows each board with its last check, error and paused state as text", async () => {
+    setup({
+      sources: [
+        source({ last_polled_at: "2025-03-01T10:00:00Z" }),
+        source({
+          id: "src-2",
+          board_token: "example-labs",
+          company_name: "Example Labs",
+          provider: "lever",
+          enabled: false,
+          last_error: "Board not found",
+        }),
+      ],
+    });
+    await ready();
+    const watch = screen.getByRole("region", { name: "Watched boards" });
+    expect(within(watch).getByText(/last checked/i)).toBeInTheDocument();
+    expect(within(watch).getByText(/not checked yet/i)).toBeInTheDocument();
+    expect(within(watch).getByText("Board not found")).toBeInTheDocument();
+    expect(within(watch).getByText("Paused")).toBeInTheDocument();
+    expect(within(watch).getByText(/lever · example-labs/i)).toBeInTheDocument();
+  });
+
+  it("adds a board from a pasted URL and announces it", async () => {
+    const { backend, user } = setup();
+    await ready();
+
+    await user.type(
+      screen.getByLabelText("Board URL"),
+      "https://boards.greenhouse.io/example-co",
+    );
+    await user.click(screen.getByRole("button", { name: "Add board" }));
+
+    await screen.findByRole("checkbox", { name: /include example-co in runs/i });
+    const posts = backend.callsTo("POST", /\/discovery\/sources$/);
+    expect(posts).toHaveLength(1);
+    expect(posts[0].body).toEqual({
+      board_url: "https://boards.greenhouse.io/example-co",
+    });
+    expect(screen.getByLabelText("Board URL")).toHaveValue("");
+    expect(screen.getByText("Added example-co.")).toBeInTheDocument();
+  });
+
+  it("sends the company name only when one is typed", async () => {
+    const { backend, user } = setup();
+    await ready();
+    await user.type(
+      screen.getByLabelText("Board URL"),
+      "https://boards.greenhouse.io/example-co",
+    );
+    await user.type(screen.getByLabelText(/company name/i), "Example Corp");
+    await user.click(screen.getByRole("button", { name: "Add board" }));
+    await screen.findByRole("checkbox", { name: /include example corp in runs/i });
+    expect(backend.callsTo("POST", /\/discovery\/sources$/)[0].body).toEqual({
+      board_url: "https://boards.greenhouse.io/example-co",
+      company_name: "Example Corp",
+    });
+  });
+
+  it("shows the backend message for a 422 and keeps the typed value", async () => {
+    const { backend, user } = setup();
+    backend.on("POST", /^\/discovery\/sources$/, () => ({
+      status: 422,
+      body: {
+        detail: {
+          message:
+            "Unsupported board URL; supported providers: greenhouse, lever, ashby",
+        },
+      },
+    }));
+    await ready();
+    const input = screen.getByLabelText("Board URL");
+    await user.type(input, "https://example.com/careers");
+    await user.click(screen.getByRole("button", { name: "Add board" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(
+      "Unsupported board URL; supported providers: greenhouse, lever, ashby",
+    );
+    expect(input).toHaveAttribute("aria-invalid", "true");
+    expect(input).toHaveValue("https://example.com/careers");
+    expect(input).toHaveFocus();
+  });
+
+  it("shows the backend message for a duplicate board (409)", async () => {
+    const { backend, user } = setup({ sources: [source()] });
+    backend.on("POST", /^\/discovery\/sources$/, () => ({
+      status: 409,
+      body: {
+        detail: {
+          message: "Source already exists for this provider and board_token",
+          provider: "greenhouse",
+          board_token: "example-co",
+        },
+      },
+    }));
+    await ready();
+    await user.type(
+      screen.getByLabelText("Board URL"),
+      "https://boards.greenhouse.io/example-co",
+    );
+    await user.click(screen.getByRole("button", { name: "Add board" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Source already exists for this provider and board_token",
+    );
+    expect(screen.getByLabelText("Board URL")).toHaveAttribute(
+      "aria-invalid",
+      "true",
+    );
+  });
+
+  it("does not send a request for an empty URL", async () => {
+    const { backend, user } = setup();
+    await ready();
+    await user.click(screen.getByRole("button", { name: "Add board" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/board url/i);
+    expect(backend.callsTo("POST", /\/discovery\/sources$/)).toHaveLength(0);
+  });
+
+  it("toggles a board with exactly {enabled} and shows Paused", async () => {
+    const { backend, user } = setup({ sources: [source()] });
+    await ready();
+    await user.click(
+      screen.getByRole("checkbox", { name: "Include Example Corp in runs" }),
+    );
+    await screen.findByText("Paused");
+    const patches = backend.callsTo("PATCH", /\/discovery\/sources\/src-1$/);
+    expect(patches).toHaveLength(1);
+    expect(patches[0].body).toEqual({ enabled: false });
+    expect(
+      screen.getByRole("checkbox", { name: "Include Example Corp in runs" }),
+    ).not.toBeChecked();
+  });
+
+  it("keeps the checkbox state and shows the message when a toggle fails", async () => {
+    const { backend, user } = setup({ sources: [source()] });
+    backend.on("PATCH", /^\/discovery\/sources\/[^/]+$/, () => ({
+      status: 404,
+      body: { detail: { message: "Discovery source not found" } },
+    }));
+    await ready();
+    await user.click(
+      screen.getByRole("checkbox", { name: "Include Example Corp in runs" }),
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Discovery source not found",
+    );
+    expect(
+      screen.getByRole("checkbox", { name: "Include Example Corp in runs" }),
+    ).toBeChecked();
+    expect(screen.queryByText("Paused")).not.toBeInTheDocument();
+  });
+
+  it("removes a board, announces it and moves focus to the next row", async () => {
+    const { backend, user } = setup({
+      sources: [
+        source(),
+        source({
+          id: "src-2",
+          board_token: "example-labs",
+          company_name: "Example Labs",
+        }),
+      ],
+    });
+    await ready();
+    await user.click(
+      screen.getByRole("button", { name: "Remove Example Corp from watchlist" }),
+    );
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("checkbox", { name: /include example corp in runs/i }),
+      ).not.toBeInTheDocument(),
+    );
+    expect(backend.callsTo("DELETE", /\/discovery\/sources\/src-1$/)).toHaveLength(
+      1,
+    );
+    expect(
+      screen.getByText("Removed Example Corp. Jobs it already found are kept."),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("checkbox", { name: "Include Example Labs in runs" }),
+    ).toHaveFocus();
+  });
+
+  it("moves focus to the previous row, then the URL input, as the list empties", async () => {
+    const { user } = setup({
+      sources: [
+        source(),
+        source({
+          id: "src-2",
+          board_token: "example-labs",
+          company_name: "Example Labs",
+        }),
+      ],
+    });
+    await ready();
+    await user.click(
+      screen.getByRole("button", { name: "Remove Example Labs from watchlist" }),
+    );
+    await waitFor(() =>
+      expect(
+        screen.getByRole("checkbox", { name: "Include Example Corp in runs" }),
+      ).toHaveFocus(),
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Remove Example Corp from watchlist" }),
+    );
+    await waitFor(() =>
+      expect(screen.getByLabelText("Board URL")).toHaveFocus(),
+    );
+    expect(screen.getByText(/no company boards yet/i)).toBeInTheDocument();
+  });
+});
+
+describe("filters", () => {
+  it("loads the stored filters into labelled fields", async () => {
+    setup({
+      filters: {
+        include_keywords: ["python", "backend"],
+        exclude_keywords: ["intern"],
+        locations: ["Boston, MA"],
+        remote_ok: false,
+        max_new_per_run: 7,
+      },
+    });
+    await ready();
+    expect(screen.getByLabelText("Include keywords")).toHaveValue(
+      "python\nbackend",
+    );
+    expect(screen.getByLabelText("Exclude keywords")).toHaveValue("intern");
+    expect(screen.getByLabelText("Locations")).toHaveValue("Boston, MA");
+    expect(screen.getByLabelText(/include remote jobs/i)).not.toBeChecked();
+    expect(screen.getByText(/up to 7 new jobs per run/i)).toBeInTheDocument();
+  });
+
+  it("saves the whole record, trimming lines and keeping max_new_per_run", async () => {
+    const { backend, user } = setup({
+      filters: {
+        include_keywords: ["python"],
+        exclude_keywords: [],
+        locations: [],
+        remote_ok: true,
+        max_new_per_run: 7,
+      },
+    });
+    await ready();
+
+    const include = screen.getByLabelText("Include keywords");
+    await user.clear(include);
+    await user.type(include, "engineer{Enter}  {Enter} senior ");
+    const locations = screen.getByLabelText("Locations");
+    await user.type(locations, "Boston, MA");
+    await user.click(screen.getByLabelText(/include remote jobs/i));
+    await user.click(screen.getByRole("button", { name: "Save filters" }));
+
+    await screen.findByText("Filters saved.");
+    const puts = backend.callsTo("PUT", /\/discovery\/filters$/);
+    expect(puts).toHaveLength(1);
+    expect(puts[0].body).toEqual({
+      include_keywords: ["engineer", "senior"],
+      exclude_keywords: [],
+      locations: ["Boston, MA"],
+      remote_ok: false,
+      max_new_per_run: 7,
+    });
+  });
+
+  it("shows a validation message when saving is rejected", async () => {
+    const { backend, user } = setup();
+    backend.on("PUT", /^\/discovery\/filters$/, () => ({
+      status: 422,
+      body: { detail: [{ msg: "Input should be greater than or equal to 1" }] },
+    }));
+    await ready();
+    await user.click(screen.getByRole("button", { name: "Save filters" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Input should be greater than or equal to 1",
+    );
+  });
+
+  it("cannot overwrite the stored filters when they failed to load", async () => {
+    const { backend, user } = setup(undefined, (b) =>
+      b.on("GET", /^\/discovery\/filters$/, () => ({
+        status: 500,
+        body: { detail: "boom" },
+      })),
+    );
+    await ready();
+    const region = screen.getByRole("region", { name: "Filters" });
+    expect(await within(region).findByRole("alert")).toHaveTextContent("boom");
+    const save = within(region).getByRole("button", { name: "Save filters" });
+    expect(save).toHaveAttribute("aria-disabled", "true");
+    await user.click(save);
+    expect(backend.callsTo("PUT", /\/discovery\/filters$/)).toHaveLength(0);
+  });
+});
+
+describe("run discovery", () => {
+  const twoSources = [
+    source({ last_polled_at: null }),
+    source({
+      id: "src-2",
+      board_token: "example-labs",
+      company_name: "Example Labs",
+    }),
+  ];
+
+  it("shows a busy state, sends one request, then the per-board summary", async () => {
+    const { backend, user } = setup({ sources: twoSources });
+    const gate = deferred<Reply>();
+    backend.on("POST", /^\/discovery\/run$/, () => gate.promise);
+    await ready();
+
+    const run = screen.getByRole("region", { name: "Find new jobs" });
+    await user.click(within(run).getByRole("button", { name: "Find new jobs" }));
+
+    const busy = await within(run).findByRole("button", {
+      name: /finding new jobs/i,
+    });
+    expect(busy).toHaveAttribute("aria-disabled", "true");
+    expect(busy).toHaveFocus();
+    expect(run.querySelector('[aria-busy="true"]')).not.toBeNull();
+    // The wait message and any error are announced from outside the busy
+    // subtree, so assistive technology does not hold them back.
+    expect(run.querySelector('[aria-busy="true"] [role="status"]')).toBeNull();
+    expect(run.querySelector('[aria-busy="true"] [role="alert"]')).toBeNull();
+    expect(
+      within(run).getByText(/checking 2 boards\. this can take a minute/i),
+    ).toBeInTheDocument();
+
+    await user.click(busy);
+    expect(backend.callsTo("POST", /\/discovery\/run$/)).toHaveLength(1);
+
+    // The backend files a new posting while the run is in flight.
+    backend.state.captures = [
+      capture({ id: "cap-new", title: "Platform Engineer" }),
+    ];
+    backend.state.sources = twoSources.map((s) => ({
+      ...s,
+      last_polled_at: "2025-03-01T10:00:05Z",
+    }));
+    const sourcesBefore = backend.callsTo("GET", /\/discovery\/sources$/).length;
+    const capturesBefore = backend.callsTo("GET", /^\/captures$/).length;
+
+    gate.resolve({
+      status: 201,
+      body: emptyRun({
+        source_results: [
+          {
+            source_id: "src-1",
+            provider: "greenhouse",
+            board_token: "example-co",
+            company_name: "Example Corp",
+            fetched: 5,
+            filtered_out: 2,
+            duplicate: 1,
+            created: 2,
+            over_limit: 0,
+            error_kind: null,
+            error: null,
+          },
+          {
+            source_id: "src-2",
+            provider: "greenhouse",
+            board_token: "example-labs",
+            company_name: "Example Labs",
+            fetched: 0,
+            filtered_out: 0,
+            duplicate: 0,
+            created: 0,
+            over_limit: 0,
+            error_kind: "not_found",
+            error: "Board example-labs returned HTTP 404",
+          },
+        ],
+        totals: {
+          fetched: 5,
+          filtered_out: 2,
+          duplicate: 1,
+          created: 2,
+          over_limit: 0,
+          sources: 2,
+          errors: 1,
+        },
+      }),
+    });
+
+    await within(run).findByRole("table");
+    const table = within(run).getByRole("table");
+    expect(
+      within(table).getAllByRole("columnheader").map((h) => h.textContent),
+    ).toEqual([
+      "Board",
+      "Found",
+      "Filtered out",
+      "Already seen",
+      "New",
+      "Over limit",
+      "Result",
+    ]);
+
+    // The table scrolls sideways on narrow screens, so its wrapper is a named,
+    // focusable region.
+    const tableRegion = within(run).getByRole("region", { name: "Results by board" });
+    expect(tableRegion).toHaveAttribute("tabindex", "0");
+    expect(tableRegion).toContainElement(table);
+
+    const okRow = within(table).getByRole("row", { name: /example corp/i });
+    expect(
+      within(okRow).getAllByRole("cell").map((c) => c.textContent),
+    ).toEqual(expect.arrayContaining(["5", "2", "1"]));
+
+    const errRow = within(table).getByRole("row", { name: /example labs/i });
+    expect(errRow).toHaveTextContent(/board not found/i);
+    expect(errRow).toHaveTextContent("Board example-labs returned HTTP 404");
+
+    const totals = within(table).getByRole("row", { name: /total/i });
+    expect(totals).toHaveTextContent("5");
+
+    expect(
+      within(run).getByText(
+        "Found 2 new jobs from 2 boards; 1 board had an error.",
+      ),
+    ).toBeInTheDocument();
+
+    // Sources and captures were fetched again, and the posting is in the inbox.
+    await waitFor(() => {
+      expect(backend.callsTo("GET", /\/discovery\/sources$/).length).toBe(
+        sourcesBefore + 1,
+      );
+      expect(backend.callsTo("GET", /^\/captures$/).length).toBe(
+        capturesBefore + 1,
+      );
+    });
+    const inbox = screen.getByRole("region", { name: "Jobs to review" });
+    expect(await within(inbox).findByText("Platform Engineer")).toBeInTheDocument();
+
+    // The button is usable again.
+    expect(
+      within(run).getByRole("button", { name: "Find new jobs" }),
+    ).not.toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("shows the backend message when a run is already in progress (409)", async () => {
+    const { backend, user } = setup({ sources: twoSources });
+    backend.on("POST", /^\/discovery\/run$/, () => ({
+      status: 409,
+      body: {
+        detail: {
+          message: "A discovery run is already in progress",
+          run_id: "run-1",
+        },
+      },
+    }));
+    await ready();
+    await user.click(screen.getByRole("button", { name: "Find new jobs" }));
+    const run = screen.getByRole("region", { name: "Find new jobs" });
+    expect(await within(run).findByRole("alert")).toHaveTextContent(
+      "A discovery run is already in progress",
+    );
+    expect(
+      within(run).getByRole("button", { name: "Find new jobs" }),
+    ).not.toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("shows a stopped-early alert for a failed run (HTTP 201)", async () => {
+    const { backend, user } = setup({ sources: twoSources });
+    backend.on("POST", /^\/discovery\/run$/, () => ({
+      status: 201,
+      body: emptyRun({ status: "failed" }),
+    }));
+    await ready();
+    await user.click(screen.getByRole("button", { name: "Find new jobs" }));
+    const run = screen.getByRole("region", { name: "Find new jobs" });
+    expect(await within(run).findByRole("alert")).toHaveTextContent(
+      /run stopped early/i,
+    );
+  });
+
+  it("ignores the result when the page is left mid-run", async () => {
+    const { backend, user, unmount } = setup({ sources: twoSources });
+    const gate = deferred<Reply>();
+    backend.on("POST", /^\/discovery\/run$/, () => gate.promise);
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    await ready();
+    await user.click(screen.getByRole("button", { name: "Find new jobs" }));
+    await screen.findByRole("button", { name: /finding new jobs/i });
+    unmount();
+    const before = backend.calls.length;
+    gate.resolve({ status: 201, body: emptyRun() });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(backend.calls.length).toBe(before);
+    expect(errors).not.toHaveBeenCalled();
+  });
+});
+
+describe("inbox", () => {
+  it("lists only unconfirmed, undismissed discovered captures, newest first", async () => {
+    setup({
+      sources: [source()],
+      captures: [
+        capture({
+          id: "ext",
+          title: "Extension Role",
+          capture_method: "browser_extension_current_page",
+        }),
+        capture({ id: "done", title: "Confirmed Role", user_confirmed: true }),
+        capture({
+          id: "gone",
+          title: "Dismissed Role",
+          dismissed_at: "2025-03-02T00:00:00Z",
+        }),
+        // Naive SQLite-style timestamp (no zone) is older.
+        capture({
+          id: "old",
+          title: "Older Role",
+          captured_at: "2025-03-01 08:00:00",
+        }),
+        capture({
+          id: "new",
+          title: "Newer Role",
+          captured_at: "2025-03-01T12:00:00Z",
+        }),
+      ],
+    });
+    await ready();
+    const inbox = screen.getByRole("region", { name: "Jobs to review" });
+    const items = within(inbox).getAllByRole("listitem");
+    expect(items).toHaveLength(2);
+    expect(items[0]).toHaveTextContent("Newer Role");
+    expect(items[1]).toHaveTextContent("Older Role");
+    expect(within(inbox).queryByText("Extension Role")).not.toBeInTheDocument();
+    expect(within(inbox).queryByText("Confirmed Role")).not.toBeInTheDocument();
+    expect(within(inbox).queryByText("Dismissed Role")).not.toBeInTheDocument();
+  });
+
+  it("shows title, company, location and a posting link that opens a new tab", async () => {
+    setup({ sources: [source()], captures: [capture()] });
+    await ready();
+    const row = within(screen.getByRole("region", { name: "Jobs to review" }))
+      .getAllByRole("listitem")[0];
+    expect(row).toHaveTextContent("Senior Engineer");
+    expect(row).toHaveTextContent("Example Corp");
+    expect(row).toHaveTextContent("Boston, MA");
+    const link = within(row).getByRole("link", { name: /view posting/i });
+    expect(link).toHaveAccessibleName(
+      /senior engineer at example corp.*opens in a new tab/i,
+    );
+    expect(link).toHaveAttribute("href", "https://example.com/jobs/1");
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link.getAttribute("rel")).toMatch(/noopener/);
+  });
+
+  it("says when a posting has no location", async () => {
+    setup({ sources: [source()], captures: [capture({ location: null })] });
+    await ready();
+    expect(screen.getByText(/location not given/i)).toBeInTheDocument();
+  });
+
+  it("confirms with no payload, removes the row and links to the job", async () => {
+    const { backend, user } = setup({
+      sources: [source()],
+      captures: [
+        capture({ id: "cap-1", captured_at: "2025-03-02T10:00:00Z" }),
+        capture({
+          id: "cap-2",
+          title: "Staff Engineer",
+          captured_at: "2025-03-01T10:00:00Z",
+        }),
+      ],
+    });
+    await ready();
+    await user.click(
+      screen.getByRole("button", { name: "Confirm Senior Engineer at Example Corp" }),
+    );
+
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", {
+          name: "Confirm Senior Engineer at Example Corp",
+        }),
+      ).not.toBeInTheDocument(),
+    );
+    const posts = backend.callsTo("POST", /\/captures\/cap-1\/confirm$/);
+    expect(posts).toHaveLength(1);
+    expect(posts[0].body).toBeUndefined();
+
+    const inbox = screen.getByRole("region", { name: "Jobs to review" });
+    expect(
+      within(inbox).getByText("Added Senior Engineer at Example Corp to Jobs."),
+    ).toBeInTheDocument();
+    expect(within(inbox).getByRole("link", { name: /open job/i })).toHaveAttribute(
+      "href",
+      "/jobs/job-for-cap-1",
+    );
+    expect(
+      screen.getByRole("button", { name: "Confirm Staff Engineer at Example Corp" }),
+    ).toHaveFocus();
+  });
+
+  it("sends a posting with no description to the capture flow instead of confirming", async () => {
+    const { backend, user } = setup({
+      sources: [source()],
+      captures: [capture({ id: "cap-2", description_text: "   " })],
+    });
+    await ready();
+    expect(screen.queryByRole("button", { name: /^confirm /i })).toBeNull();
+    const link = screen.getByRole("link", {
+      name: /add a description and confirm senior engineer at example corp/i,
+    });
+    expect(link).toHaveAttribute("href", "/captures/cap-2");
+    expect(screen.getByText(/needs a description/i)).toBeInTheDocument();
+    await user.click(link);
+    expect(await screen.findByTestId("capture-detail")).toBeInTheDocument();
+    expect(backend.callsTo("POST", /confirm$/)).toHaveLength(0);
+  });
+
+  it("keeps the row and shows the backend message when confirm is rejected", async () => {
+    const { backend, user } = setup({
+      sources: [source()],
+      captures: [capture()],
+    });
+    backend.on("POST", /\/captures\/[^/]+\/confirm$/, () => ({
+      status: 422,
+      body: {
+        detail: {
+          message: "Missing required fields",
+          missing_fields: ["company"],
+        },
+      },
+    }));
+    await ready();
+    await user.click(
+      screen.getByRole("button", { name: "Confirm Senior Engineer at Example Corp" }),
+    );
+    const row = within(
+      screen.getByRole("region", { name: "Jobs to review" }),
+    ).getAllByRole("listitem")[0];
+    expect(await within(row).findByRole("alert")).toHaveTextContent(
+      "Missing required fields",
+    );
+    expect(
+      within(row).getByRole("link", { name: /review senior engineer at example corp/i }),
+    ).toHaveAttribute("href", "/captures/cap-1");
+    expect(row).toHaveTextContent("Senior Engineer");
+  });
+
+  it("dismisses without creating a job, then focuses the inbox heading", async () => {
+    const { backend, user } = setup({
+      sources: [source()],
+      captures: [capture()],
+    });
+    await ready();
+    await user.click(
+      screen.getByRole("button", { name: "Dismiss Senior Engineer at Example Corp" }),
+    );
+    const inbox = screen.getByRole("region", { name: "Jobs to review" });
+    await within(inbox).findByText(/no new jobs to review/i);
+    expect(backend.callsTo("POST", /\/captures\/cap-1\/dismiss$/)).toHaveLength(1);
+    expect(backend.callsTo("POST", /confirm$/)).toHaveLength(0);
+    expect(
+      within(inbox).getByText("Dismissed Senior Engineer at Example Corp."),
+    ).toBeInTheDocument();
+    expect(
+      within(inbox).getByRole("heading", { level: 3, name: "Jobs to review" }),
+    ).toHaveFocus();
+  });
+
+  it("moves focus to the next row's Dismiss button after a dismissal", async () => {
+    const { user } = setup({
+      sources: [source()],
+      captures: [
+        capture({ id: "cap-1", captured_at: "2025-03-02T10:00:00Z" }),
+        capture({
+          id: "cap-2",
+          title: "Staff Engineer",
+          captured_at: "2025-03-01T10:00:00Z",
+        }),
+      ],
+    });
+    await ready();
+    await user.click(
+      screen.getByRole("button", { name: "Dismiss Senior Engineer at Example Corp" }),
+    );
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Dismiss Staff Engineer at Example Corp" }),
+      ).toHaveFocus(),
+    );
+  });
+});
+
+describe("load failures and retries", () => {
+  it("names each retry button after what it reloads and moves focus to the heading", async () => {
+    let failing = true;
+    const { backend, user } = setup({ sources: [source()] }, (b) => {
+      b.on("GET", /^\/discovery\/sources$/, () =>
+        failing
+          ? { status: 500, body: { detail: "boom" } }
+          : { status: 200, body: [source()] },
+      );
+    });
+    await screen.findByRole("heading", { level: 2, name: "Discover" });
+    const watch = screen.getByRole("region", { name: "Watched boards" });
+    expect(await within(watch).findByRole("alert")).toHaveTextContent("boom");
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+
+    failing = false;
+    await user.click(within(watch).getByRole("button", { name: "Reload boards" }));
+    expect(
+      within(watch).getByRole("heading", { level: 3, name: "Watched boards" }),
+    ).toHaveFocus();
+    expect(await within(watch).findByText("Example Corp")).toBeInTheDocument();
+    expect(backend.callsTo("GET", /\/discovery\/sources$/)).toHaveLength(2);
+  });
+
+  it("uses distinct reload names for filters and jobs", async () => {
+    setup(undefined, (b) => {
+      b.on("GET", /^\/discovery\/filters$/, () => ({ status: 500, body: { detail: "no filters" } }));
+      b.on("GET", /^\/captures$/, () => ({ status: 500, body: { detail: "no captures" } }));
+    });
+    await screen.findByRole("heading", { level: 2, name: "Discover" });
+    expect(await screen.findByRole("button", { name: "Reload filters" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Reload jobs to review" })).toBeInTheDocument();
+  });
+
+  it("does not tell the user to run discovery when the boards could not be loaded", async () => {
+    const { backend } = setup({ captures: [] }, (b) =>
+      b.on("GET", /^\/discovery\/sources$/, () => ({
+        status: 500,
+        body: { detail: "boom" },
+      })),
+    );
+    const run = await screen.findByRole("region", { name: "Find new jobs" });
+    const inbox = screen.getByRole("region", { name: "Jobs to review" });
+    await within(inbox).findByText("No new jobs to review.");
+    expect(within(run).getByText(/could not load your boards/i)).toBeInTheDocument();
+    expect(within(run).queryByText("Loading boards…")).toBeNull();
+    expect(within(inbox).queryByText(/choose find new jobs/i)).toBeNull();
+    expect(backend.callsTo("POST", /\/discovery\/run$/)).toHaveLength(0);
+  });
+});
+
+describe("pending labels and reasons", () => {
+  it("changes the label of Add board while the request is pending", async () => {
+    const gate = deferred<Reply>();
+    const { user } = setup(undefined, (b) =>
+      b.on("POST", /^\/discovery\/sources$/, () => gate.promise),
+    );
+    await ready();
+    await user.type(screen.getByLabelText("Board URL"), "https://boards.greenhouse.io/example-co");
+    await user.click(screen.getByRole("button", { name: "Add board" }));
+    const pending = await screen.findByRole("button", { name: "Adding board…" });
+    expect(pending).toHaveAttribute("aria-disabled", "true");
+    gate.resolve({ status: 201, body: source() });
+    expect(await screen.findByRole("button", { name: "Add board" })).toBeInTheDocument();
+  });
+
+  it("changes the label of Save filters while saving", async () => {
+    const gate = deferred<Reply>();
+    const { user } = setup(undefined, (b) =>
+      b.on("PUT", /^\/discovery\/filters$/, () => gate.promise),
+    );
+    await ready();
+    await user.click(screen.getByRole("button", { name: "Save filters" }));
+    expect(await screen.findByRole("button", { name: "Saving filters…" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    gate.resolve({ status: 200, body: { ...DEFAULT_FILTERS } });
+    expect(await screen.findByRole("button", { name: "Save filters" })).toBeInTheDocument();
+  });
+
+  it("explains why Save filters is unavailable when the filters did not load", async () => {
+    setup(undefined, (b) =>
+      b.on("GET", /^\/discovery\/filters$/, () => ({
+        status: 500,
+        body: { detail: "boom" },
+      })),
+    );
+    await ready();
+    const region = screen.getByRole("region", { name: "Filters" });
+    await within(region).findByRole("alert");
+    expect(
+      within(region).getByRole("button", { name: "Save filters" }),
+    ).toHaveAccessibleDescription("boom");
+  });
+});
+
+describe("overlapping requests", () => {
+  it("keeps focus on a row that still exists when another row finishes first", async () => {
+    const gateA = deferred<Reply>();
+    const { backend, user } = setup({
+      sources: [source()],
+      captures: [
+        capture({ id: "cap-a", title: "Alpha Role", captured_at: "2025-03-03T10:00:00Z" }),
+        capture({ id: "cap-b", title: "Beta Role", captured_at: "2025-03-02T10:00:00Z" }),
+        capture({ id: "cap-c", title: "Gamma Role", captured_at: "2025-03-01T10:00:00Z" }),
+      ],
+    });
+    backend.on("POST", /\/captures\/cap-a\/dismiss$/, () => gateA.promise);
+    await ready();
+
+    await user.click(screen.getByRole("button", { name: "Dismiss Alpha Role at Example Corp" }));
+    await user.click(screen.getByRole("button", { name: "Dismiss Beta Role at Example Corp" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Dismiss Beta Role at Example Corp" })).toBeNull(),
+    );
+
+    gateA.resolve({ status: 200, body: capture({ id: "cap-a", dismissed_at: "2025-03-04T00:00:00Z" }) });
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Dismiss Alpha Role at Example Corp" })).toBeNull(),
+    );
+    expect(
+      screen.getByRole("button", { name: "Dismiss Gamma Role at Example Corp" }),
+    ).toHaveFocus();
+  });
+
+  it("leaves focus where the user moved it while a dismissal was pending", async () => {
+    const gateA = deferred<Reply>();
+    const { backend, user } = setup({
+      sources: [source()],
+      captures: [
+        capture({ id: "cap-a", title: "Alpha Role", captured_at: "2025-03-03T10:00:00Z" }),
+        capture({ id: "cap-b", title: "Beta Role", captured_at: "2025-03-02T10:00:00Z" }),
+      ],
+    });
+    backend.on("POST", /\/captures\/cap-a\/dismiss$/, () => gateA.promise);
+    await ready();
+
+    await user.click(screen.getByRole("button", { name: "Dismiss Alpha Role at Example Corp" }));
+    const elsewhere = screen.getByRole("button", { name: "Confirm Beta Role at Example Corp" });
+    elsewhere.focus();
+    gateA.resolve({ status: 200, body: capture({ id: "cap-a", dismissed_at: "2025-03-04T00:00:00Z" }) });
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Dismiss Alpha Role at Example Corp" })).toBeNull(),
+    );
+    expect(elsewhere).toHaveFocus();
+  });
+
+  it("does not bring back a posting dismissed while the post-run reload was in flight", async () => {
+    const staleGate = deferred<Reply>();
+    let captureGets = 0;
+    const { backend, user } = setup(
+      { sources: [source()], captures: [capture()] },
+      (b) => {
+        const before = [capture()];
+        b.on("GET", /^\/captures$/, () => {
+          captureGets += 1;
+          // The second request is the reload after the run; it answers late
+          // with a snapshot taken before the dismissal.
+          if (captureGets === 2) return staleGate.promise.then(() => ({ status: 200, body: before }));
+          return { status: 200, body: b.state.captures };
+        });
+      },
+    );
+    await ready();
+
+    await user.click(screen.getByRole("button", { name: "Find new jobs" }));
+    await waitFor(() => expect(captureGets).toBe(2));
+
+    await user.click(
+      screen.getByRole("button", { name: "Dismiss Senior Engineer at Example Corp" }),
+    );
+    const inbox = screen.getByRole("region", { name: "Jobs to review" });
+    await within(inbox).findByText(/no new jobs to review/i);
+
+    staleGate.resolve({ status: 200 });
+    await waitFor(() => expect(captureGets).toBe(3));
+    await waitFor(() => expect(backend.callsTo("GET", /^\/captures$/)).toHaveLength(3));
+    expect(
+      within(inbox).queryByRole("button", { name: "Dismiss Senior Engineer at Example Corp" }),
+    ).toBeNull();
+    expect(backend.callsTo("POST", /\/captures\/cap-1\/dismiss$/)).toHaveLength(1);
+  });
+});
