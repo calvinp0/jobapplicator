@@ -3519,7 +3519,7 @@ tasks:
     file: "agent_tasks/177-backend-job-fit-scoring.md"
     branch: "agent/177-backend-job-fit-scoring"
     worktree: "agent-177-backend-job-fit-scoring"
-    status: "ready"
+    status: "done"
     depends_on:
       - "169-backend-claude-structured-client"
     verification:
@@ -3541,7 +3541,7 @@ tasks:
     file: "agent_tasks/178-frontend-job-fit-display.md"
     branch: "agent/178-frontend-job-fit-display"
     worktree: "agent-178-frontend-job-fit-display"
-    status: "planned"
+    status: "ready"
     depends_on:
       - "177-backend-job-fit-scoring"
     verification:
