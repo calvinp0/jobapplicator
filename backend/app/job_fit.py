@@ -87,6 +87,7 @@ Ordering for ``GET /jobs?sort=fit``
 
 from __future__ import annotations
 
+import itertools
 import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -373,29 +374,24 @@ def resolve_master_resume(
 
     usable: list[ResumeSelection] = []
     seen: set[str] = set()
-    candidates = (
+    filesystem = (
         _filesystem_resume(record)
         for record in master_resume_discovery.list_filesystem_master_resumes(
             resumes_root
         )
     )
-    for candidate in candidates:
+    rows = (
+        _database_resume(row)
+        for row in db.query(MasterResume).order_by(MasterResume.created_at.desc())
+    )
+    # Lazy: the database is queried only if the filesystem gave fewer than two.
+    for candidate in itertools.chain(filesystem, rows):
         if candidate.text is not None:
             usable.append(candidate)
             if len(usable) > 1:
                 break
         elif candidate.skipped_reason:
             seen.add(candidate.skipped_reason)
-    if len(usable) < 2:
-        rows = db.query(MasterResume).order_by(MasterResume.created_at.desc()).all()
-        for row in rows:
-            candidate = _database_resume(row)
-            if candidate.text is not None:
-                usable.append(candidate)
-                if len(usable) > 1:
-                    break
-            elif candidate.skipped_reason:
-                seen.add(candidate.skipped_reason)
     if len(usable) == 1:
         return usable[0]
     if usable:
