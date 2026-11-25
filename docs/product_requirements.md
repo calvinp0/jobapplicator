@@ -84,16 +84,22 @@ Required discovery behavior:
 - the user confirms or dismisses each one; a job exists only after confirmation
 - discovered postings are never auto-confirmed
 
+Permitted LinkedIn intake (ADR-014):
+- postings listed in LinkedIn job-alert emails in the user's own Gmail, read with the existing read-only connection
+- a list of postings the operator hands to the local import endpoint, produced by the operator's own tools outside the app
+
+Both paths follow the Required discovery behavior above: each posting lands as an unconfirmed capture and is never auto-confirmed.
+
 Forbidden discovery behavior:
 - crawling search results or following links between postings
-- LinkedIn, Indeed, or any source that needs a login or forbids automated access
+- the app (backend, frontend or extension) reading LinkedIn, Indeed, or any job site that needs a login or forbids automated access, or holding a session for one
 - profile/contact harvesting
 - auto-clicking Easy Apply
 - auto-attaching files
 - auto-submitting applications
 - auto-messaging recruiters
 
-See `docs/adr/012-assisted-job-discovery.md` and `docs/contracts/job_discovery.md`.
+See `docs/adr/012-assisted-job-discovery.md`, `docs/adr/014-linkedin-intake-via-alerts-and-import.md` and `docs/contracts/job_discovery.md`.
 
 ## Resume Tailoring
 
@@ -129,7 +135,7 @@ The app tracks:
 
 ## Non-Goals
 
-- No autonomous job searching beyond polling the public job boards on the user's own watchlist (see Job Discovery and ADR-012).
+- No autonomous job searching beyond polling the public job boards on the user's own watchlist (see Job Discovery and ADR-012) and the two LinkedIn intake paths in ADR-014. The app itself never searches LinkedIn.
 - No automatic Easy Apply clicking.
 - No automatic resume attachment.
 - No automatic submission.

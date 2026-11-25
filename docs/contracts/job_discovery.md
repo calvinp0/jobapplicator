@@ -7,6 +7,12 @@ unconfirmed captures it files from them. The decision and its limits are in
 exact names, shapes and side effects that the backend and frontend tasks
 share, so they do not drift.
 
+Discovery has three intake paths. A board run polls the watchlist
+(ADR-012). An operator import files postings that the operator's own tools
+found (ADR-014, Path B). A job-alert check reads LinkedIn job-alert emails
+in the operator's own Gmail (ADR-014, Path A). All three file unconfirmed
+`JobCapture` rows through the same pipeline.
+
 It builds on the existing capture contract in
 [`browser_extension_capture.md`](browser_extension_capture.md): discovery
 fills the same `JobCapture` table, reuses the same URL canonicalizer, and
@@ -17,14 +23,18 @@ Examples use neutral placeholders (`Example Corp`, `example-co`,
 
 ## Rules in force
 
-- Discovery reads only public, unauthenticated job-board endpoints of
+- A board run reads only public, unauthenticated job-board endpoints of
   Greenhouse, Lever and Ashby, for boards on the user's watchlist.
+- The app never reads LinkedIn: no request from the backend, the frontend
+  or the extension, and no stored LinkedIn session (ADR-014). LinkedIn
+  postings arrive only through a job-alert email or an operator import.
 - Discovered postings are unconfirmed `JobCapture` rows. They are never
   auto-confirmed. A `Job` exists only after `POST /captures/{id}/confirm`.
 - Discovery inserts its `JobCapture` rows server-side. It never calls
   `POST /captures` and never reaches that endpoint's auto-confirm branch
   (`_is_complete` in `backend/app/routers/captures.py`). That branch would
-  turn nearly every ATS posting straight into a `Job`.
+  turn nearly every ATS posting straight into a `Job`. This holds for
+  `ats_board_poll`, `gmail_job_alert` and `operator_import` alike.
 - Submission stays manual (ADR-003). Discovery does not prefill, attach or
   submit anything.
 - The browser extension's no-polling rule in
@@ -32,6 +42,18 @@ Examples use neutral placeholders (`Example Corp`, `example-co`,
   applies to the extension. Discovery is a separate provider on the backend:
   it follows no links and reads only the boards on the watchlist, so it is not
   "background crawling" or "autonomous browsing".
+
+## Capture methods
+
+| `capture_method` | Filed by | Decision |
+| --- | --- | --- |
+| `ats_board_poll` | A board run over the watchlist. | ADR-012 |
+| `gmail_job_alert` | A job-alert check over LinkedIn alert emails in the operator's Gmail. | ADR-014 |
+| `operator_import` | `POST /discovery/import`, with a list the operator's own tools produced. | ADR-014 |
+
+Consumers tell software-filed captures from hand captures by
+`capture_method`. A capture the user starts in the browser extension keeps
+its own method (for example `browser_extension_current_page`).
 
 ## Providers
 
@@ -285,6 +307,9 @@ Further rules:
 The match on provider and id does not exist in the code today. Task 174 adds
 it.
 
+For LinkedIn postings, the key and the canonical URL form are in "LinkedIn
+dedupe key" under "LinkedIn intake (ADR-014)" below.
+
 Coupling with task 176: the provider and id match against extension captures
 works only if task 176 produces the same `external_job_id` form as the
 fetchers (including any `<board_token>:<id>` prefix). Until it does, the
@@ -312,11 +337,15 @@ Confirming a dismissed capture returns `409`, because this contract has no
 way to un-dismiss. Task 172 owns `routers/captures.py` and implements this.
 Confirm is otherwise unchanged. It does not look for an existing `Job` with
 the same canonical URL, so confirming a discovered posting that was already
-captured by hand creates a second `Job`.
+captured by hand creates a second `Job`. This changes with task 201 (see
+Fill-in rule).
 
 ## Discovery run
 
-A run polls the enabled sources once each and files new postings.
+A run polls the enabled sources once each and files new postings. This is
+the board run. An import and an alert check are also recorded as a
+`DiscoveryRun` and follow the same order of filter, dedupe and cap (see
+LinkedIn intake).
 
 For each source, in order:
 
@@ -336,7 +365,7 @@ one after another, in the order of `created_at`.
 | Field | Type | Rules |
 | --- | --- | --- |
 | `id` | string (36-char uuid) | Server-assigned. |
-| `trigger` | string | `manual` or `scheduled`. |
+| `trigger` | string | `manual` or `scheduled` for a board run. `import` for `POST /discovery/import` and `alert_check` for `POST /discovery/alerts/check`. |
 | `status` | string | `running`, `completed` or `failed`. `completed` includes runs where some sources errored. `failed` means the run itself stopped early. |
 | `started_at` | datetime | |
 | `finished_at` | datetime or null | Null while `running`. |
@@ -373,9 +402,197 @@ the source's `last_error`.
   an unknown id returns `404`. It waits for the run and returns `201` with the
   finished `DiscoveryRun`. While another run is `running` it returns `409`
   and starts nothing.
+- All three kinds of run share one lock. While a run is `running`,
+  `POST /discovery/run`, `POST /discovery/import` and
+  `POST /discovery/alerts/check` each return `409` and start nothing.
 - `GET /discovery/runs` returns `DiscoveryRun` records, newest first. It takes
   an optional `limit` (default `20`).
 - `GET /discovery/runs/{id}` returns one `DiscoveryRun`, or `404`.
+
+## LinkedIn intake (ADR-014)
+
+Two intake paths put LinkedIn postings into the Discover inbox. Neither
+sends a request to LinkedIn. Both file unconfirmed `JobCapture` rows through
+the same pipeline as a board run: filters, dedupe, `max_new_per_run` cap and
+the run lock all apply.
+
+Items below that the implementation tasks must confirm are marked "to be
+confirmed by task N". Task 199 builds the import, task 200 the alert check
+and task 201 the fill-in rule.
+
+### Operator import: `POST /discovery/import`
+
+Request body:
+
+| Field | Type | Rules |
+| --- | --- | --- |
+| `source_label` | string | Short free text for the run record. Maximum length to be confirmed by task 199. |
+| `postings` | array of import items | 1 to 200 items. More than 200 returns `422`. |
+
+Import item:
+
+| Field | Type | Rules |
+| --- | --- | --- |
+| `source_platform` | string | Required. Accepted values to be confirmed by task 199. For LinkedIn it is `linkedin`. |
+| `external_job_id` | string | Required, at most 256 characters. For `linkedin` it must match `^\d+$`, the numeric job id. |
+| `title` | string | Required, non-empty, at most 512 characters. |
+| `external_url` | string | Required. `http` or `https`, at most 2048 characters. |
+| `company` | string or null | Optional, at most 512 characters. |
+| `location` | string or null | Optional, at most 512 characters. |
+| `description_text` | string or null | Optional. Size cap to be confirmed by task 199: the code has no description cap today. |
+| `posted_at` | datetime or null | Optional. |
+
+Rules:
+
+- Unknown fields are rejected. One invalid item rejects the whole request
+  with `422`, and nothing is filed.
+- For `linkedin`, the URL is canonicalized with `canonicalize_job_url`, so
+  tracking parameters are dropped. If the URL carries a job id that differs
+  from `external_job_id`, the item is invalid. Whether this check is made is
+  to be confirmed by task 199.
+- The endpoint waits for the import and returns `201` with the finished
+  `DiscoveryRun`, trigger `import`. While another run is `running` it
+  returns `409` and files nothing, as `POST /discovery/run` does.
+- The endpoint makes no outbound request of any kind.
+
+### Job-alert check: `POST /discovery/alerts/check`
+
+No request body. It waits for the check and returns `201` with the finished
+`DiscoveryRun`, trigger `alert_check`.
+
+| Case | Result |
+| --- | --- |
+| Gmail is not configured or not connected | `409` with a clear message. No run is recorded. |
+| Another run is `running` | `409`. Nothing is read. |
+| A Gmail API call fails | A `failed` run record and no captures. |
+
+Limits and rules:
+
+- Look-back window: 14 days. At most 50 messages per check.
+- The Gmail query names the sender allowlist and the look-back, so Gmail
+  returns only allowlisted senders. The `From` header of each fetched
+  message is checked against the same allowlist again, and a message that
+  fails is skipped.
+- The sender allowlist is to be confirmed by task 200 against a real alert.
+  This contract asserts no address. The body-read exception and the
+  allowlist table are in
+  [`gmail_integration.md`](gmail_integration.md).
+- A message that was already processed is not fetched again. How processed
+  message ids are stored is to be confirmed by task 200.
+- The parser's reliable signal is a link whose host is a LinkedIn host and
+  whose path contains `/jobs/view/<digits>`, including the
+  `/comm/jobs/view/<digits>` form. The digits are the `external_job_id`.
+  `canonicalize_job_url` matches only paths that start with `/jobs/view/`,
+  so task 200 extracts the id itself and builds the canonical URL from it.
+- Title, company and location come from the text around the link. This is
+  best effort and is to be confirmed by task 200 against a real alert. A
+  posting with no recoverable title is skipped and counted. Where that count
+  is recorded is to be confirmed by task 200.
+- No link in an email is fetched or followed.
+- The check runs only on a user action. Scheduling it is task 189.
+
+### Mapping to a `JobCapture`
+
+For both methods the row is filed by the run, not by `POST /captures`.
+
+| `JobCapture` column | `operator_import` | `gmail_job_alert` |
+| --- | --- | --- |
+| `source_platform` | The item's `source_platform`. | `linkedin` |
+| `capture_method` | `operator_import` | `gmail_job_alert` |
+| `external_job_id` | The item's `external_job_id`. | The numeric id from the link. |
+| `canonical_url` | `canonicalize_job_url(external_url).canonical_url`, for every item. | `https://www.linkedin.com/jobs/view/<id>` |
+| `external_url` | Same as `canonical_url`. | Same as `canonical_url`. |
+| `source_url` | The canonical URL, or the URL as received (to be confirmed by task 199). | Same as `canonical_url`. |
+| `company` | The item's `company`, or null when absent. | From the email text, or null. |
+| `title` | The item's `title`. | From the email text. |
+| `location` | The item's `location`. | From the email text, or null. |
+| `description_text` | The item's value, or `""`. | `""` |
+| `application_method` | To be confirmed by task 199. | To be confirmed by task 200. |
+| `raw_text`, `page_title`, `page_text`, `selected_text` | null | null |
+| `captured_at` | The time the row was filed. | The time the row was filed. |
+| `user_confirmed` | `false` | `false` |
+| `dismissed_at` | null | null |
+
+`canonical_url` and `external_url` hold the canonical URL for every platform,
+as board runs and `POST /captures` do, so no tracking parameter is kept and
+the URL check matches an extension capture of the same posting. Whether an
+imported item keeps the URL as received in `source_url` is to be confirmed
+by task 199. An alert row always holds the canonical URL in all three
+columns.
+
+`diagnostics_json` holds a small JSON object. It never holds an email body,
+subject or sender, cookies, tokens or a response body.
+
+| Method | Keys |
+| --- | --- |
+| `operator_import` | `discovery_run_id`, `source_label`, `posted_at` |
+| `gmail_job_alert` | `discovery_run_id`, `gmail_message_id` |
+
+The exact keys are to be confirmed by task 199 and task 200.
+
+### LinkedIn dedupe key
+
+The key is `('linkedin', '<digits>')`: `source_platform` `linkedin` and the
+numeric job id as `external_job_id`. These are the values the extension
+sends for a LinkedIn capture. `extension/src/parser.js` takes the id from
+`/jobs/view/<id>` or from `?currentJobId=<id>`, and sends null when the URL
+has neither.
+
+The second key is the canonical URL `https://www.linkedin.com/jobs/view/<id>`,
+with no trailing slash. That is what `canonicalize_job_url` produces, and
+what the extension's captures store. The existing dedupe order applies (see
+Dedupe key). Either match makes a duplicate, so the order does not change
+the result.
+
+A LinkedIn capture from the extension whose URL has no job id has a null
+`external_job_id`. It dedupes by canonical URL only.
+
+### Fill-in rule (task 201)
+
+An alert posting has no description. When the operator captures the same
+posting with the extension, `POST /captures` updates the existing row
+instead of adding one. This applies when the match is unconfirmed, not
+dismissed, and has `capture_method` `ats_board_poll`, `operator_import` or
+`gmail_job_alert`. The row takes the incoming fields, prefers non-empty
+values and keeps its original `created_at`. Its `capture_method` becomes the
+incoming method (for example `browser_extension_current_page`), so a
+consumer sees the row as a hand capture (to be confirmed by task 201). Then
+the existing auto-confirm rule applies, because the operator started this
+capture.
+
+- A match that is dismissed files nothing and is not un-dismissed. The
+  response that tells the extension about it is to be confirmed by task 201.
+- A match that is already confirmed, or a `Job` that already exists, keeps
+  today's behaviour.
+- `POST /captures/{id}/confirm` links to an existing `Job` with the same key
+  or canonical URL instead of creating a second one. This is to be confirmed
+  by task 201.
+
+The Lifecycle section above ("Lifecycle of a discovered capture") describes
+confirm as it is today. It changes with task 201.
+
+### Run record for these paths
+
+`DiscoveryRun.trigger` takes `import` or `alert_check` for these paths (see
+Discovery run). The counts reuse the existing keys, with the same invariant:
+
+| Key | Meaning here |
+| --- | --- |
+| `fetched` | Postings received (import) or parsed from the messages (alert check). |
+| `filtered_out` | Failed the saved filters. |
+| `duplicate` | Matched the dedupe key. |
+| `created` | Captures filed. The UI may label it "new". |
+| `over_limit` | Cut off by `max_new_per_run`. |
+
+The source-result shape today requires `source_id`, `board_token` and
+`company_name` as strings, which these runs do not have. The recommended
+shape is one source-result entry with `source_id` and `board_token` null and
+a label (`source_label` for an import, a fixed label for an alert check).
+The final shape is to be confirmed by task 199.
+
+`max_new_per_run` applies, so an import of 200 new postings files at most
+`max_new_per_run` of them. Which postings an alert check marks as processed
+when some were `over_limit` is to be confirmed by task 200.
 
 ## Schedule
 
@@ -394,21 +611,31 @@ manual run in that state returns `409`.
 
 ## Network and privacy rules
 
-- Outbound traffic is the board requests above and nothing else: `GET`, no
-  cookies, no authorization header, `User-Agent: jobapply-local/1`.
+- Outbound traffic of a board run is the board requests above and nothing
+  else: `GET`, no cookies, no authorization header,
+  `User-Agent: jobapply-local/1`.
 - One request per board per run. No follow-up request per posting.
+- An alert check makes Gmail API calls under the existing `gmail.readonly`
+  scope and nothing else. An import makes no outbound request.
 - The backend sends no data about the user to a vendor. A board token is the
   only thing in a request that comes from the user's watchlist.
 - The watchlist and the filters stay in the local database. They are not
   copied into docs, fixtures or tests; fixtures use invented companies and
   postings.
-- Discovery does not read LinkedIn or Indeed, does not use a login, does
-  not crawl search results or follow links, and does not collect profile or
-  contact data.
+- Discovery does not read LinkedIn or Indeed, does not log in to a job
+  site, does not crawl search results or follow links, and does not collect
+  profile or contact data. The only authenticated source is the operator's
+  own mailbox, read through the existing read-only Gmail connection.
+  LinkedIn postings reach the app only through an alert email
+  in the operator's own mailbox or through an import list.
 
 ## Out of scope
 
 - Fit scoring of discovered postings (task 177).
 - The Discover page and its client code (task 175).
 - Form prefill or any submission assistance.
-- Providers other than `greenhouse`, `lever` and `ashby`.
+- Board polling for providers other than `greenhouse`, `lever` and `ashby`.
+- Indeed, and alert emails from senders other than LinkedIn.
+- Scheduling of alert checks (task 189).
+- Fetching a LinkedIn page to fill in a description. The extension capture
+  does that.

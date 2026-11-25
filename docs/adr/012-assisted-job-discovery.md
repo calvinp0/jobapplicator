@@ -148,3 +148,4 @@ the app from acting when the user is not looking.
 - Record shapes, the capture mapping, dedupe and the run record are in
   `docs/contracts/job_discovery.md`.
 - Form prefill and other submission assistance are outside this ADR.
+- Amended by ADR-014 (`docs/adr/014-linkedin-intake-via-alerts-and-import.md`), which adds LinkedIn job-alert emails and operator import as intake paths. The app still never reads LinkedIn.
