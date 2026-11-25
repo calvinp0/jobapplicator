@@ -84,6 +84,37 @@ export interface JobCaptureConfirm {
   application_method: string;
 }
 
+export type FitVerdict = "strong" | "possible" | "stretch" | "skip";
+export type FitImportance = "required" | "preferred";
+
+export interface FitRequirement {
+  requirement: string;
+  importance: FitImportance;
+  skill: string;
+}
+
+export interface JobFitMeta {
+  provider: string;
+  model?: string | null;
+  // A dry run stores a placeholder; it is not a real score.
+  dry_run: boolean;
+  // The verdict the model gave before a dealbreaker forced ``skip``.
+  model_verdict: FitVerdict;
+  dealbreakers_supplied: boolean;
+  truncated_inputs: string[];
+}
+
+export interface JobFit {
+  score: number;
+  verdict: FitVerdict;
+  dealbreakers_hit: string[];
+  matched_requirements: FitRequirement[];
+  missing_requirements: FitRequirement[];
+  reasons: string[];
+  scored_at: string;
+  meta: JobFitMeta;
+}
+
 export interface Job {
   id: string;
   source_platform: string;
@@ -100,6 +131,12 @@ export interface Job {
   created_from_capture_id: string | null;
   created_at: string;
   updated_at: string;
+  // Fit scoring. ``fit`` is null when a stored result no longer validates
+  // while ``fit_score`` and ``fit_verdict`` are still set.
+  fit_score?: number | null;
+  fit_verdict?: string | null;
+  fit_scored_at?: string | null;
+  fit?: JobFit | null;
 }
 
 export interface MasterResume {

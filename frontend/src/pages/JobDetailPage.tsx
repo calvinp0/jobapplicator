@@ -53,6 +53,12 @@ import {
   useRunLogPolling,
   useRunProgressPolling,
 } from "./RunDetailPage";
+import {
+  JobFitCard,
+  fitView,
+  isSkipWarning,
+  verdictLabel,
+} from "../components/jobs";
 import { PageHeader } from "../components/ui";
 
 const STEP_TITLES = [
@@ -62,6 +68,19 @@ const STEP_TITLES = [
   "Review and approve drafts",
   "Send your application",
 ] as const;
+
+const SKIP_WARNING_ID = "fit-skip-warning";
+
+/** The warning for a job whose fit verdict is skip; null for any other job. */
+function skipWarningText(job: Job): string | null {
+  if (!isSkipWarning(job)) return null;
+  const view = fitView(job);
+  const dealbreakers = view.kind === "scored" ? (view.fit?.dealbreakers_hit ?? []) : [];
+  const verdict = `This job scored ${verdictLabel("skip")} for your fit.`;
+  return dealbreakers.length > 0
+    ? `${verdict} Dealbreakers hit: ${dealbreakers.join("; ")}.`
+    : verdict;
+}
 
 function formatTimestamp(value: string | null): string {
   const parsed = parseTimestamp(value);
@@ -797,6 +816,7 @@ export function JobDetailPage() {
   );
   const approvedDrafts = orderedDrafts.filter((v) => v.approved_at !== null);
   const hasPriorRuns = runs.length > 0;
+  const skipWarning = skipWarningText(job);
   const latestRunVersion = latestRun
     ? resumeVersions.find((v) => v.claude_run_id === latestRun.id) ?? null
     : null;
@@ -993,6 +1013,7 @@ export function JobDetailPage() {
                 {job.description_text}
               </pre>
             ) : null}
+            <JobFitCard job={job} onScored={setJob} />
           </WorkspaceStep>
         </li>
 
@@ -1175,9 +1196,16 @@ export function JobDetailPage() {
                 />
               </div>
             ) : null}
+            {skipWarning ? (
+              <p id={SKIP_WARNING_ID} className="fit-skip-warning">
+                <strong>Warning:</strong> {skipWarning} You can still generate
+                a draft.
+              </p>
+            ) : null}
             <div className="tailoring-method-actions">
               <button
                 type="button"
+                aria-describedby={skipWarning ? SKIP_WARNING_ID : undefined}
                 onClick={handleGenerate}
                 disabled={isGenerating || resumes.length === 0}
               >
@@ -1212,6 +1240,7 @@ export function JobDetailPage() {
               <button
                 type="button"
                 className="tailoring-method-secondary"
+                aria-describedby={skipWarning ? SKIP_WARNING_ID : undefined}
                 onClick={handlePrepareWordHandoff}
                 disabled={
                   isPreparingWordHandoff || resumes.length === 0
