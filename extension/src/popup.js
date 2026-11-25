@@ -14,7 +14,7 @@ import {
   postCapture,
 } from "./api.js";
 import { getBackendBaseUrl } from "./storage.js";
-import { isLinkedInJobUrl } from "./parser.js";
+import { isCapturableUrl } from "./parser.js";
 
 let lastPayload = null;
 
@@ -109,8 +109,8 @@ async function runCapture() {
     setStatus("No active tab.", "err");
     return;
   }
-  if (!isLinkedInJobUrl(tab.url)) {
-    setStatus("This page is not a LinkedIn job posting.", "err");
+  if (!isCapturableUrl(tab.url)) {
+    setStatus("This page cannot be captured.", "err");
     return;
   }
 

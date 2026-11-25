@@ -8,7 +8,7 @@
 // is the only place we touch DOM globals or extension APIs.
 
 import { browserApi } from "./browser_api.js";
-import { parseLinkedInJob, isLinkedInJobUrl } from "./parser.js";
+import { parseJobPage, isCapturableUrl } from "./parser.js";
 
 // LinkedIn renders job content asynchronously after the popup click — the
 // description container can take a beat to hydrate. Retry the parse a couple
@@ -40,8 +40,8 @@ function sleep(ms) {
 
 async function safeParseWithRetry() {
   const url = window.location.href;
-  if (!isLinkedInJobUrl(url)) {
-    return { ok: false, error: "Not a LinkedIn job page" };
+  if (!isCapturableUrl(url)) {
+    return { ok: false, error: "Not a job page" };
   }
   let lastPayload = null;
   let lastError = null;
@@ -49,7 +49,7 @@ async function safeParseWithRetry() {
     if (delay) await sleep(delay);
     try {
       const selectedText = readSelectedText();
-      const payload = parseLinkedInJob({ document, url, selectedText });
+      const payload = parseJobPage({ document, url, selectedText });
       lastPayload = payload;
       if (hasStructuredFields(payload)) {
         return { ok: true, payload };
