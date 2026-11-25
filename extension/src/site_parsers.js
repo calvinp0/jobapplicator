@@ -3,7 +3,7 @@
 // Used only for fields that JSON-LD leaves empty. Selectors are best effort;
 // every lookup is read-only and the live DOM is never modified.
 
-import { cleanText, htmlToText } from "./html_text.js";
+import { nodeToText, plainText } from "./html_text.js";
 
 function metaContent(document, selector) {
   const node = document.querySelector(selector);
@@ -15,8 +15,8 @@ function firstText(document, selectors, transform) {
   for (const selector of selectors) {
     const node = document.querySelector(selector);
     if (!node) continue;
-    let text = cleanText(document, node.textContent || "");
-    if (text && transform) text = cleanText(document, transform(text));
+    let text = plainText(node.textContent || "");
+    if (text && transform) text = plainText(transform(text));
     if (text) return { text, selector };
   }
   return null;
@@ -26,21 +26,21 @@ function firstDescription(document, selectors) {
   for (const selector of selectors) {
     const node = document.querySelector(selector);
     if (!node) continue;
-    const text = htmlToText(document, node.outerHTML || "");
+    const text = nodeToText(node);
     if (text) return { text, selector };
   }
   return null;
 }
 
 function metaHit(document, selector) {
-  const value = cleanText(document, metaContent(document, selector));
+  const value = plainText(metaContent(document, selector));
   return value ? { text: value, selector } : null;
 }
 
 function titleTagHit(document, pattern, group) {
   const raw = document.title || "";
   const match = raw.match(pattern);
-  const value = match ? cleanText(document, match[group]) : null;
+  const value = match ? plainText(match[group]) : null;
   return value ? { text: value, selector: "title" } : null;
 }
 
@@ -103,27 +103,27 @@ function parseLever(document) {
 }
 
 function parseAshby(document) {
-  // Ashby titles read "<role> @ <company>".
-  const og = metaHit(document, 'meta[property="og:title"]');
+  // Ashby titles read "<role> @ <company>". The role part goes through the
+  // generic og:title / title fallback labels so the caller treats it as one.
   const split = (value) => {
     const idx = value.lastIndexOf(" @ ");
     return idx > 0
       ? { role: value.slice(0, idx).trim(), company: value.slice(idx + 3).trim() }
       : { role: value, company: null };
   };
+  const sources = [];
+  const og = metaHit(document, 'meta[property="og:title"]');
+  if (og) sources.push({ ...split(og.text), selector: "og:title" });
+  const tag = plainText(document.title);
+  if (tag) sources.push({ ...split(tag), selector: "title" });
+
   let title = firstText(document, ["h1"]);
   let company = metaHit(document, 'meta[property="og:site_name"]');
-  if (og) {
-    const parts = split(og.text);
-    if (!title) title = { text: parts.role, selector: og.selector };
-    if (!company && parts.company) {
-      company = { text: parts.company, selector: og.selector };
+  for (const source of sources) {
+    if (!title && source.role) title = { text: source.role, selector: source.selector };
+    if (!company && source.company) {
+      company = { text: source.company, selector: source.selector };
     }
-  }
-  if (!title || !company) {
-    const tag = document.title ? split(document.title) : null;
-    if (tag && !title && tag.role) title = { text: tag.role, selector: "title" };
-    if (tag && !company && tag.company) company = { text: tag.company, selector: "title" };
   }
   const desc = metaHit(document, 'meta[property="og:description"]');
   return result(title, company, null, desc);

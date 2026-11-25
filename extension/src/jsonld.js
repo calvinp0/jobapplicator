@@ -40,6 +40,9 @@ function collectPostings(value, depth, budget, found) {
   if (value["@graph"] !== undefined) {
     collectPostings(value["@graph"], depth + 1, budget, found);
   }
+  if (value.mainEntity !== undefined) {
+    collectPostings(value.mainEntity, depth + 1, budget, found);
+  }
 }
 
 function scriptTypeIsJsonLd(script) {
@@ -113,8 +116,6 @@ function mapPosting(doc, node) {
     location: readLocation(doc, node),
     description: description || null,
     identifier: readIdentifier(doc, node.identifier),
-    url: cleanText(doc, node.url, 2048),
-    date_posted: cleanText(doc, node.datePosted, 64),
   };
 }
 
@@ -125,8 +126,7 @@ function mapPosting(doc, node) {
  * @returns {{
  *   posting: null | {
  *     title: string, company: string | null, location: string | null,
- *     description: string | null, identifier: string | null,
- *     url: string | null, date_posted: string | null
+ *     description: string | null, identifier: string | null
  *   },
  *   counts: { blocks_found: number, blocks_malformed: number, job_postings_found: number }
  * }}

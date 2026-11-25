@@ -131,6 +131,31 @@ describe("readJobPostingJsonLd", () => {
     expect(r.posting.description).toContain("World");
   });
 
+  it("finds a posting nested as the mainEntity of a WebPage", () => {
+    const r = readJobPostingJsonLd(
+      docWith({ "@type": "WebPage", mainEntity: posting({ title: "Nested Role" }) }),
+    );
+    expect(r.posting.title).toBe("Nested Role");
+    expect(r.counts.job_postings_found).toBe(1);
+  });
+
+  it("finds a posting in a mainEntity array", () => {
+    const r = readJobPostingJsonLd(
+      docWith({
+        "@type": "ItemPage",
+        mainEntity: [{ "@type": "Organization", name: "X" }, posting({ title: "Array Role" })],
+      }),
+    );
+    expect(r.posting.title).toBe("Array Role");
+  });
+
+  it("keeps text after an escaped literal tag name in a description", () => {
+    const r = readJobPostingJsonLd(
+      docWith(posting({ description: "<p>Use the &lt;template&gt; tag daily.</p><p>Then ship.</p>" })),
+    );
+    expect(r.posting.description).toBe("Use the <template> tag daily.\n\nThen ship.");
+  });
+
   it("does not throw on deeply nested @graph", () => {
     let node = posting();
     for (let i = 0; i < 50; i++) node = { "@graph": [node] };

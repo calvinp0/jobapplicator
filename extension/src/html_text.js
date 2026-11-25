@@ -55,7 +55,6 @@ const BLOCK_TAGS = new Set([
   "UL",
 ]);
 
-const TAG_LIKE_RE = /<\/?[a-z][^>]*>/i;
 const MAX_PASSES = 2;
 
 function collect(node, out) {
@@ -95,14 +94,47 @@ function parsePass(ownerDocument, html) {
   inert.body.innerHTML = html;
   const out = [];
   collect(inert.body, out);
-  return normalize(out.join(""));
+  return { text: normalize(out.join("")), hadElements: inert.body.children.length > 0 };
+}
+
+/**
+ * Plain text of a live DOM node, with block boundaries as newlines. The node
+ * is only read; its text is never re-parsed as markup, so a literal "<svg>"
+ * in visible text survives.
+ *
+ * @param {Node} node
+ * @param {{ maxChars?: number }} [options]
+ * @returns {string}
+ */
+export function nodeToText(node, { maxChars = DESCRIPTION_MAX_CHARS } = {}) {
+  const out = [];
+  collect(node, out);
+  const text = normalize(out.join(""));
+  return text.length > maxChars ? text.slice(0, maxChars).trim() : text;
+}
+
+/**
+ * Clean a scalar that is already plain text (DOM textContent, attribute
+ * values, document.title): collapse whitespace and cap the length. Nothing is
+ * parsed as markup.
+ *
+ * @param {unknown} value
+ * @param {number} [max]
+ * @returns {string | null}
+ */
+export function plainText(value, max = FIELD_MAX_CHARS) {
+  if (typeof value !== "string") return null;
+  const text = value.replace(/\s+/g, " ").trim();
+  if (!text) return null;
+  return text.length > max ? text.slice(0, max).trim() : text;
 }
 
 /**
  * Convert an HTML string to plain text.
  *
- * If the result still contains tag-like markup (entity-escaped HTML), it is
- * parsed once more, at most twice in total.
+ * If the first pass found no elements at all, the whole input was
+ * entity-escaped HTML and is parsed once more. Input that already had markup
+ * is parsed once, so an escaped tag name in its text stays literal.
  *
  * @param {Document} ownerDocument any document; used only for its DOM implementation
  * @param {unknown} html
@@ -113,8 +145,9 @@ export function htmlToText(ownerDocument, html, { maxChars = DESCRIPTION_MAX_CHA
   if (typeof html !== "string" || html.length === 0) return "";
   let text = html;
   for (let pass = 0; pass < MAX_PASSES; pass++) {
-    if (pass > 0 && !TAG_LIKE_RE.test(text)) break;
-    text = parsePass(ownerDocument, text);
+    const result = parsePass(ownerDocument, text);
+    text = result.text;
+    if (result.hadElements || !text) break;
   }
   return text.length > maxChars ? text.slice(0, maxChars).trim() : text;
 }

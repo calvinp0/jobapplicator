@@ -98,6 +98,60 @@ describe("parseJobPage - Lever DOM", () => {
   });
 });
 
+describe("parseJobPage - literal tag names in visible text", () => {
+  const url = "https://boards.greenhouse.io/example-co/jobs/4012345";
+  const page = `<!doctype html><html><head><title>t</title></head><body>
+    <div id="header">
+      <h1 class="app-title">Frontend Engineer (&lt;canvas&gt; / WebGL)</h1>
+    </div>
+    <div id="content"><p>You know the &lt;svg&gt; element well and ship React daily.</p>
+      <h3>Benefits</h3><ul><li>Remote work</li></ul></div>
+  </body></html>`;
+
+  it("keeps a DOM description after a literal <svg>", () => {
+    const p = parseJobPage({ document: new JSDOM(page).window.document, url });
+    expect(p.description_text).toContain("You know the <svg> element well and ship React daily.");
+    expect(p.description_text).toContain("Benefits");
+    expect(p.description_text).toContain("- Remote work");
+  });
+
+  it("keeps a DOM title that contains a literal <canvas>", () => {
+    const p = parseJobPage({ document: new JSDOM(page).window.document, url });
+    expect(p.title).toBe("Frontend Engineer (<canvas> / WebGL)");
+  });
+
+  it("keeps a JSON-LD description after a literal <svg>", () => {
+    const ld = JSON.stringify({
+      "@type": "JobPosting",
+      title: "Web Engineer",
+      description: "<p>You know the &lt;svg&gt; element well.</p><p>Benefits include time off.</p>",
+    });
+    const html = `<!doctype html><head><script type="application/ld+json">${ld}</script></head><body></body>`;
+    const p = parseJobPage({
+      document: new JSDOM(html).window.document,
+      url: "https://careers.example.com/jobs/1",
+    });
+    expect(p.description_text).toContain("<svg> element well.");
+    expect(p.description_text).toContain("Benefits include time off.");
+  });
+});
+
+describe("parseJobPage - Ashby title fallback", () => {
+  it("labels an og:title-only Ashby page like any other platform", () => {
+    const html = `<!doctype html><head>
+      <meta property="og:title" content="Data Engineer @ Example Corp">
+      <meta property="og:description" content="Build invented pipelines."></head><body></body>`;
+    const p = parseJobPage({
+      document: new JSDOM(html).window.document,
+      url: `https://jobs.ashbyhq.com/example-co/${UUID}`,
+    });
+    expect(p.title).toBe("Data Engineer");
+    expect(p.company).toBe("Example Corp");
+    expect(p.diagnostics.fallbacks_used.og_title).toBe(true);
+    expect(p.diagnostics.selectors_matched.title).toBe(false);
+  });
+});
+
 describe("parseJobPage - Ashby JSON-LD", () => {
   const url = `https://jobs.ashbyhq.com/example-co/${UUID}`;
 

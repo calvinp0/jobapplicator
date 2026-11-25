@@ -745,7 +745,7 @@ import {
   extractBoardJobId,
   isCapturableUrl,
 } from "./ats_urls.js";
-import { cleanText } from "./html_text.js";
+import { plainText } from "./html_text.js";
 import { readJobPostingJsonLd } from "./jsonld.js";
 import { parseSitePage } from "./site_parsers.js";
 
@@ -795,9 +795,9 @@ export function parseJobPage({ document, url, selectedText } = {}) {
 
   const ld = posting || {};
   const dom = site || { matched_selectors: {} };
-  const ogTitleText = cleanText(document, og_title);
-  const docTitleText = cleanText(document, page_title);
-  const metaDescText = cleanText(document, meta_description, PAGE_TEXT_MAX_CHARS);
+  const ogTitleText = plainText(og_title);
+  const docTitleText = plainText(page_title);
+  const metaDescText = plainText(meta_description, PAGE_TEXT_MAX_CHARS);
 
   const titlePick = pick(
     [ld.title, "jsonld"],
