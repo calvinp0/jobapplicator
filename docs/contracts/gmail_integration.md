@@ -2074,7 +2074,8 @@ side.
     capped at `MAX_LIST_MESSAGE_IDS` (500, one Gmail page).
   - `get_message_content(message_id: str) -> GmailMessageContent` makes one
     `users.messages.get` call with `format=full` and returns the frozen
-    dataclass `GmailMessageContent(id, from_header, html, text)`.
+    dataclass `GmailMessageContent(from_header, html, text)`. The caller already knows
+    the message id, so the result does not repeat it.
 
   Both build their service through `_readonly_service()`, which asserts the
   read-only scope on the stored token and on the requested scopes before it

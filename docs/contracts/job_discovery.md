@@ -544,8 +544,12 @@ Limits and rules:
   differently, and a posting with no recoverable title is then skipped. Each
   value is cut to 512 characters. A line that contains an e-mail address, or
   that starts a footer (such as "This email was intended for" or "You are
-  receiving"), is never used as a title, company or location, and the lines
-  after such a footer line belong to no posting.
+  receiving"), is never used as a title, company or location. The lines after
+  such a footer line belong to no posting: in HTML they are not attached to the
+  last posting, and in text the rest of that paragraph, links included, is
+  dropped and the paragraph is never the title of a following link. A
+  paragraph that opens with a greeting ("Hi ", "Hello ", "Dear ") is not used
+  as a title either.
 - A posting with no recoverable title is skipped and counted. The count is the
   `skipped` key of the alert check's source result (below), and only that
   result has it. It is not part of `fetched`.

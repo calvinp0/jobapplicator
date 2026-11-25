@@ -355,6 +355,24 @@ def test_parse_never_keeps_recipient_text_from_a_footer(alerts):
     assert (p.title, p.company) == ("Text Role", "Example Corp")
     assert RECIPIENT not in repr(p)
 
+    # A footer line ends its paragraph in text, as it does in HTML.
+    text = (
+        "Role A\nThis email was intended for Jane Doe\n123 Secret Street\n"
+        "https://www.linkedin.com/jobs/view/4100000007"
+    )
+    assert parse(alerts, None, text) == []
+    text = (
+        "Role B\nExample Corp\nhttps://www.linkedin.com/jobs/view/4100000008\n\n"
+        "This email was intended for Jane Doe\n123 Secret Street\n\n"
+        "https://www.linkedin.com/jobs/view/4100000009\n"
+    )
+    found = parse(alerts, None, text)
+    assert [p.title for p in found] == ["Role B"]
+    assert "Secret Street" not in repr(found)
+    # A greeting paragraph is not a title.
+    text = "Hi Jane Doe,\n\nhttps://www.linkedin.com/jobs/view/4100000010\n"
+    assert parse(alerts, None, text) == []
+
 
 def test_footer_text_is_in_no_stored_column(alert_client):
     connect()

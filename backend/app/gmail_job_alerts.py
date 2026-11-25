@@ -225,6 +225,9 @@ _FOOTER_PREFIXES = (
 )
 
 
+_GREETING_PREFIXES = ("hi ", "hello ", "dear ")
+
+
 def _is_footer(line: str) -> bool:
     return bool(_EMAIL_RE.search(line)) or line.lower().startswith(_FOOTER_PREFIXES)
 
@@ -425,16 +428,22 @@ def _parse_text(text: str) -> ParseResult:
     for paragraph in re.split(r"\n[ \t]*\n", text):
         ids: list[str] = []
         lines: list[str] = []
+        footer = False
         for raw in paragraph.split("\n"):
+            line = _clean(_URL_RE.sub(" ", raw))
+            if line and _is_footer(line):
+                # The rest of a footer paragraph is recipient text, links included.
+                footer = True
+                break
             for match in _URL_RE.finditer(raw):
                 job_id = job_id_from_link(match.group(0).rstrip(".,;:!?)]}>'\""))
                 if job_id is not None and job_id not in ids:
                     ids.append(job_id)
-            line = _clean(_URL_RE.sub(" ", raw))
             if line and not _is_generic(line):
                 lines.append(line)
         if not ids:
-            pending = lines
+            greeting = bool(lines) and lines[0].lower().startswith(_GREETING_PREFIXES)
+            pending = [] if footer or greeting else lines
             continue
         use = lines or pending
         pending = []
