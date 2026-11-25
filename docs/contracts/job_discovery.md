@@ -153,9 +153,10 @@ filters.
 
 Missing fields. A missing `description_text` is the empty string, so the
 include and exclude rules look at the `title` alone. A missing `company`
-takes no part in filtering. An imported posting has no `remote` flag (it is
-null), so `remote_ok` never lets it pass: with a non-empty `locations`, an
-imported posting passes only when its `location` text contains an entry. A
+takes no part in filtering. An imported posting and a posting from a job alert have no `remote` flag
+(it is null), so `remote_ok` never lets them pass: with a non-empty
+`locations`, such a posting passes only when its `location` text contains an
+entry. A
 location text such as `Remote` passes only if an entry matches it, and a null
 `location` always fails a non-empty `locations`.
 
@@ -376,7 +377,7 @@ one after another, in the order of `created_at`.
 | Field | Type | Rules |
 | --- | --- | --- |
 | `id` | string (36-char uuid) | Server-assigned. |
-| `trigger` | string | `manual` or `scheduled` for a board run. `import` for `POST /discovery/import`. `alert_check` for `POST /discovery/alerts/check` (task 200 adds it). |
+| `trigger` | string | `manual` or `scheduled` for a board run. `import` for `POST /discovery/import`. `alert_check` for `POST /discovery/alerts/check`. |
 | `status` | string | `running`, `completed` or `failed`. `completed` includes runs where some sources errored. `failed` means the run itself stopped early. |
 | `started_at` | datetime | |
 | `finished_at` | datetime or null | Null while `running`. |
@@ -387,10 +388,10 @@ Source result:
 
 | Field | Type | Rules |
 | --- | --- | --- |
-| `source_id` | string or null | The `DiscoverySource` id. Null for an import. |
-| `provider` | string | The board provider. For an import, the capture method (`operator_import`). |
-| `board_token` | string or null | Null for an import. |
-| `company_name` | string | The source's company name. For an import, the `source_label`. |
+| `source_id` | string or null | The `DiscoverySource` id. Null for an import and an alert check. |
+| `provider` | string | The board provider. For an import or an alert check, the capture method (`operator_import`, `gmail_job_alert`). |
+| `board_token` | string or null | Null for an import and an alert check. |
+| `company_name` | string | The source's company name. For an import, the `source_label`; for an alert check, `LinkedIn job alerts`. |
 | `fetched` | integer | Number of normalized postings the fetch returned. |
 | `filtered_out` | integer | Failed the filters. |
 | `duplicate` | integer | Matched the dedupe key. |
@@ -398,6 +399,7 @@ Source result:
 | `over_limit` | integer | Cut off by `max_new_per_run`. |
 | `error_kind` | string or null | The `BoardFetchResult` `error_kind`; null on success. |
 | `error` | string or null | The `BoardFetchResult` `error`; null on success. |
+| `skipped` | integer | Alert check only; absent from every other result. Job links with no recoverable title. |
 
 Invariant: `fetched = filtered_out + duplicate + created + over_limit`. A
 source that errored has every count at `0`. The same `error` is written to
@@ -427,9 +429,9 @@ sends a request to LinkedIn. Both file unconfirmed `JobCapture` rows through
 the same pipeline as a board run: filters, dedupe, `max_new_per_run` cap and
 the run lock all apply.
 
-Items below that the implementation tasks must confirm are marked "to be
-confirmed by task N". Task 199 built the import. Task 200 builds the alert
-check and task 201 the fill-in rule.
+Items below that a later task must confirm are marked "to be confirmed by
+task N". The import and the alert check are built; the fill-in rule is task
+201's.
 
 ### Operator import: `POST /discovery/import`
 
@@ -478,34 +480,86 @@ No request body. It waits for the check and returns `201` with the finished
 
 | Case | Result |
 | --- | --- |
-| Gmail is not configured or not connected | `409` with a clear message. No run is recorded. |
-| Another run is `running` | `409`. Nothing is read. |
-| A Gmail API call fails | A `failed` run record and no captures. |
+| Gmail is not configured | `409` with `detail` `{"message": "Gmail is not configured. Set up Gmail in Settings before checking job alerts.", "missing": [<env var names>]}`. No run is recorded. |
+| Gmail is not connected (no token, or a token with a write scope) | `409` with `detail` `{"message": "Gmail is not connected. Connect Gmail in Settings before checking job alerts."}`. No run is recorded. |
+| Another run is `running` | `409`, same body as `POST /discovery/run`. Nothing is read from Gmail. |
+| A Gmail API call fails | `201` with a `failed` run, no source result, no captures and no processed message ids. |
+
+The configured and connected checks happen before the run is recorded and
+before any Gmail call. The failed run is the same one an import records when
+filing fails: the whole check is one transaction.
 
 Limits and rules:
 
-- Look-back window: 14 days. At most 50 messages per check.
-- The Gmail query names the sender allowlist and the look-back, so Gmail
-  returns only allowlisted senders. The `From` header of each fetched
-  message is checked against the same allowlist again, and a message that
-  fails is skipped.
-- The sender allowlist is to be confirmed by task 200 against a real alert.
-  This contract asserts no address. The body-read exception and the
-  allowlist table are in
-  [`gmail_integration.md`](gmail_integration.md).
-- A message that was already processed is not fetched again. How processed
-  message ids are stored is to be confirmed by task 200.
-- The parser's reliable signal is a link whose host is a LinkedIn host and
-  whose path contains `/jobs/view/<digits>`, including the
-  `/comm/jobs/view/<digits>` form. The digits are the `external_job_id`.
-  `canonicalize_job_url` matches only paths that start with `/jobs/view/`,
-  so task 200 extracts the id itself and builds the canonical URL from it.
-- Title, company and location come from the text around the link. This is
-  best effort and is to be confirmed by task 200 against a real alert. A
-  posting with no recoverable title is skipped and counted. Where that count
-  is recorded is to be confirmed by task 200.
+- Look-back window: 14 days (`gmail_job_alerts.LOOKBACK_DAYS`). At most 50
+  messages are fetched per check (`MAX_MESSAGES_PER_CHECK`). The check lists
+  up to 200 message ids and fetches the first 50 that are not processed, so
+  processed messages do not push older unprocessed ones out of the window.
+- The Gmail query is `from:(<allowlisted senders joined by OR>) newer_than:14d`,
+  so Gmail returns only allowlisted senders. The `From` header of each fetched
+  message is parsed (`email.utils.parseaddr`), lower-cased and compared by
+  exact match against the same allowlist, and a message that fails is skipped
+  without being parsed. A display name that contains an allowlisted address
+  does not pass.
+- The allowlist is the constant `gmail_job_alerts.ALERT_SENDERS`, the one
+  place to change it. The addresses are the ones commonly documented for
+  LinkedIn job alerts and are **not verified against a live alert**; the list
+  is in [`gmail_integration.md`](gmail_integration.md). If the check files
+  nothing although alerts are arriving, compare the list with the `From`
+  address of a real alert.
+- A message that was already processed is not fetched again. Processed
+  message ids are rows of the table `gmail_alert_messages`, which holds the
+  Gmail message id and the time it was processed and nothing else. The rows
+  are written in the same transaction as the captures.
+- A message is marked processed unless one of its postings came back
+  `over_limit`. A message cut by `max_new_per_run` is therefore fetched again
+  by the next check, whose dedupe counts its already filed postings as
+  `duplicate` and files the rest. A message from a sender outside the
+  allowlist, and a message with no job link, is marked processed so it is not
+  fetched again. A message the parser raised on is not marked processed.
+- The same job id in several links, or in several messages of one check, is
+  one posting. The first message that carries it owns it.
+- A link counts only when its scheme is `http` or `https`, its host is
+  `linkedin.com` or a subdomain of it (an exact suffix match on the parsed
+  host, so `linkedin.com.example.com` and `evil-linkedin.com` do not count),
+  and its path contains `jobs/view/<1 to 19 digits>` followed by `/` or the end
+  of the path, which includes the `/comm/jobs/view/<digits>` form. The digits
+  are the `external_job_id`. Every other link is ignored, including slug-form
+  URLs (`/jobs/view/<title>-<digits>`) and redirect wrappers on other hosts
+  that carry a LinkedIn URL in their query. `canonicalize_job_url` matches
+  only paths that start with `/jobs/view/`, so the check extracts the id
+  itself and canonicalizes `https://www.linkedin.com/jobs/view/<id>`. Query
+  parameters are dropped.
+- Title, company and location come from the text around the link. The title
+  is the text of the first link to that id that has text other than a label
+  such as "View job". The company and the location are the next two lines of
+  text after it and before the next job link, skipping such labels; a line
+  `Company · Location` is split at the `·`. For a text-only message the lines
+  of the paragraph before the URL give the title, company and location in
+  that order. This is best effort, written against invented alerts and
+  **unverified against a live alert**: a real alert may lay the text out
+  differently, and a posting with no recoverable title is then skipped. Each
+  value is cut to 512 characters.
+- A posting with no recoverable title is skipped and counted. The count is the
+  `skipped` key of the alert check's source result (below), and only that
+  result has it. It is not part of `fetched`.
+- A message is read as HTML, or as text when the HTML part has no job link
+  with a title. At most 100 postings are taken from one message.
 - No link in an email is fetched or followed.
 - The check runs only on a user action. Scheduling it is task 189.
+
+Source result of an alert check: `source_id` and `board_token` are null,
+`provider` is `gmail_job_alert`, `company_name` is `LinkedIn job alerts`,
+`error_kind` and `error` are null, the counts are the usual five, and
+`skipped` is the number of job links with no recoverable title. Board and
+import source results have no `skipped` key.
+
+Filters. A posting from an alert has no description and no `remote` flag, so
+the include and exclude keywords match its title alone, `remote_ok` never
+admits it, and a non-empty `locations` passes it only when its location text
+contains an entry (text such as `Remote` matches an entry `remote`). A null
+location fails a non-empty `locations`. This is the rule for an import too
+(see Filter record).
 
 ### Mapping to a `JobCapture`
 
@@ -523,7 +577,7 @@ For both methods the row is filed by the run, not by `POST /captures`.
 | `title` | The item's `title`. | From the email text. |
 | `location` | The item's `location`. | From the email text, or null. |
 | `description_text` | The item's value, or `""`. | `""` |
-| `application_method` | null | To be confirmed by task 200. |
+| `application_method` | null | null. A LinkedIn posting may be an Easy Apply one, so no method is claimed. |
 | `raw_text`, `page_title`, `page_text`, `selected_text` | null | null |
 | `captured_at` | The time the row was filed. | The time the row was filed. |
 | `user_confirmed` | `false` | `false` |
@@ -542,10 +596,12 @@ subject or sender, cookies, tokens or a response body.
 | Method | Keys |
 | --- | --- |
 | `operator_import` | `discovery_run_id`, `source_label`, `posted_at` |
-| `gmail_job_alert` | `discovery_run_id`, `gmail_message_id` (to be confirmed by task 200) |
+| `gmail_job_alert` | `discovery_run_id`, `gmail_message_id` |
 
 For an import, `diagnostics_json` holds exactly the three keys above.
-`posted_at` is an ISO 8601 UTC string, or null when the item has none.
+`posted_at` is an ISO 8601 UTC string, or null when the item has none. For an
+alert posting it holds exactly the two keys of its row, `gmail_message_id`
+being the Gmail id of the message that carried the posting.
 
 ### LinkedIn dedupe key
 
@@ -602,10 +658,12 @@ Discovery run). The counts reuse the existing keys, with the same invariant:
 | `over_limit` | Cut off by `max_new_per_run`. |
 
 These runs have no watchlist source, so the run has one source-result entry
-with the same keys as a board run's. `source_id` and `board_token` are null,
+with the same keys as a board run's (an alert check's also has `skipped`).
+`source_id` and `board_token` are null,
 `provider` is the capture method, and `company_name` holds the label. For an
 import that is `provider` `operator_import` and `company_name` the trimmed
-`source_label`. `totals.sources` is `1` and `totals.errors` is `0`. A board
+`source_label`; for an alert check, `provider` `gmail_job_alert` and
+`company_name` `LinkedIn job alerts`. `totals.sources` is `1` and `totals.errors` is `0`. A board
 run's entries keep string `source_id` and `board_token`.
 
 `run_discovery` accepts only the board triggers `manual` and `scheduled`.
@@ -613,8 +671,9 @@ Other triggers are recorded by the shared intake pipeline, which an import
 and an alert check both call with their own capture method and trigger.
 
 `max_new_per_run` applies, so an import of 200 new postings files at most
-`max_new_per_run` of them. Which postings an alert check marks as processed
-when some were `over_limit` is to be confirmed by task 200.
+`max_new_per_run` of them. An alert check files at most that many too; the
+messages it marks as processed when some postings were `over_limit` are in
+the rules of the job-alert check above.
 
 ## Schedule
 

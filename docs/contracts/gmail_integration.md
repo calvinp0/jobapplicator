@@ -2052,7 +2052,7 @@ When the search returns only low-confidence candidates the UI replaces
 When neither strong nor possible candidates exist, the manual list
 shows `No related Gmail emails found. Try a manual Gmail search.`
 
-## LinkedIn Job-Alert Intake (ADR-014, task 200)
+## LinkedIn Job-Alert Intake (ADR-014)
 
 [ADR-014](../adr/014-linkedin-intake-via-alerts-and-import.md) lets the app
 read LinkedIn job-alert emails in the operator's own mailbox and file the
@@ -2068,10 +2068,18 @@ side.
   above require.
 - The existing `search_messages` is unchanged. It still fetches metadata
   only and returns at most `MAX_TEST_SEARCH_RESULTS` (10) messages.
-- The alert check needs two client functions that do not exist today: one
-  that lists message ids for a query, and one that fetches the body of one
-  message by id. Their names and signatures are to be confirmed by task 200.
-  Both assert the read-only scope.
+- The alert check uses two client functions in `backend/app/gmail_client.py`:
+  - `list_message_ids(query: str, max_results: int) -> list[str]` makes one
+    `users.messages.list` call and returns only the ids. `max_results` is
+    capped at `MAX_LIST_MESSAGE_IDS` (500, one Gmail page).
+  - `get_message_content(message_id: str) -> GmailMessageContent` makes one
+    `users.messages.get` call with `format=full` and returns the frozen
+    dataclass `GmailMessageContent(id, from_header, html, text)`.
+
+  Both build their service through `_readonly_service()`, which asserts the
+  read-only scope on the stored token and on the requested scopes before it
+  builds anything. They raise `GmailNotConnectedError` without a token and
+  `GmailScopeError` for a write scope.
 
 ### The body-read exception
 
@@ -2086,20 +2094,30 @@ as follows:
 - **Look-back.** 14 days.
 - **Message cap.** At most 50 messages per check.
 - **No repeat reads.** A message that was already processed is not fetched
-  again. How processed message ids are stored is to be confirmed by task 200.
+  again. Processed message ids are rows of the table `gmail_alert_messages`
+  (see "What is kept"). A message cut short by the per-run capture limit is
+  not marked processed; the rules are in
+  [`job_discovery.md`](job_discovery.md).
 - **User action only.** The check runs only when the user asks for it.
   Scheduling is task 189.
 
 ### Sender allowlist
 
+The allowlist is the constant `ALERT_SENDERS` in
+`backend/app/gmail_job_alerts.py`. It is the one place to change it: the Gmail
+query and the check of each fetched `From` header both read it.
+
 | Sender | Status |
 | --- | --- |
-| LinkedIn job-alert sender address (first) | To be confirmed by task 200 against a real alert. |
-| LinkedIn job-alert sender address (others, if any) | To be confirmed by task 200 against a real alert. |
+| `jobalerts-noreply@linkedin.com` | Commonly documented. **Not verified against a live alert.** |
+| `jobs-listings@linkedin.com` | Commonly documented. **Not verified against a live alert.** |
+| `jobs-noreply@linkedin.com` | Commonly documented. **Not verified against a live alert.** |
 
-This contract asserts no address. Task 200 writes the confirmed list here
-and in the module that holds the allowlist constant. No body is fetched
-until the list is confirmed.
+The `From` header is parsed with `email.utils.parseaddr`, lower-cased and
+compared by exact match, so an allowlisted address in a display name does not
+pass. If the list is wrong, the Gmail query returns nothing and the check
+files nothing without an error. Compare it with the `From` address of a real
+alert and edit the constant.
 
 ### What is kept
 
@@ -2110,15 +2128,27 @@ until the list is confirmed.
 | | Any other link from the email. |
 
 The posting fields live on the `JobCapture` row. The message id is the only
-Gmail identifier kept, and where it is stored is to be confirmed by task 200.
-Tracking parameters are dropped from every URL before it is stored.
+Gmail identifier kept. It is stored in the table `gmail_alert_messages`
+(columns `gmail_message_id`, the primary key, and `processed_at`) and in the
+`gmail_message_id` key of the capture's `diagnostics_json`. Nothing else about
+the message is stored. Tracking parameters are dropped from every URL before it
+is stored.
 
 ### Untrusted input
 
 An alert email is untrusted input.
 
-- The HTML is parsed with a real HTML parser and converted to text.
-- Sizes are capped.
+- The HTML is parsed with the standard library `html.parser` and converted to
+  text lines. Text inside `script`, `style`, `head`, `title`, `template` and
+  `noscript` is dropped.
+- Sizes are capped. A message part is decoded to at most
+  `MAX_MESSAGE_PART_BYTES` (512 KiB), the MIME tree is walked at most
+  `MAX_MIME_DEPTH` (8) deep and `MAX_MIME_PARTS` (100) parts wide, and each body
+  is cut to `MAX_BODY_CHARS` (500,000 characters) before parsing. A part with a
+  file name, an attachment id or an attachment disposition is skipped and
+  never fetched. A part that is not valid base64url, or has an unknown
+  charset, is read as far as it decodes (a bad charset falls back to UTF-8
+  with replacement) and never raises.
 - No link in the email is fetched or followed, including redirect and
   tracking links. The job id in the link is the only thing taken from it.
 - Raw HTML is never stored.

@@ -1,0 +1,20 @@
+BODY-SENTINEL Your job alert for Widget Engineer in Example City
+
+Widget Support Engineer
+Example Corp
+Example City, EX
+View job: https://www.linkedin.com/comm/jobs/view/4100000021/?trackingId=abc&refId=def
+
+Widget Planner
+Example Labs · Remote
+View job: https://www.linkedin.com/jobs/view/4100000022?trk=eml
+
+Widget Buyer
+Example Corp
+Sample Town, EX
+
+https://www.linkedin.com/comm/jobs/view/4100000023/?trackingId=zzz
+
+See all jobs: https://www.linkedin.com/jobs/search/?keywords=widget
+Unsubscribe: https://www.linkedin.com/e/v2?e=abc
+You are receiving this email at operator@example.com

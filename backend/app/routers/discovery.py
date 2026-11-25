@@ -260,6 +260,51 @@ def import_run(
         raise _run_in_progress(exc) from exc
 
 
+def get_alert_mailbox():
+    """Dependency that supplies the alert mailbox; tests override it."""
+    from .. import gmail_job_alerts
+
+    return gmail_job_alerts.GmailAlertMailbox()
+
+
+@router.post(
+    "/alerts/check",
+    response_model=DiscoveryRunRead,
+    status_code=status.HTTP_201_CREATED,
+)
+def check_alerts(
+    db: Session = Depends(get_db), mailbox=Depends(get_alert_mailbox)
+) -> DiscoveryRun:
+    """Read the LinkedIn job-alert emails and file their postings. Gmail is read-only."""
+    from .. import gmail_client, gmail_job_alerts
+
+    try:
+        return gmail_job_alerts.check_job_alerts(db, fetch=mailbox)
+    except gmail_client.GmailNotConfiguredError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "message": (
+                    "Gmail is not configured. Set up Gmail in Settings before "
+                    "checking job alerts."
+                ),
+                "missing": exc.missing,
+            },
+        ) from exc
+    except gmail_client.GmailNotConnectedError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "message": (
+                    "Gmail is not connected. Connect Gmail in Settings before "
+                    "checking job alerts."
+                )
+            },
+        ) from exc
+    except DiscoveryRunInProgress as exc:
+        raise _run_in_progress(exc) from exc
+
+
 @router.get("/runs", response_model=list[DiscoveryRunRead])
 def list_runs(
     limit: int = Query(20, ge=1, le=200), db: Session = Depends(get_db)
