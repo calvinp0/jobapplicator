@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import threading
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -42,6 +43,15 @@ class RunImportResult:
     resume_version: ResumeVersion
     output_hash: str
     file_hashes: dict[str, str]
+    # ``False`` when the run had already been imported and the existing
+    # version is returned; ``file_hashes`` is then empty.
+    created: bool = True
+
+
+# Imports are serialised inside the process: the background runner, the
+# startup recovery and a browser retry can all ask to import the same run, and
+# the second caller must see the first one's version rather than add another.
+_IMPORT_LOCK = threading.Lock()
 
 
 def _now() -> datetime:
@@ -96,13 +106,44 @@ def import_run_outputs(run_id: str, db: Session) -> RunImportResult:
     - sets ``claude_run.status = "imported"`` and records ``output_hash``
       on the run.
 
+    Importing is idempotent: a run that is already ``imported`` (or that
+    already has a version) returns that version with ``created=False`` and
+    changes nothing else. A successful import clears ``error_message`` so a
+    recorded import failure does not outlive the retry that fixed it.
+
     Raises :class:`RunImportError` if the run is missing, not completed,
     or its outputs are missing / escape the run directory. Nothing is
     persisted on failure.
     """
-    run = db.get(ClaudeRun, run_id)
+    with _IMPORT_LOCK:
+        return _import_run_outputs_locked(run_id, db)
+
+
+def _import_run_outputs_locked(run_id: str, db: Session) -> RunImportResult:
+    # ``populate_existing`` so a status written by another session since this
+    # one loaded the row is what the checks below see.
+    run = db.get(ClaudeRun, run_id, populate_existing=True)
     if run is None:
         raise RunImportError(f"claude run not found: {run_id}")
+
+    existing = (
+        db.query(ResumeVersion)
+        .filter(ResumeVersion.claude_run_id == run.id)
+        .order_by(ResumeVersion.version_number.desc())
+        .first()
+    )
+    if existing is not None and run.status in ("completed", "imported"):
+        if run.status != "imported":
+            run.status = "imported"
+            run.error_message = None
+            db.commit()
+            db.refresh(run)
+        return RunImportResult(
+            resume_version=existing,
+            output_hash=run.output_hash or "",
+            file_hashes={},
+            created=False,
+        )
 
     if run.status != "completed":
         raise RunImportError(
@@ -183,6 +224,7 @@ def import_run_outputs(run_id: str, db: Session) -> RunImportResult:
 
     run.status = "imported"
     run.output_hash = output_hash
+    run.error_message = None
 
     db.add(version)
     db.commit()

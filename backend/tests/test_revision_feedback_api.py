@@ -11,7 +11,38 @@ feedback file landing inside the new run's input dir.
 
 from __future__ import annotations
 
+import subprocess
 from pathlib import Path
+
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def _no_real_claude_and_captured_runner(monkeypatch, tmp_path):
+    """Revision feedback now starts its run; keep that run from doing any work.
+
+    The runner's spawn is captured (tests that want the job call it), the
+    worker is in dry-run mode, the Claude binary fails loudly and any attempt
+    to start a process raises.
+    """
+    from app import run_background
+
+    binary = tmp_path / "never_claude.sh"
+    binary.write_text("#!/bin/sh\nexit 97\n", encoding="utf-8")
+    binary.chmod(0o755)
+    monkeypatch.setenv("JOBAPPLY_CLAUDE_DRY_RUN", "1")
+    monkeypatch.setenv("JOBAPPLY_CLAUDE_BINARY", str(binary))
+
+    def _boom(*args, **kwargs):
+        raise AssertionError("real Claude call attempted")
+
+    monkeypatch.setattr(subprocess, "Popen", _boom)
+
+    run_background._LIVE.clear()
+    captured: list[str] = []
+    monkeypatch.setattr(run_background, "_spawn", captured.append)
+    yield captured
+    run_background._LIVE.clear()
 
 
 CANDIDATE_FILES = (
@@ -157,7 +188,8 @@ def test_revision_feedback_happy_path_creates_row_run_and_file(
 
     # The follow-up run exists and has its run directory populated.
     run = client.get(f"/runs/{body['followup_claude_run_id']}").json()
-    assert run["status"] == "created"
+    # The server starts the follow-up run itself; nothing else has to call it.
+    assert run["status"] == "running"
     run_dir = Path(run["run_dir"])
     assert run_dir.is_dir()
 
@@ -762,3 +794,90 @@ def test_revision_prompt_requests_updated_recruiter_review():
         "re-review the result as a recruiter/hiring manager and update"
         in normalized
     )
+
+
+# ---- the server owns the follow-up run (task 205) ----
+
+
+def test_revision_feedback_starts_the_followup_run_and_it_ends_imported(
+    client, tmp_path, monkeypatch, _no_real_claude_and_captured_runner
+):
+    from app import run_background
+
+    draft = _seed_draft(client, tmp_path, monkeypatch)
+    spawned = _no_real_claude_and_captured_runner
+
+    resp = client.post(
+        f"/resume-versions/{draft['id']}/revision-feedback",
+        json={"feedback_markdown": "Tighten the summary."},
+    )
+
+    assert resp.status_code == 201, resp.text
+    followup_id = resp.json()["followup_claude_run_id"]
+    assert spawned == [followup_id]
+
+    # Run the captured job exactly as the worker thread would; no further
+    # request is made on behalf of a browser.
+    run_background._execute(followup_id)
+
+    run = client.get(f"/runs/{followup_id}").json()
+    assert run["status"] == "imported"
+    versions = [
+        v for v in client.get("/resume-versions").json() if v["claude_run_id"] == followup_id
+    ]
+    assert len(versions) == 1
+    assert versions[0]["version_number"] == draft["version_number"] + 1
+
+
+def test_revision_feedback_while_a_run_is_in_progress_is_refused(
+    client, tmp_path, monkeypatch, _no_real_claude_and_captured_runner
+):
+    draft = _seed_draft(client, tmp_path, monkeypatch)
+    first = client.post(
+        f"/resume-versions/{draft['id']}/revision-feedback",
+        json={"feedback_markdown": "First round."},
+    )
+    assert first.status_code == 201, first.text
+    run_dirs_before = sorted(p.name for p in (tmp_path / "runs").iterdir())
+
+    second = client.post(
+        f"/resume-versions/{draft['id']}/revision-feedback",
+        json={"feedback_markdown": "Second round."},
+    )
+
+    assert second.status_code == 409, second.text
+    detail = second.json()["detail"]
+    assert detail["error"] == "run_in_progress"
+    assert detail["run_id"] == first.json()["followup_claude_run_id"]
+    assert sorted(p.name for p in (tmp_path / "runs").iterdir()) == run_dirs_before
+    from app.db import SessionLocal
+    from app.models import ClaudeRun, RevisionFeedback
+
+    db = SessionLocal()
+    try:
+        assert db.query(RevisionFeedback).count() == 1
+        assert db.query(ClaudeRun).count() == 2
+    finally:
+        db.close()
+
+
+def test_revision_feedback_keeps_the_feedback_when_the_run_cannot_start(
+    client, tmp_path, monkeypatch
+):
+    from app import run_background
+
+    def _cannot_spawn(run_id: str) -> None:
+        raise RuntimeError("no threads left")
+
+    monkeypatch.setattr(run_background, "_spawn", _cannot_spawn)
+    draft = _seed_draft(client, tmp_path, monkeypatch)
+
+    resp = client.post(
+        f"/resume-versions/{draft['id']}/revision-feedback",
+        json={"feedback_markdown": "Tighten the summary."},
+    )
+
+    assert resp.status_code == 201, resp.text
+    run = client.get(f"/runs/{resp.json()['followup_claude_run_id']}").json()
+    assert run["status"] == "failed"
+    assert "could not start" in run["error_message"]

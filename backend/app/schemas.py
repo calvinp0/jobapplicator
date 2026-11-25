@@ -493,6 +493,9 @@ class ClaudeRunRead(_ORMModel):
     # nested ``details`` block; no credentials are ever included.
     provider_summary: Optional[Dict[str, Any]] = None
     provider_trace: list[Dict[str, Any]] = []
+    # ``auto`` or ``word_handoff``, read from ``metadata.json``. Only ``auto``
+    # runs are started and imported by the server without the operator.
+    tailoring_method: Optional[str] = None
 
 
 # ---- LLMProvider ----

@@ -4,7 +4,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
@@ -18,6 +18,7 @@ from ..claude_worker import (
     read_progress_lines,
     read_recent_log_lines,
 )
+from .. import run_background
 from ..db import get_db
 from ..evidence_source_discovery import (
     EvidenceSourceDiscoveryError,
@@ -41,6 +42,7 @@ from ..run_directory import (
     default_runs_root,
     default_runtime_prompts_root,
     get_provider_summary,
+    get_tailoring_method,
 )
 from ..provider_trace import read_provider_trace
 from ..run_import import RunImportError, import_run_outputs
@@ -253,6 +255,10 @@ def _attach_provider_trace(run: ClaudeRun) -> ClaudeRun:
     run_dir = Path(run.run_dir)
     run.provider_summary = get_provider_summary(run_dir)
     run.provider_trace = read_provider_trace(run_dir)
+    try:
+        run.tailoring_method = get_tailoring_method(run_dir)
+    except Exception:  # noqa: BLE001 - best effort, like the trace above
+        run.tailoring_method = "auto"
     return run
 
 
@@ -451,16 +457,51 @@ def export_run_artifacts(
     )
 
 
+@router.post("/{run_id}/start", response_model=ClaudeRunRead)
+def start_run(run_id: str, db: Session = Depends(get_db)) -> ClaudeRun:
+    """Start a run in the background and return it at once.
+
+    The server invokes Claude and imports the outputs without any further
+    call, so the caller may leave the page. A run that is already running,
+    completed or imported comes back unchanged, and when another run of the
+    same job is running that run is returned instead (see
+    :mod:`app.run_background`). A Word handoff run is refused with 409.
+    """
+    try:
+        run = run_background.start_run(run_id, db)
+    except run_background.RunNotFound:
+        raise HTTPException(status_code=404, detail="claude run not found") from None
+    except run_background.RunNotStartable as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
+    return _attach_provider_trace(run)
+
+
 @router.post("/{run_id}/invoke", response_model=ClaudeRunRead)
 def invoke_run(run_id: str, db: Session = Depends(get_db)) -> ClaudeRun:
-    try:
-        return invoke_claude_run(run_id, db)
-    except ClaudeWorkerError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    """Invoke Claude synchronously (kept for existing callers; prefer ``/start``).
+
+    A run the background runner is already working on is returned unchanged
+    instead of being run a second time.
+    """
+    with run_background.claim(run_id) as owned:
+        if not owned:
+            run = db.get(ClaudeRun, run_id, populate_existing=True)
+            if run is None:
+                raise HTTPException(status_code=404, detail="claude run not found")
+            return run
+        try:
+            return invoke_claude_run(run_id, db)
+        except ClaudeWorkerError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
 @router.post("/{run_id}/import", response_model=ResumeVersionRead, status_code=status.HTTP_201_CREATED)
-def import_run(run_id: str, db: Session = Depends(get_db)):
+def import_run(run_id: str, response: Response, db: Session = Depends(get_db)):
+    """Import a completed run's outputs as a draft.
+
+    Safe to repeat: a run that is already imported answers 200 with its
+    existing version, and only a new import answers 201.
+    """
     try:
         result = import_run_outputs(run_id, db)
     except RunImportError as exc:
@@ -468,4 +509,6 @@ def import_run(run_id: str, db: Session = Depends(get_db)):
         if "not found" in message:
             raise HTTPException(status_code=404, detail=message) from exc
         raise HTTPException(status_code=400, detail=message) from exc
+    if not result.created:
+        response.status_code = status.HTTP_200_OK
     return result.resume_version
