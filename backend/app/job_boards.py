@@ -1,10 +1,10 @@
-"""Fetch public job boards from Greenhouse, Lever and Ashby.
+"""Fetch public job boards from Greenhouse, Lever, Ashby and Comeet.
 
-``fetch_postings(provider, board_token, *, opener=None, timeout=20)`` makes the
-list request(s) for one company board and returns a ``BoardFetchResult`` whose
-postings use the normalized shape of ``docs/contracts/job_discovery.md``. The
-module is pure: no database access, no filtering, no scheduling. It uses only
-the standard library.
+``fetch_postings(provider, board_token, *, api_token=None, opener=None,
+timeout=20)`` makes the list request(s) for one company board and returns a
+``BoardFetchResult`` whose postings use the normalized shape of
+``docs/contracts/job_discovery.md``. The module is pure: no database access, no
+filtering, no scheduling. It uses only the standard library.
 
 Vendor facts
 ============
@@ -90,6 +90,48 @@ Ashby
 * Ids unique across boards: not documented (GAP), so the prefix is applied.
 * Error codes: not documented.
 
+Comeet
+------
+* Documentation: Comeet's Careers API (company positions list).
+* List endpoint: ``GET https://www.comeet.co/careers-api/2.0/company/{company_uid}/positions?token={token}&details=true``.
+  The ``company_uid`` (for example ``E6.001``) is the source's ``board_token``;
+  the ``token`` is a hex string issued to the company and passed as
+  ``api_token``. Both are public: Comeet's own embed script puts them in the
+  company's careers page.
+* One list response carries descriptions: yes, with ``details=true``. The
+  response is a JSON list of positions.
+* ``external_job_id``: the position ``uid`` (for example ``CC.372``), prefixed
+  as ``<company_uid>:<uid>``.
+* ``title``: ``name``.
+* ``company_name``: ``company_name``.
+* ``location``: ``location.name``.
+* ``remote``: ``True`` when ``location.is_remote`` is true or ``workplace_type``
+  is ``Remote`` (any case). Otherwise ``False`` when ``location.is_remote`` is
+  false or ``workplace_type`` is ``Hybrid`` or ``On-site``; ``None`` when
+  neither says anything. ``Hybrid`` is never ``True``.
+* ``url``: ``url_active_page``, else ``url_comeet_hosted_page`` (http or https
+  only).
+* ``description_text``: each ``details`` section that is an object with a
+  non-empty ``value`` (HTML), as its ``name`` (when it has one) followed by the
+  ``value`` converted to text. Any other entry is skipped.
+* ``posted_at``: ``time_updated``.
+* Fields never read, so never stored or shown: the application e-mail alias,
+  street address fields, arrival instructions and referral reward fields.
+* Error codes: HTTP 400 (a wrong uid or token) is ``invalid_source``; 404 and
+  410 are ``not_found``; every other status, throttling included, is
+  ``unavailable``. The 400 body is never read.
+* Token handling: the token is in the request URL, so no failure text carries
+  an exception message, a URL or the token. ``fetch_postings`` validates the uid
+  (``^[A-Z0-9]{1,4}\\.[A-Z0-9]{1,4}$``, upper-cased) and the token (16 to 64
+  hex characters, upper-cased) before any request and raises ``ValueError``
+  without echoing either.
+* Add-time lookup: ``lookup_comeet_company(slug, company_uid)`` makes one ``GET``
+  to ``https://www.comeet.com/jobs/{slug}/{company_uid}``, rebuilt from its
+  arguments, and reads the uid, token and company name from the page text with
+  tolerant patterns. The page is third-party text: it is neither stored nor
+  shown. The uid on the page must equal the requested one, and the token must
+  sit next to it.
+
 Not handled: other host variants of the vendors' boards (for example a
 regional Lever host or a newer Greenhouse board host). Only the endpoints
 above are used.
@@ -110,8 +152,9 @@ Transport rules
   status code is in ``error``); connection errors, timeouts and read errors
   are ``unavailable``; undecodable or invalid JSON, a wrong top-level shape
   and an oversized body are ``bad_payload``. JSON nested too deeply to parse
-  is ``bad_payload`` too.
-* An unknown provider or a blank board token is a caller error and raises
+  is ``bad_payload`` too. Comeet has its own mapping, given in its section.
+* An unknown provider, a blank board token, an invalid Comeet uid or token, or
+  an ``api_token`` for another provider is a caller error and raises
   ``ValueError`` before any request.
 
 Normalization rules
@@ -143,6 +186,8 @@ ERROR_NOT_FOUND = "not_found"
 ERROR_RATE_LIMITED = "rate_limited"
 ERROR_UNAVAILABLE = "unavailable"
 ERROR_BAD_PAYLOAD = "bad_payload"
+# The vendor rejected the company identifier or credential it was given.
+ERROR_INVALID_SOURCE = "invalid_source"
 
 USER_AGENT = "jobapply-local/1"
 MAX_RESPONSE_BYTES = 16 * 1024 * 1024
@@ -408,18 +453,31 @@ def _status_failure(code: int) -> BoardFetchResult:
     return _fail(ERROR_UNAVAILABLE, f"vendor returned HTTP {code}")
 
 
-def _get_json(url: str, opener, timeout: float) -> tuple[Any, Optional[BoardFetchResult]]:
-    """Return ``(payload, None)`` on success or ``(None, failure_result)``."""
-    request = urllib.request.Request(
-        url,
-        method="GET",
-        headers={"User-Agent": USER_AGENT, "Accept": "application/json"},
-    )
+def _get_bytes(
+    url: str,
+    opener,
+    timeout: float,
+    *,
+    accept: str,
+    status_failure: Callable[[int], BoardFetchResult] = _status_failure,
+    quiet: bool = False,
+) -> tuple[Optional[bytes], Optional[BoardFetchResult]]:
+    """Return ``(body, None)`` on success or ``(None, failure_result)``.
+
+    ``quiet`` is for a URL that carries a credential: no failure text then
+    contains an exception message, only its type, and an unexpected exception
+    becomes ``unavailable`` instead of propagating.
+    """
     try:
+        request = urllib.request.Request(
+            url,
+            method="GET",
+            headers={"User-Agent": USER_AGENT, "Accept": accept},
+        )
         with opener.open(request, timeout=timeout) as response:
             status = getattr(response, "status", None)
             if isinstance(status, int) and not 200 <= status < 300:
-                return None, _status_failure(status)
+                return None, status_failure(status)
             chunks: list[bytes] = []
             total = 0
             while total <= MAX_RESPONSE_BYTES:
@@ -432,15 +490,31 @@ def _get_json(url: str, opener, timeout: float) -> tuple[Any, Optional[BoardFetc
                 return None, _fail(
                     ERROR_BAD_PAYLOAD, f"response exceeds {MAX_RESPONSE_BYTES} bytes"
                 )
-            body = b"".join(chunks)
+            return b"".join(chunks), None
     except urllib.error.HTTPError as exc:
-        return None, _status_failure(exc.code)
+        return None, status_failure(exc.code)
     except urllib.error.URLError as exc:
-        return None, _fail(ERROR_UNAVAILABLE, f"connection failed: {exc.reason}")
+        detail = type(exc).__name__ if quiet else exc.reason
+        return None, _fail(ERROR_UNAVAILABLE, f"connection failed: {detail}")
     except (OSError, http.client.HTTPException) as exc:
-        return None, _fail(
-            ERROR_UNAVAILABLE, f"connection failed: {type(exc).__name__}: {exc}"
-        )
+        detail = type(exc).__name__ if quiet else f"{type(exc).__name__}: {exc}"
+        return None, _fail(ERROR_UNAVAILABLE, f"connection failed: {detail}")
+    except Exception as exc:
+        if not quiet:
+            raise
+        return None, _fail(ERROR_UNAVAILABLE, f"request failed: {type(exc).__name__}")
+
+
+def _get_json(url: str, opener, timeout: float) -> tuple[Any, Optional[BoardFetchResult]]:
+    """Return ``(payload, None)`` on success or ``(None, failure_result)``."""
+    return _decode_json(*_get_bytes(url, opener, timeout, accept="application/json"))
+
+
+def _decode_json(
+    body: Optional[bytes], failure: Optional[BoardFetchResult]
+) -> tuple[Any, Optional[BoardFetchResult]]:
+    if failure is not None or body is None:
+        return None, failure
     try:
         return json.loads(body), None
     except (ValueError, RecursionError):
@@ -575,30 +649,274 @@ def _ashby_posting(job: dict, token: str) -> Optional[NormalizedPosting]:
     )
 
 
+# ---------------------------------------------------------------------------
+# Comeet
+# ---------------------------------------------------------------------------
+
+_COMEET_UID = re.compile(r"^[A-Z0-9]{1,4}\.[A-Z0-9]{1,4}$")
+_COMEET_TOKEN = re.compile(r"^[0-9A-Fa-f]{16,64}$")
+COMEET_PAGE_HOST = "www.comeet.com"
+MAX_COMEET_NAME_LENGTH = 512
+# How far from the uid on the hosted page its token and name may sit.
+_COMEET_PAGE_WINDOW = 1000
+
+
+def normalize_comeet_uid(value: Any) -> str:
+    """Upper-case company uid such as ``E6.001``; ``ValueError`` otherwise."""
+    uid = value.strip().upper() if isinstance(value, str) else ""
+    if not _COMEET_UID.match(uid):
+        raise ValueError("Comeet company uid must look like E6.001")
+    return uid
+
+
+def normalize_comeet_token(value: Any) -> str:
+    """Upper-case Comeet token; ``ValueError`` (never echoing it) otherwise."""
+    token = value.strip() if isinstance(value, str) else ""
+    if not _COMEET_TOKEN.match(token):
+        raise ValueError("Comeet token must be 16 to 64 hexadecimal characters")
+    return token.upper()
+
+
+def mask_token(token: str) -> str:
+    """The form of a token that may be shown: its last four characters."""
+    return "…" + token[-4:]
+
+
+_REMOVED = "[removed]"
+_COMEET_URL_TEXT = re.compile(r"https?://[^\s'\"<>]*comeet\.co[^\s'\"<>]*", re.IGNORECASE)
+_TOKEN_QUERY_TEXT = re.compile(r"token=[^\s&'\"<>]*", re.IGNORECASE)
+
+
+def redact_comeet_text(text: str, token: Optional[str] = None) -> str:
+    """Remove Comeet request URLs, ``token=`` queries and ``token`` from ``text``."""
+    text = _COMEET_URL_TEXT.sub(_REMOVED, text)
+    text = _TOKEN_QUERY_TEXT.sub(_REMOVED, text)
+    if token:
+        text = re.sub(re.escape(token), _REMOVED, text, flags=re.IGNORECASE)
+    return text
+
+
+def _comeet_url(uid: str, token: str) -> str:
+    return (
+        f"https://www.comeet.co/careers-api/2.0/company/{_quote_token(uid)}"
+        f"/positions?token={token}&details=true"
+    )
+
+
+def _comeet_status_failure(code: int) -> BoardFetchResult:
+    if code == 400:
+        return _fail(ERROR_INVALID_SOURCE, "Comeet rejected the company uid or token (HTTP 400)")
+    if code in (404, 410):
+        return _fail(ERROR_NOT_FOUND, f"board not found (HTTP {code})")
+    if code == 429:
+        return _fail(ERROR_UNAVAILABLE, "rate limited by the vendor (HTTP 429)")
+    return _fail(ERROR_UNAVAILABLE, f"vendor returned HTTP {code}")
+
+
+_COMEET_NOT_REMOTE = frozenset({"hybrid", "on-site", "onsite", "on site"})
+
+
+def _comeet_remote(job: dict) -> Optional[bool]:
+    location = job.get("location")
+    is_remote = location.get("is_remote") if isinstance(location, dict) else None
+    workplace = job.get("workplace_type")
+    workplace = workplace.strip().lower() if isinstance(workplace, str) else None
+    if is_remote is True or workplace == "remote":
+        return True
+    if is_remote is False or workplace in _COMEET_NOT_REMOTE:
+        return False
+    return None
+
+
+def _comeet_description(job: dict) -> str:
+    details = job.get("details")
+    if not isinstance(details, list):
+        return ""
+    sections = []
+    for section in details:
+        if not isinstance(section, dict):
+            continue
+        body = html_to_text(section.get("value"))
+        if not body:
+            continue
+        name = _clean_str(section.get("name"))
+        sections.append(f"{_WS.sub(' ', name)}\n\n{body}" if name else body)
+    return "\n\n".join(sections)
+
+
+def _comeet_posting(job: dict, uid: str) -> Optional[NormalizedPosting]:
+    location = job.get("location")
+    return _build(
+        "comeet",
+        uid,
+        _vendor_id(job.get("uid")),
+        job.get("name"),
+        _usable_url(job.get("url_active_page")) or job.get("url_comeet_hosted_page"),
+        company_name=_clean_str(job.get("company_name")),
+        location=_clean_str(location.get("name")) if isinstance(location, dict) else None,
+        remote=_comeet_remote(job),
+        description_text=_comeet_description(job),
+        posted_at=_parse_dt(job.get("time_updated")),
+    )
+
+
+def _fetch_comeet(uid: str, token: str, opener, timeout: float) -> BoardFetchResult:
+    body, failure = _get_bytes(
+        _comeet_url(uid, token),
+        opener,
+        timeout,
+        accept="application/json",
+        status_failure=_comeet_status_failure,
+        quiet=True,
+    )
+    payload, failure = _decode_json(body, failure)
+    if failure is not None:
+        return _fail(
+            failure.error_kind or ERROR_UNAVAILABLE,
+            redact_comeet_text(failure.error or "", token),
+        )
+    if not isinstance(payload, list):
+        return _fail(ERROR_BAD_PAYLOAD, "unexpected comeet response shape")
+    return _ok(_collect(payload, lambda job: _comeet_posting(job, uid)))
+
+
+@dataclass(frozen=True)
+class ComeetLookup:
+    """What the hosted page of a Comeet company yielded."""
+
+    ok: bool
+    company_uid: Optional[str] = None
+    token: Optional[str] = None
+    company_name: Optional[str] = None
+    error: Optional[str] = None
+
+
+_PAGE_UID = re.compile(
+    r"""["']?company[_-]uid["']?\s*[:=]\s*["']([^"'\s]{1,16})["']""", re.IGNORECASE
+)
+_PAGE_TOKEN = re.compile(r"""["']token["']\s*[:=]\s*["']([0-9A-Fa-f]{16,64})["']""")
+_PAGE_NAME = re.compile(
+    r"""["']?company[_-]name["']?\s*[:=]\s*"((?:[^"\\]|\\.){1,2000})\"""", re.IGNORECASE
+)
+
+
+def _lookup_failure(message: str) -> ComeetLookup:
+    return ComeetLookup(ok=False, error=message)
+
+
+def _page_name(raw: str) -> Optional[str]:
+    try:
+        decoded = json.loads(f'"{raw}"')
+    except ValueError:
+        decoded = raw
+    text = _WS.sub(" ", "".join(ch for ch in decoded if ch.isprintable() or ch.isspace())).strip()
+    return text[:MAX_COMEET_NAME_LENGTH] or None
+
+
+def _nearest(matches: list, anchor: re.Match) -> Optional[re.Match]:
+    best, best_gap = None, _COMEET_PAGE_WINDOW + 1
+    for match in matches:
+        gap = max(match.start() - anchor.end(), anchor.start() - match.end(), 0)
+        if gap < best_gap:
+            best, best_gap = match, gap
+    return best
+
+
+def _read_hosted_page(text: str, uid: str) -> ComeetLookup:
+    uid_matches = list(_PAGE_UID.finditer(text))
+    if not uid_matches:
+        return _lookup_failure("The Comeet page does not show a company uid")
+    if {m.group(1).strip().upper() for m in uid_matches} != {uid}:
+        return _lookup_failure("The Comeet page belongs to a different company uid")
+    tokens = list(_PAGE_TOKEN.finditer(text))
+    names = list(_PAGE_NAME.finditer(text))
+    best_gap, token_match, name_match = _COMEET_PAGE_WINDOW + 1, None, None
+    for anchor in uid_matches:
+        candidate = _nearest(tokens, anchor)
+        if candidate is None:
+            continue
+        gap = max(candidate.start() - anchor.end(), anchor.start() - candidate.end(), 0)
+        if gap < best_gap:
+            best_gap, token_match, name_match = gap, candidate, _nearest(names, anchor)
+    if token_match is None:
+        return _lookup_failure("The Comeet page does not show a token")
+    return ComeetLookup(
+        ok=True,
+        company_uid=uid,
+        token=token_match.group(1).upper(),
+        company_name=_page_name(name_match.group(1)) if name_match else None,
+    )
+
+
+def lookup_comeet_company(
+    slug: str,
+    company_uid: str,
+    *,
+    opener=None,
+    timeout: float = 20,
+) -> ComeetLookup:
+    """Read a company's uid, token and name from its hosted page on comeet.com.
+
+    One ``GET`` to ``https://www.comeet.com/jobs/{slug}/{company_uid}``, built
+    from the arguments and never from a caller-supplied URL. Redirects are not
+    followed. The page is untrusted text: only the three values are taken from
+    it, and a failure carries a fixed message, never page content.
+    """
+    uid = normalize_comeet_uid(company_uid)
+    clean_slug = slug.strip() if isinstance(slug, str) else ""
+    if not clean_slug:
+        raise ValueError("Comeet company slug must be a non-empty string")
+    if opener is None:
+        opener = _default_opener()
+    body, failure = _get_bytes(
+        f"https://{COMEET_PAGE_HOST}/jobs/{_quote_token(clean_slug)}/{uid}",
+        opener,
+        timeout,
+        accept="text/html,application/xhtml+xml",
+        status_failure=lambda code: _fail(ERROR_UNAVAILABLE, f"Comeet page returned HTTP {code}"),
+        quiet=True,
+    )
+    if failure is not None or body is None:
+        return _lookup_failure(failure.error if failure else "The Comeet page could not be read")
+    return _read_hosted_page(html.unescape(body.decode("utf-8", errors="replace")), uid)
+
+
 # provider -> (list URL builder, jobs extractor, per-job mapper)
 _FETCHERS: dict[str, tuple[Callable, Callable, Callable]] = {
     "greenhouse": (_greenhouse_url, _jobs_key_list, _greenhouse_posting),
     "lever": (_lever_url, _lever_jobs, _lever_posting),
     "ashby": (_ashby_url, _jobs_key_list, _ashby_posting),
 }
-PROVIDERS = tuple(_FETCHERS)
+PROVIDERS = (*_FETCHERS, "comeet")
 
 
 def fetch_postings(
     provider: str,
     board_token: str,
     *,
+    api_token: Optional[str] = None,
     opener=None,
     timeout: float = 20,
 ) -> BoardFetchResult:
-    """Fetch and normalize one company board. See the module docstring."""
-    fetcher = _FETCHERS.get(provider) if isinstance(provider, str) else None
-    if fetcher is None:
+    """Fetch and normalize one company board. See the module docstring.
+
+    ``api_token`` is the Comeet token; it is required for ``comeet`` and
+    rejected for every other provider.
+    """
+    if not isinstance(provider, str) or provider not in PROVIDERS:
         raise ValueError(f"unsupported provider {provider!r}; expected one of {PROVIDERS}")
     token = board_token.strip() if isinstance(board_token, str) else ""
     if not token:
         raise ValueError("board_token must be a non-empty string")
-    build_url, extract_jobs, to_posting = fetcher
+    if provider == "comeet":
+        uid = normalize_comeet_uid(token)
+        comeet_token = normalize_comeet_token(api_token)
+        if opener is None:
+            opener = _default_opener()
+        return _fetch_comeet(uid, comeet_token, opener, timeout)
+    if api_token is not None:
+        raise ValueError(f"api_token is not used by the {provider} provider")
+    build_url, extract_jobs, to_posting = _FETCHERS[provider]
     if opener is None:
         opener = _default_opener()
     payload, failure = _get_json(build_url(token), opener, timeout)
