@@ -517,12 +517,15 @@ Limits and rules:
   `duplicate` and files the rest. A message from a sender outside the
   allowlist, and a message with no job link, is marked processed so it is not
   fetched again. A message the parser raised on is not marked processed.
-- The same job id in several links, or in several messages of one check, is
-  one posting. The first message that carries it owns it.
+- The same job id in several links of one message is one posting. The same
+  job id in several messages of one check is filed once, by the first message
+  that carries it, and each repeat in a later message counts as `duplicate`
+  (the run's own dedupe). A message whose postings are all repeats is still
+  marked processed.
 - A link counts only when its scheme is `http` or `https`, its host is
   `linkedin.com` or a subdomain of it (an exact suffix match on the parsed
   host, so `linkedin.com.example.com` and `evil-linkedin.com` do not count),
-  and its path contains `jobs/view/<1 to 19 digits>` followed by `/` or the end
+  it has no userinfo (`@` in the authority) and no backslash, and its path contains `jobs/view/<1 to 19 digits>` followed by `/` or the end
   of the path, which includes the `/comm/jobs/view/<digits>` form. The digits
   are the `external_job_id`. Every other link is ignored, including slug-form
   URLs (`/jobs/view/<title>-<digits>`) and redirect wrappers on other hosts
@@ -539,7 +542,10 @@ Limits and rules:
   that order. This is best effort, written against invented alerts and
   **unverified against a live alert**: a real alert may lay the text out
   differently, and a posting with no recoverable title is then skipped. Each
-  value is cut to 512 characters.
+  value is cut to 512 characters. A line that contains an e-mail address, or
+  that starts a footer (such as "This email was intended for" or "You are
+  receiving"), is never used as a title, company or location, and the lines
+  after such a footer line belong to no posting.
 - A posting with no recoverable title is skipped and counted. The count is the
   `skipped` key of the alert check's source result (below), and only that
   result has it. It is not part of `fetched`.

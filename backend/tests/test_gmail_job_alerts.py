@@ -77,11 +77,11 @@ def isolated_gmail(monkeypatch, tmp_path):
     monkeypatch.setattr(socket.socket, "connect", blocked)
     monkeypatch.setattr(socket, "create_connection", blocked)
     yield hits
-    assert not hits, "a test tried to reach the network"
+    assert not hits, "a test tried to reach the network or build a real Gmail client"
 
 
 @pytest.fixture()
-def alert_client(request, monkeypatch):
+def alert_client(request, monkeypatch, isolated_gmail):
     """Fresh client with discovery and Gmail modules bound to this test's database."""
     for mod_name in (
         "app.discovery",
@@ -95,6 +95,9 @@ def alert_client(request, monkeypatch):
     gmail_client = importlib.import_module("app.gmail_client")
 
     def forbidden(*args, **kwargs):
+        # Recorded as well as raised: the check swallows a Gmail failure into a
+        # failed run, so the teardown of ``isolated_gmail`` is what fails the test.
+        isolated_gmail.append("real Gmail client")
         raise AssertionError("real Gmail client construction attempted")
 
     client.real_readonly_service = getattr(gmail_client, "_readonly_service", None)
@@ -158,7 +161,7 @@ class FakeMailbox:
         sender, html, text = self.messages[message_id]
         gmail_client = _mod("app.gmail_client")
         return gmail_client.GmailMessageContent(
-            id=message_id, from_header=sender, html=html, text=text
+            from_header=sender, html=html, text=text
         )
 
 
@@ -207,6 +210,11 @@ def simple_html(*jobs: tuple[int, str, str]) -> str:
     return f"<html><body>{rows}</body></html>"
 
 
+def parse(alerts, html, text):
+    """The postings of one parsed message."""
+    return alerts.parse_job_alert(html, text).postings
+
+
 def only_result(data: dict) -> dict:
     [res] = data["source_results"]
     return res
@@ -229,7 +237,7 @@ def url(jid: int) -> str:
 
 
 def test_parse_table_layout_fixture(alerts):
-    postings = alerts.parse_job_alert(read_fixture("table_layout.html"), None)
+    postings = parse(alerts, read_fixture("table_layout.html"), None)
     assert posting_tuples(postings) == [
         ("4100000001", url(4100000001), "Senior Widget Engineer", "Example Corp", "Example City, EX"),
         ("4100000002", url(4100000002), "Widget Test Engineer", "Example Labs", "Remote"),
@@ -238,7 +246,7 @@ def test_parse_table_layout_fixture(alerts):
 
 
 def test_parse_plain_links_fixture(alerts):
-    postings = alerts.parse_job_alert(read_fixture("plain_links.html"), None)
+    postings = parse(alerts, read_fixture("plain_links.html"), None)
     assert posting_tuples(postings) == [
         ("4100000011", url(4100000011), "Widget Analyst", "Example Corp", "Remote"),
         ("4100000012", url(4100000012), "Widget Designer", "Example Labs", "Example City, EX"),
@@ -247,7 +255,7 @@ def test_parse_plain_links_fixture(alerts):
 
 
 def test_parse_text_only_fixture(alerts):
-    postings = alerts.parse_job_alert(None, read_fixture("text_only.txt"))
+    postings = parse(alerts, None, read_fixture("text_only.txt"))
     assert posting_tuples(postings) == [
         ("4100000021", url(4100000021), "Widget Support Engineer", "Example Corp", "Example City, EX"),
         ("4100000022", url(4100000022), "Widget Planner", "Example Labs", "Remote"),
@@ -258,17 +266,17 @@ def test_parse_text_only_fixture(alerts):
 def test_html_part_wins_and_text_is_the_fallback(alerts):
     html = read_fixture("plain_links.html")
     text = read_fixture("text_only.txt")
-    both = alerts.parse_job_alert(html, text)
+    both = parse(alerts, html, text)
     assert [p.external_job_id for p in both] == ["4100000011", "4100000012", "4100000013"]
     # An HTML part with no job link falls back to the text part.
-    fallback = alerts.parse_job_alert("<html><body><p>Hello</p></body></html>", text)
+    fallback = parse(alerts, "<html><body><p>Hello</p></body></html>", text)
     assert [p.external_job_id for p in fallback] == ["4100000021", "4100000022", "4100000023"]
-    assert alerts.parse_job_alert(None, None) == []
-    assert alerts.parse_job_alert("", "") == []
+    assert parse(alerts, None, None) == []
+    assert parse(alerts, "", "") == []
 
 
 def test_parse_adversarial_fixture(alerts):
-    result = alerts.parse_job_alert_counted(read_fixture("adversarial.html"), None)
+    result = alerts.parse_job_alert(read_fixture("adversarial.html"), None)
     assert posting_tuples(result.postings) == [
         ("4100000031", url(4100000031), "Valid Widget Role", "Example Corp", "Example City, EX"),
         ("4100000033", url(4100000033), "Second Valid Role", "Example Labs", "Sample Town, EX"),
@@ -279,7 +287,7 @@ def test_parse_adversarial_fixture(alerts):
 
 def test_postings_are_plain_values_without_markup(alerts):
     for name in ("table_layout.html", "plain_links.html", "adversarial.html"):
-        for p in alerts.parse_job_alert(read_fixture(name), None):
+        for p in parse(alerts, read_fixture(name), None):
             for value in (p.title, p.company, p.location):
                 assert value is None or ("<" not in value and "&" not in value)
                 assert value is None or value == " ".join(value.split())
@@ -290,14 +298,14 @@ def test_parse_caps_body_size(alerts):
     padding = "<p>" + ("x " * 10) + "</p>"
     late = simple_html((4100000052, "Late Role", "Example Corp · Remote"))
     big = early + padding * (alerts.MAX_BODY_CHARS // len(padding) + 2) + late
-    ids = [p.external_job_id for p in alerts.parse_job_alert(big, None)]
+    ids = [p.external_job_id for p in parse(alerts, big, None)]
     assert ids == ["4100000051"]
 
 
 def test_parse_strings_cut_to_column_limits(alerts):
     long = "W" * 2000
     html = simple_html((4100000053, long, f"{long} · {long}"))
-    [p] = alerts.parse_job_alert(html, None)
+    [p] = parse(alerts, html, None)
     assert (len(p.title), len(p.company), len(p.location)) == (512, 512, 512)
 
 
@@ -306,20 +314,71 @@ def test_parse_strips_control_and_invisible_characters(alerts):
         '<p><a href="https://www.linkedin.com/jobs/view/4100000054">'
         "Widget​   Engineer\x07</a><br>Example‌ Corp</p>"
     )
-    [p] = alerts.parse_job_alert(html, None)
+    [p] = parse(alerts, html, None)
     assert p.title == "Widget Engineer"
     assert p.company == "Example Corp"
 
 
 def test_parse_caps_postings_per_message(alerts):
     jobs = [(4100001000 + n, f"Role {n}", "Example Corp · Remote") for n in range(150)]
-    postings = alerts.parse_job_alert(simple_html(*jobs), None)
+    postings = parse(alerts, simple_html(*jobs), None)
     assert len(postings) == alerts.MAX_POSTINGS_PER_MESSAGE
+
+
+def test_parse_never_keeps_recipient_text_from_a_footer(alerts):
+    html = (
+        '<p><a href="https://www.linkedin.com/jobs/view/4100000056">Footer Role</a></p>'
+        f"<p>This email was intended for Jane Doe ({RECIPIENT})</p>"
+        "<p>123 Secret Street</p><p>Springfield</p>"
+    )
+    [p] = parse(alerts, html, None)
+    assert (p.title, p.company, p.location) == ("Footer Role", None, None)
+
+    # An address line between the title and the company line is dropped too.
+    html = (
+        '<p><a href="https://www.linkedin.com/jobs/view/4100000057">Mixed Role</a>'
+        f"<br>Sent to {RECIPIENT}<br>Example Corp</p>"
+    )
+    [p] = parse(alerts, html, None)
+    assert RECIPIENT not in " ".join(filter(None, (p.title, p.company, p.location)))
+
+    text = (
+        f"Hi Jane Doe, {RECIPIENT}\n\n"
+        "https://www.linkedin.com/comm/jobs/view/4100000058/?trackingId=t\n"
+    )
+    assert parse(alerts, None, text) == []
+    text = (
+        f"You are receiving this to {RECIPIENT}\n\n"
+        "Text Role\nExample Corp\nhttps://www.linkedin.com/comm/jobs/view/4100000059/\n"
+    )
+    [p] = parse(alerts, None, text)
+    assert (p.title, p.company) == ("Text Role", "Example Corp")
+    assert RECIPIENT not in repr(p)
+
+
+def test_footer_text_is_in_no_stored_column(alert_client):
+    connect()
+    box = install(alert_client, FakeMailbox())
+    box.add(
+        "msg-footer",
+        html=(
+            '<p><a href="https://www.linkedin.com/jobs/view/4100000060">Footer Role</a></p>'
+            f"<p>This email was intended for Jane Doe ({RECIPIENT})</p><p>123 Secret Street</p>"
+        ),
+        text=f"Hi Jane Doe, {RECIPIENT}\n\nhttps://www.linkedin.com/jobs/view/4100000061\n",
+    )
+    assert only_result(check(alert_client).json())["created"] == 1
+    [capture] = captures()
+    stored = json.dumps(
+        {c.name: str(getattr(capture, c.name)) for c in capture.__table__.columns}
+    )
+    for secret in (RECIPIENT, "Jane Doe", "Secret Street"):
+        assert secret not in stored
 
 
 def test_parse_survives_malformed_html(alerts):
     html = '<p><a href="https://www.linkedin.com/jobs/view/4100000055">Broken<br>Example Corp<div><<<>>>&#xZZ;<a href="'
-    postings = alerts.parse_job_alert(html, None)
+    postings = parse(alerts, html, None)
     assert [p.external_job_id for p in postings] == ["4100000055"]
 
 
@@ -345,6 +404,10 @@ def test_parse_survives_malformed_html(alerts):
         ("https://notlinkedin.com/jobs/view/4100000001", None),
         ("https://www.linkedin.com.evil.example/jobs/view/4100000001", None),
         ("https://linkedin.com@example.com/jobs/view/4100000001", None),
+        ("https://user@www.linkedin.com/jobs/view/1", None),
+        ("https://user:pw@www.linkedin.com/jobs/view/1", None),
+        ("https://example.com\\@www.linkedin.com/jobs/view/42", None),
+        ("https://www.linkedin.com\\jobs/view/42", None),
         ("https://example.com/?u=https://www.linkedin.com/jobs/view/4100000001", None),
         ("https://example.com/redirect?url=https%3A%2F%2Fwww.linkedin.com%2Fjobs%2Fview%2F4100000001", None),
         ("javascript:void(0)//www.linkedin.com/jobs/view/4100000001", None),
@@ -506,10 +569,10 @@ def test_get_message_content_requests_full_format_once(alert_client, monkeypatch
     monkeypatch.setattr(gmail_client, "_readonly_service", lambda: service)
     content = gmail_client.get_message_content("m1")
     assert service.calls == [("get", {"userId": "me", "id": "m1", "format": "full"})]
-    assert (content.id, content.from_header) == ("m1", SENDER)
+    assert content.from_header == SENDER
     assert (content.html, content.text) == ("<p>html body</p>", "plain body")
-    # Only the From header, the id and the two bodies are kept.
-    assert sorted(vars(content)) == ["from_header", "html", "id", "text"]
+    # Only the From header and the two bodies are kept.
+    assert sorted(vars(content)) == ["from_header", "html", "text"]
 
 
 def test_content_from_message_walks_nested_multipart(alert_client):
@@ -591,6 +654,21 @@ def test_content_from_message_defensive_decoding(alert_client):
     assert content.text is None or isinstance(content.text, str)
     assert gmail_client._content_from_message({"id": "m"}).html is None
     assert gmail_client._content_from_message({"id": "m", "payload": "x"}).text is None
+
+
+@pytest.mark.parametrize("charset", ["idna", "undefined", "nonsense-9", "utf-7-bogus"])
+def test_content_from_message_unusable_charset_falls_back_to_utf8(alert_client, charset):
+    """Codecs that cannot take errors="replace" must not raise either."""
+    gmail_client = _mod("app.gmail_client")
+    message = {
+        "id": "m",
+        "payload": {
+            "mimeType": "text/plain",
+            "headers": [{"name": "Content-Type", "value": f"text/plain; charset={charset}"}],
+            "body": {"data": b64("plain é")},
+        },
+    }
+    assert gmail_client._content_from_message(message).text == "plain é"
 
 
 def test_content_from_message_caps_part_size_depth_and_count(alert_client):
@@ -794,7 +872,9 @@ def test_same_job_in_two_messages_files_once(alert_client):
     box.add("msg-1", html=simple_html((4100000091, "Shared Role", "Example Corp · Remote")))
     box.add("msg-2", html=simple_html((4100000091, "Shared Role", "Example Corp · Remote")))
     res = only_result(check(alert_client).json())
-    assert (res["fetched"], res["created"], res["duplicate"]) == (1, 1, 0)
+    # The shared pipeline owns the dedupe: the first message files it, the
+    # repeat in the second is a duplicate.
+    assert (res["fetched"], res["created"], res["duplicate"]) == (2, 1, 1)
     assert count("JobCapture") == 1
     assert processed_ids() == {"msg-1", "msg-2"}
 
@@ -1015,14 +1095,14 @@ def test_parser_failure_leaves_message_unprocessed(alert_client, alerts, monkeyp
     box = install(alert_client, FakeMailbox())
     box.add("msg-bad", html=simple_html((4100000141, "Bad Role", "Example Corp · Remote")))
     box.add("msg-good", html=simple_html((4100000142, "Good Role", "Example Corp · Remote")))
-    real = alerts.parse_job_alert_counted
+    real = alerts.parse_job_alert
 
     def flaky(html, text):
         if html and "4100000141" in html:
             raise ValueError("parser blew up")
         return real(html, text)
 
-    monkeypatch.setattr(alerts, "parse_job_alert_counted", flaky)
+    monkeypatch.setattr(alerts, "parse_job_alert", flaky)
     data = check(alert_client).json()
     assert data["status"] == "completed"
     assert [c.external_job_id for c in captures()] == ["4100000142"]
@@ -1114,7 +1194,6 @@ def test_default_mailbox_calls_the_gmail_client_functions(alert_client, alerts, 
     assert box.list_message_ids("q", 3) == ["m1"]
     assert box.get_message("m1") == "content"
     assert calls == [("list", "q", 3), ("get", "m1")]
-    assert isinstance(box, alerts.AlertMailbox)
 
 
 def test_check_job_alerts_runs_without_the_router(alert_client, alerts):

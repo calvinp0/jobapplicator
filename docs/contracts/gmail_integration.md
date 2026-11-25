@@ -2146,9 +2146,11 @@ An alert email is untrusted input.
   `MAX_MIME_DEPTH` (8) deep and `MAX_MIME_PARTS` (100) parts wide, and each body
   is cut to `MAX_BODY_CHARS` (500,000 characters) before parsing. A part with a
   file name, an attachment id or an attachment disposition is skipped and
-  never fetched. A part that is not valid base64url, or has an unknown
-  charset, is read as far as it decodes (a bad charset falls back to UTF-8
-  with replacement) and never raises.
+  never fetched. A part whose base64url data cannot be decoded is treated as
+  absent. A part with an unknown or unusable charset (including a codec that
+  cannot replace bad bytes, such as `idna`) is decoded as UTF-8 with
+  replacement. Neither case raises, so one malformed message never fails a
+  check.
 - No link in the email is fetched or followed, including redirect and
   tracking links. The job id in the link is the only thing taken from it.
 - Raw HTML is never stored.

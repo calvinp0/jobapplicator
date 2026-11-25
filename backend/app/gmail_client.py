@@ -689,7 +689,6 @@ class GmailMessageContent:
     header, no attachment and no snippet is kept.
     """
 
-    id: str
     from_header: Optional[str]
     html: Optional[str]
     text: Optional[str]
@@ -755,7 +754,7 @@ def get_message_content(message_id: str) -> GmailMessageContent:
         .get(userId="me", id=message_id, format="full")
         .execute()
     )
-    return _content_from_message(message, message_id)
+    return _content_from_message(message)
 
 
 def _header_value(headers: Any, name: str) -> Optional[str]:
@@ -805,7 +804,9 @@ def _decode_part(part: dict[str, Any]) -> Optional[str]:
     charset = _part_charset(part.get("headers"))
     try:
         return raw.decode(charset, errors="replace")
-    except LookupError:
+    except (LookupError, UnicodeError, ValueError):
+        # An unknown charset, or a codec that cannot take ``errors="replace"``
+        # (``idna``, ``undefined``).
         return raw.decode("utf-8", errors="replace")
 
 
@@ -819,9 +820,7 @@ def _is_attachment(part: dict[str, Any]) -> bool:
     return bool(disposition and disposition.strip().lower().startswith("attachment"))
 
 
-def _content_from_message(
-    message: dict[str, Any], message_id: Optional[str] = None
-) -> GmailMessageContent:
+def _content_from_message(message: dict[str, Any]) -> GmailMessageContent:
     """Reduce a Gmail ``format=full`` message to a :class:`GmailMessageContent`.
 
     Walks the MIME tree depth-first within :data:`MAX_MIME_DEPTH` and
@@ -854,11 +853,7 @@ def _content_from_message(
             html = _decode_part(part)
         elif mime == "text/plain" and text is None:
             text = _decode_part(part)
-    msg_id = message_id if message_id is not None else (
-        message.get("id") if isinstance(message, dict) else None
-    )
     return GmailMessageContent(
-        id=msg_id if isinstance(msg_id, str) else "",
         from_header=_header_value(payload.get("headers"), "from"),
         html=html,
         text=text,

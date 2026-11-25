@@ -26,7 +26,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from email.utils import parseaddr
 from html.parser import HTMLParser
-from typing import Optional, Protocol, runtime_checkable
+from typing import Optional, Protocol
 from urllib.parse import urlsplit
 
 from sqlalchemy.orm import Session
@@ -62,9 +62,6 @@ MAX_MESSAGE_ID_CHARS = 128
 # Parser limits.
 MAX_BODY_CHARS = 500_000
 MAX_POSTINGS_PER_MESSAGE = 100
-MAX_GROUPS_PER_MESSAGE = 500
-MAX_TOKENS = 20_000
-MAX_LINKS_PER_TEXT = 1_000
 MAX_HREF_CHARS = 2048
 FIELD_MAX = 512
 MAX_JOB_ID_DIGITS = 19
@@ -96,10 +93,7 @@ def sender_allowed(from_header: Optional[str]) -> bool:
     """
     if not isinstance(from_header, str) or not from_header:
         return False
-    try:
-        _, address = parseaddr(from_header)
-    except Exception:
-        return False
+    _, address = parseaddr(from_header)
     return address.strip().lower() in _ALLOWED_SENDERS
 
 
@@ -115,7 +109,8 @@ def job_id_from_link(href: object) -> Optional[str]:
     """The numeric job id of a LinkedIn job link, or ``None``.
 
     The link must be ``http`` or ``https``, its host ``linkedin.com`` or a
-    subdomain (an exact suffix match on the parsed host), and its path must
+    subdomain (an exact suffix match on the parsed host, with no userinfo and no
+    backslash anywhere in the link), and its path must
     contain ``jobs/view/<digits>``, which includes the ``/comm/jobs/view/``
     form. Anything else, including a redirect wrapper on another host that
     carries a LinkedIn URL in its query, gives ``None``. Nothing is fetched.
@@ -123,14 +118,14 @@ def job_id_from_link(href: object) -> Optional[str]:
     if not isinstance(href, str):
         return None
     href = href.strip()
-    if not href or len(href) > MAX_HREF_CHARS:
+    if not href or len(href) > MAX_HREF_CHARS or "\\" in href:
         return None
     try:
         parts = urlsplit(href)
         host = (parts.hostname or "").lower()
     except ValueError:
         return None
-    if parts.scheme.lower() not in ("http", "https"):
+    if parts.scheme.lower() not in ("http", "https") or "@" in parts.netloc:
         return None
     if host != "linkedin.com" and not host.endswith(".linkedin.com"):
         return None
@@ -217,8 +212,25 @@ def _clean(value: str) -> str:
     return " ".join(value.split())
 
 
+# A line with an e-mail address, or one that opens a footer, belongs to the
+# recipient or the sender's boilerplate, not to a posting. Such a line is never
+# kept as a title, company or location.
+_EMAIL_RE = re.compile(r"[^\s@<>]{1,64}@[^\s@<>]{1,255}\.[A-Za-z]{2,24}")
+_FOOTER_PREFIXES = (
+    "this email was intended for",
+    "this email was sent to",
+    "you are receiving",
+    "you're receiving",
+    "you received this",
+)
+
+
+def _is_footer(line: str) -> bool:
+    return bool(_EMAIL_RE.search(line)) or line.lower().startswith(_FOOTER_PREFIXES)
+
+
 def _is_generic(line: str) -> bool:
-    return line.lower().strip(" :.-|·>") in _GENERIC_LINES
+    return line.lower().strip(" :.-|·>") in _GENERIC_LINES or _is_footer(line)
 
 
 def _cut(value: Optional[str]) -> Optional[str]:
@@ -247,10 +259,6 @@ class _AlertHTMLParser(HTMLParser):
 
     # -- helpers ---------------------------------------------------------
 
-    def _emit(self, token: tuple) -> None:
-        if len(self.tokens) < MAX_TOKENS:
-            self.tokens.append(token)
-
     def _flush(self) -> None:
         text = _clean("".join(self._line))
         self._line = []
@@ -259,16 +267,16 @@ class _AlertHTMLParser(HTMLParser):
         if self._anchor_id is not None:
             self._anchor_lines.append(text)
         else:
-            self._emit(("text", text))
+            self.tokens.append(("text", text))
 
     def _close_anchor(self) -> None:
         if self._anchor_id is None:
             return
         self._flush()
         lines = self._anchor_lines
-        self._emit(("link", self._anchor_id, lines[0] if lines else ""))
+        self.tokens.append(("link", self._anchor_id, lines[0] if lines else ""))
         for line in lines[1:]:
-            self._emit(("text", line))
+            self.tokens.append(("text", line))
         self._anchor_id = None
         self._anchor_lines = []
 
@@ -387,9 +395,6 @@ def _parse_html(html: str) -> ParseResult:
             usable = text if text and not _is_generic(text) else None
             group = groups.get(job_id)
             if group is None:
-                if len(groups) >= MAX_GROUPS_PER_MESSAGE:
-                    current = None
-                    continue
                 groups[job_id] = _Group(title=usable)
                 current = job_id
             else:
@@ -398,6 +403,9 @@ def _parse_html(html: str) -> ParseResult:
                 if job_id != current:
                     # A repeat of an earlier posting's link starts no new group.
                     current = None
+        elif _is_footer(token[1]):
+            # Whatever follows a footer line is not about the last posting.
+            current = None
         elif current is not None:
             group = groups[current]
             if (
@@ -414,15 +422,11 @@ def _parse_text(text: str) -> ParseResult:
     text = text[:MAX_BODY_CHARS].replace("\r\n", "\n").replace("\r", "\n")
     groups: dict[str, _Group] = {}
     pending: list[str] = []
-    budget = MAX_LINKS_PER_TEXT
     for paragraph in re.split(r"\n[ \t]*\n", text):
         ids: list[str] = []
         lines: list[str] = []
         for raw in paragraph.split("\n"):
             for match in _URL_RE.finditer(raw):
-                if budget <= 0:
-                    break
-                budget -= 1
                 job_id = job_id_from_link(match.group(0).rstrip(".,;:!?)]}>'\""))
                 if job_id is not None and job_id not in ids:
                     ids.append(job_id)
@@ -437,8 +441,6 @@ def _parse_text(text: str) -> ParseResult:
         for index, job_id in enumerate(ids):
             group = groups.get(job_id)
             if group is None:
-                if len(groups) >= MAX_GROUPS_PER_MESSAGE:
-                    continue
                 group = groups[job_id] = _Group()
             if index == 0 and use and group.title is None:
                 group.title = use[0]
@@ -446,7 +448,7 @@ def _parse_text(text: str) -> ParseResult:
     return _finish(groups)
 
 
-def parse_job_alert_counted(html: Optional[str], text: Optional[str]) -> ParseResult:
+def parse_job_alert(html: Optional[str], text: Optional[str]) -> ParseResult:
     """Parse one alert message: its postings and the count of titleless links.
 
     The HTML part is used when it holds a job link with a title; otherwise the
@@ -467,17 +469,11 @@ def parse_job_alert_counted(html: Optional[str], text: Optional[str]) -> ParseRe
     return result
 
 
-def parse_job_alert(html: Optional[str], text: Optional[str]) -> list[AlertPosting]:
-    """The postings in one alert message (see :func:`parse_job_alert_counted`)."""
-    return parse_job_alert_counted(html, text).postings
-
-
 # ---------------------------------------------------------------------------
 # The check
 # ---------------------------------------------------------------------------
 
 
-@runtime_checkable
 class AlertMailbox(Protocol):
     """The two read-only Gmail calls the check makes."""
 
@@ -502,13 +498,7 @@ def ensure_gmail_ready() -> None:
     Raises :class:`~app.gmail_client.GmailNotConfiguredError` (with ``missing``)
     or :class:`~app.gmail_client.GmailNotConnectedError`. Makes no Gmail call.
     """
-    cfg = gmail_client.get_gmail_config()
-    if not cfg.is_oauth_configured():
-        missing = cfg.missing_config()
-        raise gmail_client.GmailNotConfiguredError(
-            "Gmail OAuth is not configured. Set " + ", ".join(missing) + ".",
-            missing=missing,
-        )
+    gmail_client._require_configured()
     if not gmail_client.get_status()["connected"]:
         raise gmail_client.GmailNotConnectedError("Gmail is not connected")
 
@@ -537,9 +527,6 @@ def check_job_alerts(
 
     def collect() -> list[IntakePosting]:
         nonlocal untitled
-        read_ids.clear()
-        owners.clear()
-        untitled = 0
 
         done = {row[0] for row in db.query(ProcessedAlertMessage.gmail_message_id)}
         wanted: list[str] = []
@@ -557,14 +544,13 @@ def check_job_alerts(
                 break
 
         items: list[IntakePosting] = []
-        seen_jobs: set[str] = set()
         for message_id in wanted:
             content = mailbox.get_message(message_id)
             if not sender_allowed(content.from_header):
                 read_ids.append(message_id)
                 continue
             try:
-                parsed = parse_job_alert_counted(content.html, content.text)
+                parsed = parse_job_alert(content.html, content.text)
             except Exception:
                 # Left unprocessed so it is read again once the parser is fixed.
                 logger.warning("a job-alert message could not be parsed")
@@ -572,9 +558,6 @@ def check_job_alerts(
             read_ids.append(message_id)
             untitled += parsed.untitled
             for posting in parsed.postings:
-                if posting.external_job_id in seen_jobs:
-                    continue
-                seen_jobs.add(posting.external_job_id)
                 owners.append(message_id)
                 items.append(
                     IntakePosting(
