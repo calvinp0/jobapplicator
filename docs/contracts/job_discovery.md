@@ -316,27 +316,29 @@ Further rules:
 - An import is deduped the same way, with the item's `source_platform` as the
   provider and its canonical URL. Items repeated within one request file once.
 
-The match on provider and id does not exist in the code today. Task 174 adds
-it.
+A discovery run never modifies an existing row. `POST /captures` may later
+fill in a software-filed row (see Fill-in rule).
 
 For LinkedIn postings, the key and the canonical URL form are in "LinkedIn
 dedupe key" under "LinkedIn intake (ADR-014)" below.
 
-Coupling with task 176: the provider and id match against extension captures
-works only if task 176 produces the same `external_job_id` form as the
-fetchers (including any `<board_token>:<id>` prefix). Until it does, the
-canonical URL is the only dedupe between discovered postings and extension
-captures.
+The provider and id match against extension captures relies on the extension
+sending the same `external_job_id` form as the fetchers, including the
+`<board_token>:<id>` prefix for Greenhouse, Lever and Ashby (see
+`docs/contracts/browser_extension_capture.md`).
 
 ## Lifecycle of a discovered capture
 
 1. `ats_board_poll` capture, `user_confirmed = false`, `dismissed_at = null`.
    It appears in the Captures review flow.
 2. Either:
-   - `POST /captures/{id}/confirm` (unchanged except for the dismissed-capture
-     `409` below) creates the `Job` from the
-     capture and sets `user_confirmed = true`. The user can edit fields in
-     the confirm body, and `description_text` must be non-empty by then.
+   - `POST /captures/{id}/confirm` creates the `Job` from the capture and
+     sets `user_confirmed = true`. The user can edit fields in the confirm
+     body, and `description_text` must be non-empty by then. If a `Job` for
+     the posting already exists (same `source_platform` and
+     `external_job_id`, or the same canonical URL), confirm links the capture
+     to it instead: it sets `user_confirmed = true`, returns that `Job` and
+     creates no second one. See Fill-in rule.
    - `POST /captures/{id}/dismiss` (task 172) sets `dismissed_at` to the
      current time and returns the capture. No `Job` is created. Dismissing
      an already dismissed capture returns it unchanged; dismissing a
@@ -346,11 +348,7 @@ captures.
 it also returns them.
 
 Confirming a dismissed capture returns `409`, because this contract has no
-way to un-dismiss. Task 172 owns `routers/captures.py` and implements this.
-Confirm is otherwise unchanged. It does not look for an existing `Job` with
-the same canonical URL, so confirming a discovered posting that was already
-captured by hand creates a second `Job`. This changes with task 201 (see
-Fill-in rule).
+way to un-dismiss.
 
 ## Discovery run
 
@@ -429,9 +427,7 @@ sends a request to LinkedIn. Both file unconfirmed `JobCapture` rows through
 the same pipeline as a board run: filters, dedupe, `max_new_per_run` cap and
 the run lock all apply.
 
-Items below that a later task must confirm are marked "to be confirmed by
-task N". The import and the alert check are built; the fill-in rule is task
-201's.
+The import, the alert check and the fill-in rule are built.
 
 ### Operator import: `POST /discovery/import`
 
@@ -630,29 +626,96 @@ the result.
 A LinkedIn capture from the extension whose URL has no job id has a null
 `external_job_id`. It dedupes by canonical URL only.
 
-### Fill-in rule (task 201)
+### Fill-in rule
 
-An alert posting has no description. When the operator captures the same
-posting with the extension, `POST /captures` updates the existing row
-instead of adding one. This applies when the match is unconfirmed, not
-dismissed, and has `capture_method` `ats_board_poll`, `operator_import` or
-`gmail_job_alert`. The row takes the incoming fields, prefers non-empty
-values and keeps its original `created_at`. Its `capture_method` becomes the
-incoming method (for example `browser_extension_current_page`), so a
-consumer sees the row as a hand capture (to be confirmed by task 201). Then
-the existing auto-confirm rule applies, because the operator started this
-capture.
+An alert or imported posting has no description. When the operator captures
+the same posting with the extension, `POST /captures` updates the existing
+row instead of adding one. `POST /captures/{id}/confirm` links to an existing
+`Job` instead of creating a second one.
 
-- A match that is dismissed files nothing and is not un-dismissed. The
-  response that tells the extension about it is to be confirmed by task 201.
-- A match that is already confirmed, or a `Job` that already exists, keeps
-  today's behaviour.
-- `POST /captures/{id}/confirm` links to an existing `Job` with the same key
-  or canonical URL instead of creating a second one. This is to be confirmed
-  by task 201.
+**Matching.** `POST /captures` resolves `source_platform` and
+`external_job_id` as it always has (the payload value, else the
+canonicalizer's). When the id is not blank, the candidates are the captures
+with that `(source_platform, external_job_id)`. If there are none, or the id
+is blank, the candidates are the captures whose `canonical_url` equals the
+canonical URL of the payload. Dismissed and confirmed captures are candidates
+too.
 
-The Lifecycle section above ("Lifecycle of a discovered capture") describes
-confirm as it is today. It changes with task 201.
+**Routing**, in this order:
+
+1. A `Job` already exists for the posting (same key, or the canonical URL as
+   `Job.canonical_url` or `Job.external_url`), or any candidate is confirmed:
+   today's behaviour. A new capture row is inserted. A complete payload
+   reuses the `Job` that matches by URL (`job_reused`). No existing row is
+   touched.
+2. A candidate is unconfirmed, not dismissed and has `capture_method`
+   `ats_board_poll`, `operator_import` or `gmail_job_alert`: that row is
+   filled in. If several qualify, the oldest by `created_at` is used, then
+   the smallest `id`. The other rows are never merged, changed or deleted.
+3. Otherwise a candidate with one of those methods is dismissed: nothing is
+   written, nothing is un-dismissed, and the request returns `409` (see
+   `docs/contracts/browser_extension_capture.md`, "Backend response").
+4. Otherwise (no candidates, or only unconfirmed or dismissed hand
+   captures): today's behaviour. A new row is inserted.
+
+A live software-filed row therefore wins over a dismissed one. Hand captures
+(`browser_extension_*`) are never filled in and never block a new capture.
+
+**Fill-in.** The row keeps its `id`, `created_at` and `dismissed_at` (null),
+so links to it from the Discover inbox stay valid. The other fields change as
+follows:
+
+| Field | Result |
+| --- | --- |
+| `company`, `title`, `location`, `description_text`, `application_method`, `raw_text`, `page_title`, `page_text`, `selected_text` | The incoming value when it is not null and not blank after trimming; otherwise the stored value. A blank incoming value never clears a stored one. |
+| `external_url`, `canonical_url`, `source_url` | The incoming values. |
+| `source_platform`, `external_job_id` | Kept when the stored `external_job_id` is not blank, because the pair is the discovery dedupe key. Otherwise the incoming pair. |
+| `capture_method` | The incoming method, so a consumer sees a hand capture. |
+| `captured_at` | The incoming `captured_at`, or now. |
+| `diagnostics_json` | The incoming `diagnostics` object plus a `discovery` key. |
+
+The `discovery` key is an object holding the row's previous diagnostics (for
+example `discovery_run_id`, `gmail_message_id`, `source_label`,
+`board_token`) plus `capture_method` and `captured_at`, the values the row
+had before the fill-in (`captured_at` as an ISO 8601 UTC string). It is
+always set by the server and replaces any incoming key of that name. Because
+`capture_method` changes, a consumer that needs to know a capture was
+discovered reads `diagnostics.discovery`. A filled-in row no longer has
+`capture_method` `ats_board_poll`, so it leaves the Discover inbox and shows
+in Captures.
+
+Then the auto-confirm rule of `POST /captures` applies to the filled-in row:
+when `title`, `company`, `external_url` and `description_text` are all
+non-empty, a `Job` is created with `created_from_capture_id` set to this
+row's id and the row is confirmed. Otherwise the row stays unconfirmed. The
+response is `201` with the capture and `filled_in: true` (see
+`docs/contracts/browser_extension_capture.md`).
+
+**Confirm.** `POST /captures/{id}/confirm` first returns `409` for a
+dismissed capture. For an unconfirmed capture it applies the confirm body's
+edits, then looks for an existing `Job` by `(source_platform,
+external_job_id)` when the id is not blank, and by canonical URL otherwise
+or when the key finds nothing. When several match by key, the oldest by
+`created_at` (then `id`) is used; by URL, the first match of the lookup that
+`POST /captures` also uses, with no defined order among duplicates. If one exists, the capture is set to
+`user_confirmed = true` and that `Job` is returned with `201`. The `Job` is
+not modified and keeps its `created_from_capture_id`. This happens before the
+required-field check, so a capture without a description can be linked. If
+no `Job` exists, confirm validates the required fields and creates one as
+before. Confirming an already confirmed capture returns its `Job`, found by
+`created_from_capture_id`, then by URL, then by key. There is no column that
+links a capture to a `Job` other than `Job.created_from_capture_id`, so
+`GET /captures/{id}` shows `job_id` null for a capture linked to an existing
+`Job`.
+
+**Concurrency.** The lookup and the write run in one request and one
+transaction. A discovery run loads its dedupe keys when it starts, so a
+posting captured by hand during a run can still be filed by that run as a
+second row. The result is two capture rows for the posting, as before the
+fill-in rule. Confirming either row then links to the same `Job`, so it never
+yields two `Job`s. A dismiss that races a fill-in can leave a row that is
+both dismissed and confirmed. This is accepted: the app is a local,
+single-operator one and SQLite serialises the writes.
 
 ### Run record for these paths
 

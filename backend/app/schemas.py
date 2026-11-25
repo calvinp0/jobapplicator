@@ -106,11 +106,14 @@ class JobCaptureCreateResponse(JobCaptureRead):
     popup whether to surface an "Open job workspace" link, ``job_id`` is
     populated for both freshly created and reused (dedup-by-url) jobs,
     and ``job_reused`` distinguishes the two so the popup can say "Job
-    created" vs "Job already exists".
+    created" vs "Job already exists". ``filled_in`` is true when the request
+    updated an existing software-filed capture (discovery, import or alert)
+    in place instead of inserting a new row.
     """
 
     auto_confirmed: bool = False
     job_reused: bool = False
+    filled_in: bool = False
 
 
 class JobCaptureConfirm(BaseModel):
