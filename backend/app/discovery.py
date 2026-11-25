@@ -618,7 +618,7 @@ def run_intake(
 
 def _intake_from_item(item: DiscoveryImportItem, label: str) -> IntakePosting:
     canonical = canonicalize_job_url(item.external_url).canonical_url
-    posted_at = _aware(item.posted_at) if item.posted_at is not None else None
+    posted_at = item.posted_at
     return IntakePosting(
         posting=NormalizedPosting(
             provider=item.source_platform,

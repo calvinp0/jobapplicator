@@ -858,12 +858,6 @@ ImportPlatform = Literal["linkedin", "greenhouse", "lever", "ashby"]
 _Trimmed = Annotated[str, StringConstraints(strip_whitespace=True)]
 
 
-def _trim_optional(value: Optional[str]) -> Optional[str]:
-    if value is None:
-        return None
-    return value.strip() or None
-
-
 class DiscoveryImportItem(BaseModel):
     """One externally found posting. Strict: an unknown field is an error."""
 
@@ -883,7 +877,7 @@ class DiscoveryImportItem(BaseModel):
     @field_validator("company", "location")
     @classmethod
     def _blank_is_absent(cls, value: Optional[str]) -> Optional[str]:
-        return _trim_optional(value)
+        return value or None
 
     @field_validator("posted_at")
     @classmethod
