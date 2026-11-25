@@ -207,8 +207,12 @@ class JobRead(_ORMModel):
     fit_verdict: Optional[str] = None
     fit_scored_at: Optional[datetime] = None
     fit: Optional[JobFit] = None
+    # Set while a fit-scoring call is under way; ``fit_scoring`` is false for a
+    # flag older than ``job_fit.FIT_SCORING_STALE_AFTER``.
+    fit_scoring_started_at: Optional[datetime] = None
+    fit_scoring: bool = False
 
-    @field_validator("fit_scored_at")
+    @field_validator("fit_scored_at", "fit_scoring_started_at")
     @classmethod
     def _fit_scored_at_utc(cls, value: Optional[datetime]) -> Optional[datetime]:
         return _as_utc(value)
