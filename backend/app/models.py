@@ -18,6 +18,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .db import Base
+from .job_boards import mask_token
 
 
 def _uuid() -> str:
@@ -481,12 +482,20 @@ class DiscoverySource(Base):
         DateTime(timezone=True), nullable=True
     )
     last_error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    # Comeet's company token; NULL for the other providers. It is public but
+    # is never returned unmasked, logged or written to a run record.
+    api_token: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_now
     )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_now, onupdate=_now
     )
+
+    @property
+    def api_token_masked(self) -> Optional[str]:
+        """The last four characters of ``api_token``, or ``None`` when unset."""
+        return mask_token(self.api_token) if self.api_token else None
 
 
 DISCOVERY_COUNT_KEYS = (

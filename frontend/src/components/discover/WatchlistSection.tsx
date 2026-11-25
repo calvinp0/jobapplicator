@@ -10,7 +10,7 @@ import { extractApiDetail } from "../../lib/api-errors";
 import { parseTimestamp } from "../../lib/workflow";
 import { Button, EmptyState, StatusBadge } from "../ui";
 import { DiscoverSection } from "./DiscoverSection";
-import { formatWhen, providerLabel } from "./discoverModel";
+import { formatWhen, sourceMeta } from "./discoverModel";
 
 interface WatchlistSectionProps {
   sources: DiscoverySource[] | null;
@@ -33,6 +33,10 @@ export function WatchlistSection({
 
   const [url, setUrl] = useState("");
   const [companyName, setCompanyName] = useState("");
+  // Comeet by uid and token, for a company whose page showed no token.
+  const [comeetMode, setComeetMode] = useState(false);
+  const [comeetUid, setComeetUid] = useState("");
+  const [comeetToken, setComeetToken] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [status, setStatus] = useState("");
@@ -41,6 +45,9 @@ export function WatchlistSection({
 
   const headingRef = useRef<HTMLHeadingElement>(null);
   const urlRef = useRef<HTMLInputElement>(null);
+  const uidRef = useRef<HTMLInputElement>(null);
+  const tokenRef = useRef<HTMLInputElement>(null);
+  const nameRef = useRef<HTMLInputElement>(null);
   const checkboxRefs = useRef(new Map<string, HTMLInputElement>());
   const pendingFocus = useRef<FocusTarget | null>(null);
   // The list as last rendered, so the focus neighbour of a removed row comes
@@ -82,14 +89,33 @@ export function WatchlistSection({
   async function handleAdd(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (adding) return;
-    const boardUrl = url.trim();
-    if (!boardUrl) {
-      setFormError("Enter the board URL of a company to add.");
-      urlRef.current?.focus();
-      return;
+    const name = companyName.trim();
+    let body: DiscoverySourceCreate;
+    if (comeetMode) {
+      const uid = comeetUid.trim();
+      const token = comeetToken.trim();
+      if (!uid || !token || !name) {
+        setFormError("Enter the Comeet company uid, token and company name.");
+        (!uid ? uidRef : !token ? tokenRef : nameRef).current?.focus();
+        return;
+      }
+      body = {
+        provider: "comeet",
+        board_token: uid,
+        api_token: token,
+        company_name: name,
+      };
+    } else {
+      const boardUrl = url.trim();
+      if (!boardUrl) {
+        setFormError("Enter the board URL of a company to add.");
+        urlRef.current?.focus();
+        return;
+      }
+      body = name
+        ? { board_url: boardUrl, company_name: name }
+        : { board_url: boardUrl };
     }
-    const body: DiscoverySourceCreate = { board_url: boardUrl };
-    if (companyName.trim()) body.company_name = companyName.trim();
 
     setAdding(true);
     setStatus("");
@@ -98,12 +124,14 @@ export function WatchlistSection({
       setSources((prev) => [...(prev ?? []), created]);
       setUrl("");
       setCompanyName("");
+      setComeetUid("");
+      setComeetToken("");
       setFormError(null);
       setActionError(null);
       setStatus(`Added ${created.company_name}.`);
     } catch (err: unknown) {
       setFormError(extractApiDetail(err));
-      urlRef.current?.focus();
+      (comeetMode ? tokenRef : urlRef).current?.focus();
     } finally {
       setAdding(false);
     }
@@ -162,26 +190,66 @@ export function WatchlistSection({
       description="Company job boards that are checked each time you find new jobs."
     >
       <form className="discover-add-form" onSubmit={handleAdd} noValidate>
+        {comeetMode ? (
+          <>
+            <label className="field">
+              <span>Comeet company uid</span>
+              <input
+                ref={uidRef}
+                type="text"
+                autoComplete="off"
+                spellCheck={false}
+                value={comeetUid}
+                onChange={(e) => setComeetUid(e.target.value)}
+                aria-invalid={formError ? "true" : undefined}
+                aria-describedby={formError ? `${helpId} ${errorId}` : helpId}
+              />
+            </label>
+            <label className="field">
+              <span>Comeet token</span>
+              <input
+                ref={tokenRef}
+                type="text"
+                autoComplete="off"
+                spellCheck={false}
+                value={comeetToken}
+                onChange={(e) => setComeetToken(e.target.value)}
+                aria-invalid={formError ? "true" : undefined}
+                aria-describedby={formError ? `${helpId} ${errorId}` : helpId}
+              />
+            </label>
+            <p id={helpId} className="muted discover-hint">
+              Use this when pasting a Comeet address did not find the token.
+              The uid looks like E6.001; the token is a long string of letters
+              and digits.
+            </p>
+          </>
+        ) : (
+          <>
+            <label className="field">
+              <span>Board URL</span>
+              <input
+                ref={urlRef}
+                type="url"
+                inputMode="url"
+                autoComplete="off"
+                value={url}
+                onChange={(e) => setUrl(e.target.value)}
+                aria-invalid={formError ? "true" : undefined}
+                aria-describedby={formError ? `${helpId} ${errorId}` : helpId}
+              />
+            </label>
+            <p id={helpId} className="muted discover-hint">
+              Paste a Greenhouse, Lever, Ashby or Comeet board address, for
+              example https://boards.greenhouse.io/example-co.{" "}
+              {"For a Comeet company, open any job on the company's careers page; the address starts with comeet.com/jobs/…"}
+            </p>
+          </>
+        )}
         <label className="field">
-          <span>Board URL</span>
+          <span>{comeetMode ? "Company name" : "Company name (optional)"}</span>
           <input
-            ref={urlRef}
-            type="url"
-            inputMode="url"
-            autoComplete="off"
-            value={url}
-            onChange={(e) => setUrl(e.target.value)}
-            aria-invalid={formError ? "true" : undefined}
-            aria-describedby={formError ? `${helpId} ${errorId}` : helpId}
-          />
-        </label>
-        <p id={helpId} className="muted discover-hint">
-          Paste a Greenhouse, Lever or Ashby board address, for example
-          https://boards.greenhouse.io/example-co
-        </p>
-        <label className="field">
-          <span>Company name (optional)</span>
-          <input
+            ref={nameRef}
             type="text"
             autoComplete="off"
             value={companyName}
@@ -197,6 +265,16 @@ export function WatchlistSection({
             }}
           >
             {adding ? "Adding board…" : "Add board"}
+          </Button>
+          <Button
+            variant="secondary"
+            aria-expanded={comeetMode}
+            onClick={() => {
+              setComeetMode((on) => !on);
+              setFormError(null);
+            }}
+          >
+            Enter Comeet uid and token
           </Button>
         </div>
         {formError ? (
@@ -254,7 +332,7 @@ export function WatchlistSection({
                     )}
                   </p>
                   <p className="discover-row-meta">
-                    {providerLabel(source.provider)} · {source.board_token}
+                    {sourceMeta(source)}
                   </p>
                   <p className="discover-row-meta">
                     {checkedAt ? (

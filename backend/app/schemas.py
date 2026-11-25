@@ -772,7 +772,7 @@ REVISION_FEEDBACK_STATUS_SET = set(REVISION_FEEDBACK_STATUSES)
 
 # ---- Discovery ----
 
-DiscoveryProvider = Literal["greenhouse", "lever", "ashby"]
+DiscoveryProvider = Literal["greenhouse", "lever", "ashby", "comeet"]
 
 
 class DiscoverySourceRead(_ORMModel):
@@ -785,6 +785,8 @@ class DiscoverySourceRead(_ORMModel):
     last_error: Optional[str] = None
     created_at: datetime
     updated_at: datetime
+    # Comeet only: the last four characters of the company token, never all of it.
+    api_token_masked: Optional[str] = None
 
     @field_validator("last_polled_at", "created_at", "updated_at")
     @classmethod
@@ -793,10 +795,15 @@ class DiscoverySourceRead(_ORMModel):
 
 
 class DiscoverySourceCreate(BaseModel):
-    """Explicit fields, or ``board_url`` from which provider and token derive."""
+    """Explicit fields, or ``board_url`` from which provider and token derive.
+
+    ``api_token`` (the Comeet company token) is checked in the router, not by a
+    validator here, because a validation error would echo the rejected value.
+    """
 
     provider: Optional[DiscoveryProvider] = None
     board_token: Optional[str] = None
+    api_token: Optional[str] = None
     company_name: Optional[str] = None
     board_url: Optional[str] = None
     enabled: bool = True
@@ -807,6 +814,8 @@ class DiscoverySourceUpdate(BaseModel):
 
     enabled: Optional[bool] = None
     company_name: Optional[str] = None
+    # Declared only so the router can refuse it without echoing the value.
+    api_token: Optional[object] = None
 
 
 def _clean_entries(values: list[str]) -> list[str]:

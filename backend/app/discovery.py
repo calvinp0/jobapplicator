@@ -61,7 +61,11 @@ A source never stops the run. ``BoardFetchResult`` failures keep the fetcher's
 unknown provider or a blank board token in a hand-edited row) is recorded as
 ``error_kind = "invalid_source"``; any other exception is recorded as
 ``"unavailable"``. In both cases every count of that source is 0, the message
-is written to the source's ``last_error``, and the run goes on. A successful
+is written to the source's ``last_error``, and the run goes on. A Comeet source
+passes its token to the fetch function as ``api_token=``; its request URL
+carries that token, so every error text and log line of a Comeet source has
+URLs, ``token=`` queries and the token removed, and a failure is logged without
+a traceback. A successful
 poll clears ``last_error``. ``last_polled_at`` is set on every attempt.
 
 Overlap and recovery
@@ -118,7 +122,7 @@ COMPANY_MAX = 512
 LOCATION_MAX = 512
 EXTERNAL_ID_MAX = 256
 
-ERROR_INVALID_SOURCE = "invalid_source"
+ERROR_INVALID_SOURCE = job_boards.ERROR_INVALID_SOURCE
 ERROR_UNAVAILABLE = "unavailable"
 
 # One run at a time within this process.
@@ -315,18 +319,33 @@ class _RunState:
 
 def _fetch_source(fetch: FetchFn, source: DiscoverySource):
     """Return ``(postings, error_kind, error)``; never raises for a bad source."""
+    comeet = source.provider == "comeet"
+
+    def clean(text: str) -> str:
+        # A Comeet request URL carries the token, and an error text may quote it.
+        return job_boards.redact_comeet_text(text, source.api_token) if comeet else text
+
     try:
-        result = fetch(source.provider, source.board_token)
+        if source.api_token is None:
+            result = fetch(source.provider, source.board_token)
+        else:
+            result = fetch(source.provider, source.board_token, api_token=source.api_token)
     except ValueError as exc:
-        return [], ERROR_INVALID_SOURCE, str(exc) or "invalid discovery source"
+        return [], ERROR_INVALID_SOURCE, clean(str(exc)) or "invalid discovery source"
     except Exception as exc:  # a source failure must not stop the run
-        logger.warning("discovery fetch failed for source %s", source.id, exc_info=True)
-        return [], ERROR_UNAVAILABLE, f"{type(exc).__name__}: {exc}"
+        if comeet:
+            # No traceback: it would carry the exception text and the request URL.
+            logger.warning(
+                "discovery fetch failed for source %s (%s)", source.id, type(exc).__name__
+            )
+        else:
+            logger.warning("discovery fetch failed for source %s", source.id, exc_info=True)
+        return [], ERROR_UNAVAILABLE, clean(f"{type(exc).__name__}: {exc}")
     if not result.ok:
         return (
             [],
             result.error_kind or ERROR_UNAVAILABLE,
-            result.error or "board could not be read",
+            clean(result.error or "board could not be read"),
         )
     return list(result.postings), None, None
 
