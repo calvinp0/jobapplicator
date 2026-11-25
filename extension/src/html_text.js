@@ -56,6 +56,7 @@ const BLOCK_TAGS = new Set([
 ]);
 
 const MAX_PASSES = 2;
+const STARTS_WITH_TAG = /^<[a-zA-Z!/]/;
 
 function collect(node, out) {
   if (node.nodeType === TEXT_NODE) {
@@ -132,9 +133,10 @@ export function plainText(value, max = FIELD_MAX_CHARS) {
 /**
  * Convert an HTML string to plain text.
  *
- * If the first pass found no elements at all, the whole input was
- * entity-escaped HTML and is parsed once more. Input that already had markup
- * is parsed once, so an escaped tag name in its text stays literal.
+ * If the first pass found no elements and its text starts with a tag, the
+ * whole input was entity-escaped HTML and is parsed once more. Any other input
+ * is parsed once, so an escaped tag name in plain text or among real markup
+ * stays literal.
  *
  * @param {Document} ownerDocument any document; used only for its DOM implementation
  * @param {unknown} html
@@ -147,14 +149,24 @@ export function htmlToText(ownerDocument, html, { maxChars = DESCRIPTION_MAX_CHA
   for (let pass = 0; pass < MAX_PASSES; pass++) {
     const result = parsePass(ownerDocument, text);
     text = result.text;
-    if (result.hadElements || !text) break;
+    if (result.hadElements || !STARTS_WITH_TAG.test(text)) break;
   }
   return text.length > maxChars ? text.slice(0, maxChars).trim() : text;
 }
 
+// Decode character references without building elements: a textarea holds
+// RCDATA, so "&lt;svg&gt;" becomes the characters "<svg>" and nothing is parsed.
+function decodeEntities(ownerDocument, text) {
+  const inert = ownerDocument.implementation.createHTMLDocument("");
+  const area = inert.createElement("textarea");
+  area.innerHTML = text;
+  return area.value;
+}
+
 /**
  * Clean a short scalar field (title, company, location). Only strings and
- * numbers are accepted; anything else yields null.
+ * numbers are accepted; anything else yields null. Entities are decoded and
+ * tags are kept as literal text.
  *
  * @param {Document} ownerDocument
  * @param {unknown} value
@@ -165,9 +177,7 @@ export function cleanText(ownerDocument, value, max = FIELD_MAX_CHARS) {
   if (typeof value === "number" && Number.isFinite(value)) value = String(value);
   if (typeof value !== "string") return null;
   let text = value;
-  if (/[<&]/.test(text)) {
-    text = htmlToText(ownerDocument, text, { maxChars: max * 4 });
-  }
+  if (text.includes("&")) text = decodeEntities(ownerDocument, text);
   text = text.replace(/\s+/g, " ").trim();
   if (!text) return null;
   return text.length > max ? text.slice(0, max).trim() : text;

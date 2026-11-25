@@ -156,6 +156,36 @@ describe("readJobPostingJsonLd", () => {
     expect(r.posting.description).toBe("Use the <template> tag daily.\n\nThen ship.");
   });
 
+  it("keeps text after an escaped tag name in a markup-free description", () => {
+    const r = readJobPostingJsonLd(
+      docWith(posting({ description: "Experience with &lt;svg&gt; required. More text." })),
+    );
+    expect(r.posting.description).toBe("Experience with <svg> required. More text.");
+    const r2 = readJobPostingJsonLd(
+      docWith(posting({ description: "You know the &lt;svg&gt; element well. Then ship." })),
+    );
+    expect(r2.posting.description).toBe("You know the <svg> element well. Then ship.");
+  });
+
+  it("keeps an escaped or raw tag name in a title whole", () => {
+    expect(readJobPostingJsonLd(docWith(posting({ title: "Web Engineer (&lt;svg&gt; / D3)" }))).posting.title).toBe(
+      "Web Engineer (<svg> / D3)",
+    );
+    expect(readJobPostingJsonLd(docWith(posting({ title: "Frontend Engineer (<svg> / WebGL)" }))).posting.title).toBe(
+      "Frontend Engineer (<svg> / WebGL)",
+    );
+    expect(readJobPostingJsonLd(docWith(posting({ title: "Frontend (&lt;script&gt; / Canvas)" }))).posting.title).toBe(
+      "Frontend (<script> / Canvas)",
+    );
+  });
+
+  it("decodes entities in short fields", () => {
+    const r = readJobPostingJsonLd(
+      docWith(posting({ hiringOrganization: { "@type": "Organization", name: "R&amp;D Example Corp" } })),
+    );
+    expect(r.posting.company).toBe("R&D Example Corp");
+  });
+
   it("does not throw on deeply nested @graph", () => {
     let node = posting();
     for (let i = 0; i < 50; i++) node = { "@graph": [node] };
