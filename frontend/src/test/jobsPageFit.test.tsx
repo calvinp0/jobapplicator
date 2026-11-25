@@ -142,10 +142,65 @@ describe("JobsPage sort", () => {
       "aria-sort",
       "descending",
     );
+    expect(screen.getByRole("status")).toHaveTextContent("Sorted by best fit.");
     expect(screen.getByRole("button", { name: "Best fit" })).toHaveAttribute(
       "aria-pressed",
       "true",
     );
+  });
+
+  it("claims the new order only once the rows arrive, and marks the table busy until then", async () => {
+    const gate = deferred<Reply>();
+    const { backend, user } = setup();
+    await ready();
+    const fitHeader = screen.getByRole("columnheader", { name: "Fit" });
+    const wrap = screen.getByRole("region", { name: "Confirmed jobs" });
+    backend.on("GET", /^\/jobs$/, () => gate.promise);
+
+    await user.click(screen.getByRole("button", { name: "Best fit" }));
+
+    expect(wrap).toHaveAttribute("aria-busy", "true");
+    expect(fitHeader).not.toHaveAttribute("aria-sort");
+    gate.resolve({
+      status: 200,
+      body: [
+        scoredJob(
+          { score: 91, verdict: "strong" },
+          { id: "j-91", title: "Staff Engineer" },
+        ),
+      ],
+    });
+    await waitFor(() => expect(fitHeader).toHaveAttribute("aria-sort"));
+    expect(wrap).not.toHaveAttribute("aria-busy");
+  });
+
+  it("keeps the sort controls and focus when the reload fails, and recovers", async () => {
+    const { backend, user } = setup();
+    await ready();
+    backend.on("GET", /^\/jobs$/, (call) =>
+      call.search === "?sort=fit"
+        ? { status: 500, body: { detail: "Jobs are unavailable." } }
+        : { status: 200, body: backend.state.jobs },
+    );
+
+    const chip = screen.getByRole("button", { name: "Best fit" });
+    await user.click(chip);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Jobs are unavailable.",
+    );
+    expect(screen.getByRole("button", { name: "Best fit" })).toBe(chip);
+    expect(chip).toHaveFocus();
+    expect(screen.getByRole("table")).toBeInTheDocument();
+    expect(
+      screen.getByRole("columnheader", { name: "Fit" }),
+    ).not.toHaveAttribute("aria-sort");
+    expect(
+      screen.getByRole("region", { name: "Confirmed jobs" }),
+    ).not.toHaveAttribute("aria-busy");
+
+    await user.click(screen.getByRole("button", { name: "Newest" }));
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
   });
 
   it("starts in fit order when the URL says so, and Newest goes back", async () => {
@@ -183,6 +238,7 @@ describe("JobsPage scoring", () => {
 
     await waitFor(() => expect(button).toHaveTextContent("Scoring…"));
     expect(button).toHaveAttribute("aria-disabled", "true");
+    expect(button).toHaveAccessibleName(/scoring fit for platform engineer/i);
     const status = screen.getByRole("status");
     expect(status).toHaveTextContent(/scoring fit for platform engineer/i);
     expect(status.closest("[aria-busy='true']")).toBeNull();

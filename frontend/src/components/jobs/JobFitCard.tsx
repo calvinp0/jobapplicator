@@ -119,7 +119,12 @@ export function JobFitCard({ job, onScored }: JobFitCardProps) {
       </h4>
       <div className="fit-card-summary">
         <FitBadge job={job} />
-        {scoredAt ? <span className="muted">Scored {scoredAt}</span> : null}
+        {scoredAt ? (
+          <span className="muted">
+            {view.kind === "placeholder" ? "Placeholder stored" : "Scored"}{" "}
+            {scoredAt}
+          </span>
+        ) : null}
       </div>
 
       {view.kind === "placeholder" ? (

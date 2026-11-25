@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { Link, MemoryRouter, Route, Routes } from "react-router-dom";
 
 const {
   getJobMock,
@@ -79,6 +79,7 @@ vi.mock("../api", () => ({
 }));
 
 import { JobDetailPage } from "../pages/JobDetailPage";
+import type { Job } from "../api";
 import { makeJob, placeholderJob, scoredJob } from "./jobFitFixtures";
 
 function renderJob() {
@@ -239,5 +240,47 @@ describe("JobDetailPage fit", () => {
     expect(
       screen.getByRole("button", { name: /^generate automatically$/i }),
     ).not.toHaveAttribute("aria-describedby");
+  });
+
+  it("drops a score that finishes after the route moved to another job", async () => {
+    const user = userEvent.setup();
+    let release!: (job: Job) => void;
+    getJobMock.mockImplementation((id: string) =>
+      Promise.resolve(
+        id === "job-2"
+          ? makeJob({ id: "job-2", title: "Staff Designer" })
+          : makeJob(),
+      ),
+    );
+    scoreJobFitMock.mockReturnValue(
+      new Promise<Job>((resolve) => {
+        release = resolve;
+      }),
+    );
+    render(
+      <MemoryRouter initialEntries={["/jobs/job-1"]}>
+        <Link to="/jobs/job-2">Other job</Link>
+        <Routes>
+          <Route path="/jobs/:jobId" element={<JobDetailPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await ready();
+
+    await user.click(screen.getByRole("button", { name: "Score fit" }));
+    await user.click(screen.getByRole("link", { name: "Other job" }));
+    await screen.findByRole("heading", { level: 2, name: /staff designer/i });
+
+    release(scoredJob({ score: 91, verdict: "strong" }, { id: "job-1" }));
+    await new Promise((r) => setTimeout(r, 20));
+
+    expect(screen.queryByText("91 · Strong fit")).toBeNull();
+    expect(
+      screen.getByRole("heading", { level: 2, name: /staff designer/i }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Not scored")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Score fit" }),
+    ).not.toBeDisabled();
   });
 });

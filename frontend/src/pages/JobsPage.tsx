@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ApiError, listJobs } from "../api";
 import type { Job } from "../api";
@@ -39,13 +39,27 @@ export function JobsPage() {
   const [params, setParams] = useSearchParams();
   const sort: JobSort = params.get("sort") === "fit" ? "fit" : "newest";
   const [jobs, setJobs] = useState<Job[] | null>(null);
+  // The order the rows on screen were loaded with. It trails `sort` while a
+  // reload is pending or after one failed.
+  const [loadedSort, setLoadedSort] = useState<JobSort>(sort);
   const [error, setError] = useState<string | null>(null);
+  const [sortNotice, setSortNotice] = useState("");
+  const hasLoaded = useRef(false);
 
   useEffect(() => {
     let cancelled = false;
+    setError(null);
     listJobs(sort === "fit" ? { sort: "fit" } : undefined)
       .then((rows) => {
-        if (!cancelled) setJobs(rows);
+        if (cancelled) return;
+        setJobs(rows);
+        setLoadedSort(sort);
+        if (hasLoaded.current) {
+          setSortNotice(
+            sort === "fit" ? "Sorted by best fit." : "Sorted by newest.",
+          );
+        }
+        hasLoaded.current = true;
       })
       .catch((err: unknown) => {
         if (!cancelled) setError(loadErrorMessage(err));
@@ -69,6 +83,11 @@ export function JobsPage() {
     score,
   } = useScoreFit(replaceJob);
 
+  function scoreRow(job: Job) {
+    setSortNotice("");
+    void score(job);
+  }
+
   function changeSort(next: JobSort) {
     setParams(
       (prev) => {
@@ -88,31 +107,28 @@ export function JobsPage() {
     />
   );
 
-  if (error) {
-    return (
-      <section className="jobs-page">
-        {header}
-        <p role="alert" className="error">
-          {error}
-        </p>
-      </section>
-    );
-  }
+  const loadAlert = error ? (
+    <p role="alert" className="error">
+      {error}
+    </p>
+  ) : null;
 
   if (jobs === null) {
     return (
       <section className="jobs-page">
         {header}
-        <p>Loading jobs…</p>
+        {loadAlert ?? <p>Loading jobs…</p>}
       </section>
     );
   }
 
   const scoring = scoringId !== null;
+  const reloading = loadedSort !== sort && !error;
 
   return (
     <section className="jobs-page">
       {header}
+      {loadAlert}
       {jobs.length === 0 ? (
         <EmptyState
           title="No confirmed jobs yet."
@@ -137,6 +153,7 @@ export function JobsPage() {
             role="region"
             aria-labelledby={captionId}
             tabIndex={0}
+            aria-busy={reloading ? "true" : undefined}
           >
             <table className="jobs-table">
               <caption id={captionId}>Confirmed jobs</caption>
@@ -146,7 +163,7 @@ export function JobsPage() {
                   <th scope="col">Location</th>
                   <th
                     scope="col"
-                    aria-sort={sort === "fit" ? "descending" : undefined}
+                    aria-sort={loadedSort === "fit" ? "descending" : undefined}
                   >
                     Fit
                   </th>
@@ -174,15 +191,15 @@ export function JobsPage() {
                           <Button
                             size="sm"
                             variant="secondary"
-                            aria-label={`${scored ? "Re-score fit" : "Score fit"} for ${label}`}
+                            aria-label={`${busy ? "Scoring fit" : scored ? "Re-score fit" : "Score fit"} for ${label}`}
                             aria-disabled={scoring ? "true" : undefined}
                             aria-describedby={blocked ? hintId : undefined}
-                            onClick={() => void score(job)}
+                            onClick={() => scoreRow(job)}
                           >
                             {busy
                               ? "Scoring…"
                               : scored
-                                ? "Re-score"
+                                ? "Re-score fit"
                                 : "Score fit"}
                           </Button>
                         </span>
@@ -201,7 +218,7 @@ export function JobsPage() {
         </>
       )}
       <p role="status" className="jobs-status">
-        {status}
+        {sortNotice || status}
       </p>
       {scoreError ? (
         <p role="alert" className="error">

@@ -8,8 +8,7 @@ import {
   scoringStatusText,
 } from "./fitModel";
 
-export interface ScoreFitError {
-  jobId: string;
+interface ScoreFitError {
   label: string;
   message: string;
 }
@@ -48,7 +47,6 @@ export function useScoreFit(onScored: (job: Job) => void) {
     } catch (err: unknown) {
       if (!mounted.current) return;
       setError({
-        jobId: job.id,
         label: jobLabel(job),
         message: fitErrorMessage(err),
       });

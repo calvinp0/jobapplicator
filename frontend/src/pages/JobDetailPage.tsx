@@ -75,7 +75,8 @@ const SKIP_WARNING_ID = "fit-skip-warning";
 function skipWarningText(job: Job): string | null {
   if (!isSkipWarning(job)) return null;
   const view = fitView(job);
-  const dealbreakers = view.kind === "scored" ? (view.fit?.dealbreakers_hit ?? []) : [];
+  const dealbreakers =
+    view.kind === "scored" ? (view.fit?.dealbreakers_hit ?? []) : [];
   const verdict = `This job scored ${verdictLabel("skip")} for your fit.`;
   return dealbreakers.length > 0
     ? `${verdict} Dealbreakers hit: ${dealbreakers.join("; ")}.`
@@ -98,10 +99,7 @@ function WorkspaceStep({
   children: ReactNode;
 }) {
   return (
-    <section
-      className="workspace-step"
-      aria-label={`Step ${index}: ${title}`}
-    >
+    <section className="workspace-step" aria-label={`Step ${index}: ${title}`}>
       <header className="workspace-step-header">
         <span className="workspace-step-index" aria-hidden="true">
           {index}
@@ -122,10 +120,7 @@ function HandoffFileLine({
 }) {
   return (
     <li className="word-handoff-file">
-      <span
-        className="word-handoff-file-mark"
-        aria-hidden="true"
-      >
+      <span className="word-handoff-file-mark" aria-hidden="true">
         {file.exists ? "✓" : "✗"}
       </span>
       <span className="word-handoff-file-name">{file.name}</span>
@@ -185,8 +180,8 @@ function WordHandoffPanel({
       >
         <h4>Handoff folder exists, but required files are missing</h4>
         <p className="word-handoff-warning" role="alert">
-          The folder is at <code>{status.handoff_dir}</code> but these files
-          are missing:
+          The folder is at <code>{status.handoff_dir}</code> but these files are
+          missing:
         </p>
         <ul className="word-handoff-files">
           {status.missing_required_files.map((name) => (
@@ -198,11 +193,7 @@ function WordHandoffPanel({
             </li>
           ))}
         </ul>
-        <button
-          type="button"
-          onClick={onRegenerate}
-          disabled={regenerating}
-        >
+        <button type="button" onClick={onRegenerate} disabled={regenerating}>
           {regenerating ? "Regenerating…" : "Regenerate handoff package"}
         </button>
       </section>
@@ -235,22 +226,17 @@ function WordHandoffPanel({
       {sourceMissing ? (
         <p role="alert" className="word-handoff-warning">
           No source DOCX was found in this run's input. The prompt and
-          instructions are still available below, but you will need to open
-          your master resume DOCX in Word manually.
+          instructions are still available below, but you will need to open your
+          master resume DOCX in Word manually.
         </p>
       ) : null}
       <p className="word-handoff-save-path">
-        Expected save path:{" "}
-        <code>{EXPECTED_WORD_OUTPUT_DISPLAY}</code>
+        Expected save path: <code>{EXPECTED_WORD_OUTPUT_DISPLAY}</code>
       </p>
       <div className="word-handoff-prompt">
         <div className="word-handoff-prompt-header">
           <h5>Prompt</h5>
-          <button
-            type="button"
-            onClick={onCopyPrompt}
-            aria-label="Copy prompt"
-          >
+          <button type="button" onClick={onCopyPrompt} aria-label="Copy prompt">
             {copyState === "copied" ? "Copied" : "Copy prompt"}
           </button>
         </div>
@@ -270,11 +256,7 @@ function WordHandoffPanel({
       </div>
       {showImportReady ? (
         <div className="word-handoff-import">
-          <button
-            type="button"
-            onClick={onImport}
-            disabled={importing}
-          >
+          <button type="button" onClick={onImport} disabled={importing}>
             {importing ? "Importing…" : "Import Word Result"}
           </button>
           {importError ? (
@@ -285,8 +267,8 @@ function WordHandoffPanel({
           {isWaiting ? (
             <p role="status" className="word-handoff-waiting">
               Waiting for Word result. Save the completed document as{" "}
-              <code>{EXPECTED_WORD_OUTPUT_DISPLAY}</code>, then click
-              Import again.
+              <code>{EXPECTED_WORD_OUTPUT_DISPLAY}</code>, then click Import
+              again.
             </p>
           ) : null}
           {isImported ? (
@@ -303,8 +285,8 @@ function WordHandoffPanel({
       ) : (
         <p className="word-handoff-waiting" role="status">
           Word result not detected yet at{" "}
-          <code>{EXPECTED_WORD_OUTPUT_DISPLAY}</code>. The Import button
-          appears here once you save the completed document at that path.
+          <code>{EXPECTED_WORD_OUTPUT_DISPLAY}</code>. The Import button appears
+          here once you save the completed document at that path.
         </p>
       )}
     </section>
@@ -494,10 +476,7 @@ export function JobDetailPage() {
       if (selectedEvidenceSourceIds.length > 0) {
         payload.evidence_source_ids = selectedEvidenceSourceIds;
       }
-      if (
-        selectedProviderId &&
-        selectedProviderId !== defaultProviderId
-      ) {
+      if (selectedProviderId && selectedProviderId !== defaultProviderId) {
         payload.llm_provider = selectedProviderId;
       }
       const run = await createRun(payload);
@@ -732,9 +711,7 @@ export function JobDetailPage() {
   // Live recent-activity feed for the most-recent run. Active until the run
   // reaches a terminal state; the final lines stay visible after failure or
   // import so the user sees what happened.
-  const logPollingActive = latestRun
-    ? !runIsTerminal(latestRun.status)
-    : false;
+  const logPollingActive = latestRun ? !runIsTerminal(latestRun.status) : false;
   const {
     lines: latestRunLogLines,
     hasLoadedOnce: latestRunLogLoaded,
@@ -751,8 +728,7 @@ export function JobDetailPage() {
     runId: latestRun?.id ?? null,
     active: logPollingActive,
   });
-  const activityHasLoadedOnce =
-    latestRunProgressLoaded || latestRunLogLoaded;
+  const activityHasLoadedOnce = latestRunProgressLoaded || latestRunLogLoaded;
   const activityTruncated =
     latestRunProgressLines.length > 0
       ? latestRunProgressTruncated
@@ -818,7 +794,7 @@ export function JobDetailPage() {
   const hasPriorRuns = runs.length > 0;
   const skipWarning = skipWarningText(job);
   const latestRunVersion = latestRun
-    ? resumeVersions.find((v) => v.claude_run_id === latestRun.id) ?? null
+    ? (resumeVersions.find((v) => v.claude_run_id === latestRun.id) ?? null)
     : null;
   const latestRunNeedsImport = latestRun
     ? runNeedsImport(latestRun, resumeVersions)
@@ -838,8 +814,7 @@ export function JobDetailPage() {
       progressTone = "failed";
     } else if (importFailed && importError) {
       progressCopy = {
-        title:
-          "The tailoring run finished, but the draft could not be loaded.",
+        title: "The tailoring run finished, but the draft could not be loaded.",
         detail: importError,
       };
       progressTone = "failed";
@@ -862,14 +837,16 @@ export function JobDetailPage() {
     }
   }
 
-  const elapsedLabel = latestRun && latestRunActive
-    ? formatElapsedSince(runStartTimestamp(latestRun), new Date(nowTick))
-    : null;
+  const elapsedLabel =
+    latestRun && latestRunActive
+      ? formatElapsedSince(runStartTimestamp(latestRun), new Date(nowTick))
+      : null;
 
-  const latestRunProviderName = latestRun?.llm_provider && llmProviders
-    ? (llmProviders.find((p) => p.id === latestRun.llm_provider)?.display_name
-        ?? latestRun.llm_provider)
-    : null;
+  const latestRunProviderName =
+    latestRun?.llm_provider && llmProviders
+      ? (llmProviders.find((p) => p.id === latestRun.llm_provider)
+          ?.display_name ?? latestRun.llm_provider)
+      : null;
 
   const headerMeta = (
     <>
@@ -897,12 +874,13 @@ export function JobDetailPage() {
   );
 
   const selectedResume = selectedResumeId
-    ? resumes.find((r) => r.id === selectedResumeId) ?? null
+    ? (resumes.find((r) => r.id === selectedResumeId) ?? null)
     : null;
   const selectedEvidenceCount = selectedEvidenceSourceIds.length;
   const tailoringMethodLabel =
     selectedProviderId && llmProviders
-      ? llmProviders.find((p) => p.id === selectedProviderId)?.display_name ?? "Auto"
+      ? (llmProviders.find((p) => p.id === selectedProviderId)?.display_name ??
+        "Auto")
       : "Auto (CLI)";
   const tailoringSetupAside = (
     <aside
@@ -942,7 +920,9 @@ export function JobDetailPage() {
           </div>
           <div className="tailoring-setup-field">
             <span className="tailoring-setup-label">Tailoring method</span>
-            <span className="tailoring-setup-value">{tailoringMethodLabel}</span>
+            <span className="tailoring-setup-value">
+              {tailoringMethodLabel}
+            </span>
           </div>
           {latestRun ? (
             <div className="tailoring-setup-field">
@@ -956,8 +936,8 @@ export function JobDetailPage() {
             </div>
           ) : null}
           <p className="tailoring-setup-hint">
-            Use step 3 below to generate a draft, or hand off to Claude for
-            Word for ATS-preserving edits.
+            Use step 3 below to generate a draft, or hand off to Claude for Word
+            for ATS-preserving edits.
           </p>
         </div>
       </div>
@@ -971,9 +951,8 @@ export function JobDetailPage() {
         <div className="section-card-body">
           <p className="tailoring-setup-hint">
             {orderedDrafts.length} draft
-            {orderedDrafts.length === 1 ? "" : "s"} ·{" "}
-            {runs.length} run{runs.length === 1 ? "" : "s"} ·{" "}
-            {applications.length} application
+            {orderedDrafts.length === 1 ? "" : "s"} · {runs.length} run
+            {runs.length === 1 ? "" : "s"} · {applications.length} application
             {applications.length === 1 ? "" : "s"}
           </p>
         </div>
@@ -983,410 +962,414 @@ export function JobDetailPage() {
 
   return (
     <section className="job-detail">
-      <PageHeader
-        title={`${job.title} — ${job.company}`}
-        meta={headerMeta}
-      />
+      <PageHeader title={`${job.title} — ${job.company}`} meta={headerMeta} />
 
       <div className="workspace-layout">
         <div className="workspace-main">
           <ol className="workspace-steps" aria-label="Job workspace">
-        <li>
-          <WorkspaceStep index={1} title={STEP_TITLES[0]}>
-            <p className="workspace-step-help">
-              Confirm the role before tailoring a draft.
-            </p>
-            <button
-              type="button"
-              className="workspace-description-toggle"
-              aria-expanded={descriptionOpen}
-              aria-controls="job-description-body"
-              onClick={() => setDescriptionOpen((open) => !open)}
-            >
-              {descriptionOpen ? "Hide job description" : "Read job description"}
-            </button>
-            {descriptionOpen ? (
-              <pre
-                id="job-description-body"
-                className="job-description"
-              >
-                {job.description_text}
-              </pre>
-            ) : null}
-            <JobFitCard job={job} onScored={setJob} />
-          </WorkspaceStep>
-        </li>
-
-        <li>
-          <WorkspaceStep index={2} title={STEP_TITLES[1]}>
-            {resumes.length === 0 ? (
-              <p className="settings-empty">
-                No master resumes yet —{" "}
-                <Link to="/settings">add one in Settings</Link> to enable
-                tailoring.
-              </p>
-            ) : (
-              <label className="field">
-                <span>Master resume</span>
-                <select
-                  value={selectedResumeId}
-                  onChange={(e) => setSelectedResumeId(e.target.value)}
+            <li>
+              <WorkspaceStep index={1} title={STEP_TITLES[0]}>
+                <p className="workspace-step-help">
+                  Confirm the role before tailoring a draft.
+                </p>
+                <button
+                  type="button"
+                  className="workspace-description-toggle"
+                  aria-expanded={descriptionOpen}
+                  aria-controls="job-description-body"
+                  onClick={() => setDescriptionOpen((open) => !open)}
                 >
-                  <option value="">Select a master resume…</option>
-                  {resumes.map((r) => {
-                    const badge = r.source_format
-                      ? r.source_format.toUpperCase()
-                      : null;
-                    const label = badge ? `${r.name} [${badge}]` : r.name;
-                    return (
-                      <option key={r.id} value={r.id}>
-                        {label}
-                      </option>
-                    );
-                  })}
-                </select>
-              </label>
-            )}
-            {evidenceSources === null ? null : evidenceSources.length === 0 ? (
-              <p className="workspace-step-help">
-                No evidence sources yet — optional, but useful for grounded
-                tailoring. Add files under{" "}
-                <code>candidate_context/evidence_banks/</code>,{" "}
-                <code>candidate_context/project_notes/</code>, or{" "}
-                <code>candidate_context/resume_variants/</code>, or{" "}
-                <Link to="/settings">add an evidence bank in Settings.</Link>
-              </p>
-            ) : (
-              <fieldset
-                className="field evidence-source-fieldset"
-                aria-label="Evidence sources"
-              >
-                <legend>Evidence sources (optional)</legend>
-                <ul className="evidence-source-list">
-                  {evidenceSources.map((src) => {
-                    const checked = selectedEvidenceSourceIds.includes(src.id);
-                    const formatBadge = (
-                      src.source_format ?? "md"
-                    ).toUpperCase();
-                    const typeLabel = src.source_type.replace(/_/g, " ");
-                    return (
-                      <li
-                        key={src.id}
-                        className="evidence-source-item"
+                  {descriptionOpen
+                    ? "Hide job description"
+                    : "Read job description"}
+                </button>
+                {descriptionOpen ? (
+                  <pre id="job-description-body" className="job-description">
+                    {job.description_text}
+                  </pre>
+                ) : null}
+                <JobFitCard
+                  key={job.id}
+                  job={job}
+                  onScored={(updated) =>
+                    setJob((cur) =>
+                      cur && cur.id === updated.id ? updated : cur,
+                    )
+                  }
+                />
+              </WorkspaceStep>
+            </li>
+
+            <li>
+              <WorkspaceStep index={2} title={STEP_TITLES[1]}>
+                {resumes.length === 0 ? (
+                  <p className="settings-empty">
+                    No master resumes yet —{" "}
+                    <Link to="/settings">add one in Settings</Link> to enable
+                    tailoring.
+                  </p>
+                ) : (
+                  <label className="field">
+                    <span>Master resume</span>
+                    <select
+                      value={selectedResumeId}
+                      onChange={(e) => setSelectedResumeId(e.target.value)}
+                    >
+                      <option value="">Select a master resume…</option>
+                      {resumes.map((r) => {
+                        const badge = r.source_format
+                          ? r.source_format.toUpperCase()
+                          : null;
+                        const label = badge ? `${r.name} [${badge}]` : r.name;
+                        return (
+                          <option key={r.id} value={r.id}>
+                            {label}
+                          </option>
+                        );
+                      })}
+                    </select>
+                  </label>
+                )}
+                {evidenceSources === null ? null : evidenceSources.length ===
+                  0 ? (
+                  <p className="workspace-step-help">
+                    No evidence sources yet — optional, but useful for grounded
+                    tailoring. Add files under{" "}
+                    <code>candidate_context/evidence_banks/</code>,{" "}
+                    <code>candidate_context/project_notes/</code>, or{" "}
+                    <code>candidate_context/resume_variants/</code>, or{" "}
+                    <Link to="/settings">
+                      add an evidence bank in Settings.
+                    </Link>
+                  </p>
+                ) : (
+                  <fieldset
+                    className="field evidence-source-fieldset"
+                    aria-label="Evidence sources"
+                  >
+                    <legend>Evidence sources (optional)</legend>
+                    <ul className="evidence-source-list">
+                      {evidenceSources.map((src) => {
+                        const checked = selectedEvidenceSourceIds.includes(
+                          src.id,
+                        );
+                        const formatBadge = (
+                          src.source_format ?? "md"
+                        ).toUpperCase();
+                        const typeLabel = src.source_type.replace(/_/g, " ");
+                        return (
+                          <li key={src.id} className="evidence-source-item">
+                            <label className="evidence-source-label">
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={(e) => {
+                                  const next = e.target.checked
+                                    ? [...selectedEvidenceSourceIds, src.id]
+                                    : selectedEvidenceSourceIds.filter(
+                                        (id) => id !== src.id,
+                                      );
+                                  setSelectedEvidenceSourceIds(next);
+                                  if (jobId) {
+                                    try {
+                                      setJobEvidenceSelection(
+                                        jobId,
+                                        next,
+                                      ).catch(() => {});
+                                    } catch {
+                                      // setJobEvidenceSelection not in this environment.
+                                    }
+                                  }
+                                }}
+                              />
+                              <span className="evidence-source-name">
+                                {src.name}
+                              </span>
+                              <span className="evidence-source-badges">
+                                <span className="evidence-source-badge evidence-source-badge-format">
+                                  {formatBadge}
+                                </span>
+                                <span className="evidence-source-badge evidence-source-badge-type">
+                                  {typeLabel}
+                                </span>
+                                <span className="evidence-source-badge evidence-source-badge-source">
+                                  {src.source}
+                                </span>
+                                {src.is_demo ? (
+                                  <span className="evidence-source-badge evidence-source-badge-demo">
+                                    demo
+                                  </span>
+                                ) : null}
+                              </span>
+                            </label>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </fieldset>
+                )}
+              </WorkspaceStep>
+            </li>
+
+            <li>
+              <WorkspaceStep index={3} title={STEP_TITLES[2]}>
+                <p className="workspace-step-help">
+                  Generate a tailored draft from the resume source above.
+                </p>
+                {latestRun && progressCopy && progressTone ? (
+                  <div
+                    className={`tailoring-progress tailoring-progress-${progressTone}`}
+                    role="status"
+                    aria-live="polite"
+                  >
+                    <div className="tailoring-progress-header">
+                      {progressTone === "running" ||
+                      progressTone === "loading" ? (
+                        <span
+                          className="tailoring-spinner"
+                          aria-hidden="true"
+                        />
+                      ) : null}
+                      <Link
+                        to={`/runs/${latestRun.id}`}
+                        className="tailoring-progress-title"
                       >
-                        <label className="evidence-source-label">
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            onChange={(e) => {
-                              const next = e.target.checked
-                                ? [...selectedEvidenceSourceIds, src.id]
-                                : selectedEvidenceSourceIds.filter(
-                                    (id) => id !== src.id,
-                                  );
-                              setSelectedEvidenceSourceIds(next);
-                              if (jobId) {
-                                try {
-                                  setJobEvidenceSelection(jobId, next).catch(
-                                    () => {},
-                                  );
-                                } catch {
-                                  // setJobEvidenceSelection not in this environment.
-                                }
-                              }
-                            }}
-                          />
-                          <span className="evidence-source-name">
-                            {src.name}
-                          </span>
-                          <span className="evidence-source-badges">
-                            <span className="evidence-source-badge evidence-source-badge-format">
-                              {formatBadge}
-                            </span>
-                            <span className="evidence-source-badge evidence-source-badge-type">
-                              {typeLabel}
-                            </span>
-                            <span className="evidence-source-badge evidence-source-badge-source">
-                              {src.source}
-                            </span>
-                            {src.is_demo ? (
-                              <span className="evidence-source-badge evidence-source-badge-demo">
-                                demo
+                        {progressCopy.title}
+                      </Link>
+                    </div>
+                    {progressCopy.detail ? (
+                      <p className="tailoring-progress-detail">
+                        {progressCopy.detail}
+                      </p>
+                    ) : null}
+                    <p className="tailoring-progress-meta">
+                      Started {formatTimestamp(latestRun.created_at)}
+                      {elapsedLabel ? (
+                        <>
+                          {" "}
+                          ·{" "}
+                          {elapsedLabel === "just now" ||
+                          elapsedLabel === "elapsed time unavailable"
+                            ? elapsedLabel
+                            : `${elapsedLabel} elapsed`}
+                        </>
+                      ) : null}
+                      {latestRunProviderName ? (
+                        <> · Using {latestRunProviderName}</>
+                      ) : null}
+                    </p>
+                    {importFailed && importError ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setImportError(null);
+                          void retryImport();
+                        }}
+                        disabled={isImporting}
+                        className="tailoring-progress-retry"
+                      >
+                        {isImporting ? "Loading draft…" : "Retry loading draft"}
+                      </button>
+                    ) : null}
+                    <RunActivityPanel
+                      progressLines={latestRunProgressLines}
+                      lines={latestRunLogLines}
+                      hasLoadedOnce={activityHasLoadedOnce}
+                      truncated={activityTruncated}
+                    />
+                  </div>
+                ) : null}
+                {skipWarning ? (
+                  <p id={SKIP_WARNING_ID} className="fit-skip-warning">
+                    <strong>Warning:</strong> {skipWarning} You can still
+                    generate a draft.
+                  </p>
+                ) : null}
+                <div className="tailoring-method-actions">
+                  <button
+                    type="button"
+                    aria-describedby={skipWarning ? SKIP_WARNING_ID : undefined}
+                    onClick={handleGenerate}
+                    disabled={isGenerating || resumes.length === 0}
+                  >
+                    {isGenerating
+                      ? "Generating…"
+                      : hasPriorRuns
+                        ? "Generate another draft automatically"
+                        : "Generate Automatically"}
+                  </button>
+                  {llmProviders && llmProviders.length > 0 ? (
+                    <label
+                      className="tailoring-provider-select"
+                      aria-label="LLM provider for this run"
+                    >
+                      <span className="tailoring-provider-select-label">
+                        LLM
+                      </span>
+                      <select
+                        aria-label="LLM provider"
+                        value={selectedProviderId}
+                        onChange={(e) => setSelectedProviderId(e.target.value)}
+                        disabled={isGenerating}
+                      >
+                        {llmProviders.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.display_name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  ) : null}
+                  <button
+                    type="button"
+                    className="tailoring-method-secondary"
+                    aria-describedby={skipWarning ? SKIP_WARNING_ID : undefined}
+                    onClick={handlePrepareWordHandoff}
+                    disabled={isPreparingWordHandoff || resumes.length === 0}
+                  >
+                    {isPreparingWordHandoff
+                      ? "Preparing…"
+                      : "Prepare for Claude for Word"}
+                  </button>
+                </div>
+                {generateError ? (
+                  <p role="alert" className="error">
+                    {generateError}
+                  </p>
+                ) : null}
+                {wordHandoffError ? (
+                  <p role="alert" className="error">
+                    {wordHandoffError}
+                  </p>
+                ) : null}
+                {isPreparingWordHandoff && !wordHandoffStatus ? (
+                  <p
+                    className="word-handoff-waiting"
+                    role="status"
+                    aria-label="Claude for Word handoff status"
+                  >
+                    Preparing Claude for Word handoff…
+                  </p>
+                ) : null}
+                {wordHandoff &&
+                wordHandoffStatus &&
+                wordHandoffStatus.state !== "not_prepared" ? (
+                  <WordHandoffPanel
+                    handoff={wordHandoff}
+                    status={wordHandoffStatus}
+                    copyState={copyState}
+                    onCopyPrompt={handleCopyPrompt}
+                    onImport={handleImportWordResult}
+                    importing={isImportingWordResult}
+                    importResult={wordImportResult}
+                    importError={wordImportError}
+                    onRegenerate={handleRegenerateWordHandoff}
+                    regenerating={isPreparingWordHandoff}
+                  />
+                ) : null}
+              </WorkspaceStep>
+            </li>
+
+            <li>
+              <WorkspaceStep index={4} title={STEP_TITLES[3]}>
+                {orderedDrafts.length === 0 ? (
+                  <p className="settings-empty">
+                    No drafts yet — generate one in step 3.
+                  </p>
+                ) : (
+                  <ul className="resume-version-list">
+                    {orderedDrafts.map((v, index) => {
+                      const revisesLabel = revisesLabelForDraft.get(v.id);
+                      return (
+                        <li key={v.id} className="resume-version-list-item">
+                          <span className="resume-version-draft-label">
+                            <Link to={`/resume-versions/${v.id}`}>
+                              {draftLabel(index)}
+                            </Link>
+                            {revisesLabel ? (
+                              <span className="resume-version-revises">
+                                {revisesLabel}
                               </span>
                             ) : null}
                           </span>
-                        </label>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </fieldset>
-            )}
-          </WorkspaceStep>
-        </li>
+                          <span className="resume-version-status">
+                            {draftStatusLabel(v.approved_at)}
+                          </span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </WorkspaceStep>
+            </li>
 
-        <li>
-          <WorkspaceStep index={3} title={STEP_TITLES[2]}>
-            <p className="workspace-step-help">
-              Generate a tailored draft from the resume source above.
-            </p>
-            {latestRun && progressCopy && progressTone ? (
-              <div
-                className={`tailoring-progress tailoring-progress-${progressTone}`}
-                role="status"
-                aria-live="polite"
-              >
-                <div className="tailoring-progress-header">
-                  {progressTone === "running" || progressTone === "loading" ? (
-                    <span
-                      className="tailoring-spinner"
-                      aria-hidden="true"
-                    />
-                  ) : null}
-                  <Link
-                    to={`/runs/${latestRun.id}`}
-                    className="tailoring-progress-title"
-                  >
-                    {progressCopy.title}
-                  </Link>
-                </div>
-                {progressCopy.detail ? (
-                  <p className="tailoring-progress-detail">
-                    {progressCopy.detail}
+            <li>
+              <WorkspaceStep index={5} title={STEP_TITLES[4]}>
+                {hasSubmittedApplication ? (
+                  <p className="workspace-step-status">
+                    Sent
+                    {submittedApplication?.submitted_at
+                      ? ` on ${formatTimestamp(submittedApplication.submitted_at)}`
+                      : null}
+                    .
+                  </p>
+                ) : approvedDrafts.length === 0 ? (
+                  <p className="application-gating">
+                    Pick an approved draft on the job page first.
+                  </p>
+                ) : (
+                  <ul className="resume-version-list">
+                    {approvedDrafts.map((v) => {
+                      const index = orderedDrafts.findIndex(
+                        (d) => d.id === v.id,
+                      );
+                      return (
+                        <li key={v.id} className="resume-version-list-item">
+                          <span>
+                            {draftLabel(index)}{" "}
+                            <span className="resume-version-status">
+                              (Approved — ready to send)
+                            </span>
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleCreateApplication(v.id)}
+                            disabled={applyingVersionId !== null}
+                          >
+                            {applyingVersionId === v.id
+                              ? "Starting…"
+                              : "Start application"}
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+                {applyError ? (
+                  <p role="alert" className="error">
+                    {applyError}
                   </p>
                 ) : null}
-                <p className="tailoring-progress-meta">
-                  Started {formatTimestamp(latestRun.created_at)}
-                  {elapsedLabel ? (
-                    <>
-                      {" "}
-                      · {elapsedLabel === "just now" ||
-                        elapsedLabel === "elapsed time unavailable"
-                        ? elapsedLabel
-                        : `${elapsedLabel} elapsed`}
-                    </>
-                  ) : null}
-                  {latestRunProviderName ? (
-                    <>
-                      {" "}
-                      · Using {latestRunProviderName}
-                    </>
-                  ) : null}
-                </p>
-                {importFailed && importError ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setImportError(null);
-                      void retryImport();
-                    }}
-                    disabled={isImporting}
-                    className="tailoring-progress-retry"
-                  >
-                    {isImporting
-                      ? "Loading draft…"
-                      : "Retry loading draft"}
-                  </button>
-                ) : null}
-                <RunActivityPanel
-                  progressLines={latestRunProgressLines}
-                  lines={latestRunLogLines}
-                  hasLoadedOnce={activityHasLoadedOnce}
-                  truncated={activityTruncated}
-                />
-              </div>
-            ) : null}
-            {skipWarning ? (
-              <p id={SKIP_WARNING_ID} className="fit-skip-warning">
-                <strong>Warning:</strong> {skipWarning} You can still generate
-                a draft.
-              </p>
-            ) : null}
-            <div className="tailoring-method-actions">
-              <button
-                type="button"
-                aria-describedby={skipWarning ? SKIP_WARNING_ID : undefined}
-                onClick={handleGenerate}
-                disabled={isGenerating || resumes.length === 0}
-              >
-                {isGenerating
-                  ? "Generating…"
-                  : hasPriorRuns
-                    ? "Generate another draft automatically"
-                    : "Generate Automatically"}
-              </button>
-              {llmProviders && llmProviders.length > 0 ? (
-                <label
-                  className="tailoring-provider-select"
-                  aria-label="LLM provider for this run"
-                >
-                  <span className="tailoring-provider-select-label">LLM</span>
-                  <select
-                    aria-label="LLM provider"
-                    value={selectedProviderId}
-                    onChange={(e) =>
-                      setSelectedProviderId(e.target.value)
-                    }
-                    disabled={isGenerating}
-                  >
-                    {llmProviders.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.display_name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              ) : null}
-              <button
-                type="button"
-                className="tailoring-method-secondary"
-                aria-describedby={skipWarning ? SKIP_WARNING_ID : undefined}
-                onClick={handlePrepareWordHandoff}
-                disabled={
-                  isPreparingWordHandoff || resumes.length === 0
-                }
-              >
-                {isPreparingWordHandoff
-                  ? "Preparing…"
-                  : "Prepare for Claude for Word"}
-              </button>
-            </div>
-            {generateError ? (
-              <p role="alert" className="error">
-                {generateError}
-              </p>
-            ) : null}
-            {wordHandoffError ? (
-              <p role="alert" className="error">
-                {wordHandoffError}
-              </p>
-            ) : null}
-            {isPreparingWordHandoff && !wordHandoffStatus ? (
-              <p
-                className="word-handoff-waiting"
-                role="status"
-                aria-label="Claude for Word handoff status"
-              >
-                Preparing Claude for Word handoff…
-              </p>
-            ) : null}
-            {wordHandoff &&
-            wordHandoffStatus &&
-            wordHandoffStatus.state !== "not_prepared" ? (
-              <WordHandoffPanel
-                handoff={wordHandoff}
-                status={wordHandoffStatus}
-                copyState={copyState}
-                onCopyPrompt={handleCopyPrompt}
-                onImport={handleImportWordResult}
-                importing={isImportingWordResult}
-                importResult={wordImportResult}
-                importError={wordImportError}
-                onRegenerate={handleRegenerateWordHandoff}
-                regenerating={isPreparingWordHandoff}
-              />
-            ) : null}
-          </WorkspaceStep>
-        </li>
-
-        <li>
-          <WorkspaceStep index={4} title={STEP_TITLES[3]}>
-            {orderedDrafts.length === 0 ? (
-              <p className="settings-empty">
-                No drafts yet — generate one in step 3.
-              </p>
-            ) : (
-              <ul className="resume-version-list">
-                {orderedDrafts.map((v, index) => {
-                  const revisesLabel = revisesLabelForDraft.get(v.id);
-                  return (
-                    <li key={v.id} className="resume-version-list-item">
-                      <span className="resume-version-draft-label">
-                        <Link to={`/resume-versions/${v.id}`}>
-                          {draftLabel(index)}
+                {applications.length > 0 ? (
+                  <ul className="application-list workspace-application-list">
+                    {applications.map((app) => (
+                      <li key={app.id} className="application-list-item">
+                        <Link to={`/applications/${app.id}`}>
+                          Application opened {formatTimestamp(app.created_at)}
                         </Link>
-                        {revisesLabel ? (
-                          <span className="resume-version-revises">
-                            {revisesLabel}
+                        {app.status === "submitted" ? (
+                          <span className="application-meta">
+                            {" "}
+                            · Sent {formatTimestamp(app.submitted_at)}
                           </span>
                         ) : null}
-                      </span>
-                      <span className="resume-version-status">
-                        {draftStatusLabel(v.approved_at)}
-                      </span>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </WorkspaceStep>
-        </li>
-
-        <li>
-          <WorkspaceStep index={5} title={STEP_TITLES[4]}>
-            {hasSubmittedApplication ? (
-              <p className="workspace-step-status">
-                Sent
-                {submittedApplication?.submitted_at
-                  ? ` on ${formatTimestamp(submittedApplication.submitted_at)}`
-                  : null}
-                .
-              </p>
-            ) : approvedDrafts.length === 0 ? (
-              <p className="application-gating">
-                Pick an approved draft on the job page first.
-              </p>
-            ) : (
-              <ul className="resume-version-list">
-                {approvedDrafts.map((v) => {
-                  const index = orderedDrafts.findIndex((d) => d.id === v.id);
-                  return (
-                    <li key={v.id} className="resume-version-list-item">
-                      <span>
-                        {draftLabel(index)}{" "}
-                        <span className="resume-version-status">
-                          (Approved — ready to send)
-                        </span>
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => handleCreateApplication(v.id)}
-                        disabled={applyingVersionId !== null}
-                      >
-                        {applyingVersionId === v.id
-                          ? "Starting…"
-                          : "Start application"}
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-            {applyError ? (
-              <p role="alert" className="error">
-                {applyError}
-              </p>
-            ) : null}
-            {applications.length > 0 ? (
-              <ul className="application-list workspace-application-list">
-                {applications.map((app) => (
-                  <li key={app.id} className="application-list-item">
-                    <Link to={`/applications/${app.id}`}>
-                      Application opened {formatTimestamp(app.created_at)}
-                    </Link>
-                    {app.status === "submitted" ? (
-                      <span className="application-meta">
-                        {" "}
-                        · Sent {formatTimestamp(app.submitted_at)}
-                      </span>
-                    ) : null}
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-          </WorkspaceStep>
-        </li>
-      </ol>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+              </WorkspaceStep>
+            </li>
+          </ol>
         </div>
         {tailoringSetupAside}
       </div>

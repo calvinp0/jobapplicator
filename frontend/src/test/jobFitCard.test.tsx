@@ -100,6 +100,8 @@ describe("JobFitCard content", () => {
   it("labels a dry-run fit as a placeholder and not a real score", () => {
     setup(placeholderJob());
     expect(screen.getByText(/not a real score/i)).toBeInTheDocument();
+    expect(screen.getByText(/^Placeholder stored /)).toBeInTheDocument();
+    expect(screen.queryByText(/^Scored /)).toBeNull();
     expect(screen.queryByText(/0 · possible fit/i)).toBeNull();
     expect(
       screen.getByText("Dry run: no model was called."),
