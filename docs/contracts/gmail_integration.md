@@ -329,6 +329,9 @@ rules:
    `application_status.md`).
 8. **Local-first.** Per ADR-001 every persisted byte stays on the
    user's machine. No remote sync of mailbox content.
+9. **One body-read exception.** The LinkedIn job-alert check (ADR-014) is
+   the only code path that reads a message body. It persists no body. See
+   "LinkedIn Job-Alert Intake" below.
 
 ## Validation
 
@@ -2048,3 +2051,81 @@ When the search returns only low-confidence candidates the UI replaces
 `No strong Gmail match found. Possible related emails are available for review.`
 When neither strong nor possible candidates exist, the manual list
 shows `No related Gmail emails found. Try a manual Gmail search.`
+
+## LinkedIn Job-Alert Intake (ADR-014, task 200)
+
+[ADR-014](../adr/014-linkedin-intake-via-alerts-and-import.md) lets the app
+read LinkedIn job-alert emails in the operator's own mailbox and file the
+postings they list as unconfirmed captures. The endpoint, the field mapping
+and the run record are in
+[`job_discovery.md`](job_discovery.md). This section covers only the Gmail
+side.
+
+### Scope
+
+- The scope stays `gmail.readonly`. No new scope is requested. The app does
+  not send, modify, label, archive or delete anything, as rules 1 to 3
+  above require.
+- The existing `search_messages` is unchanged. It still fetches metadata
+  only and returns at most `MAX_TEST_SEARCH_RESULTS` (10) messages.
+- The alert check needs two client functions that do not exist today: one
+  that lists message ids for a query, and one that fetches the body of one
+  message by id. Their names and signatures are to be confirmed by task 200.
+  Both assert the read-only scope.
+
+### The body-read exception
+
+The alert check is the only path that reads a message body. It is limited
+as follows:
+
+- **Sender allowlist.** Only messages from a fixed allowlist of LinkedIn
+  job-alert senders are fetched. The Gmail query selects them, in the shape
+  `from:(<allowlisted senders>) newer_than:14d`. After a fetch, the `From`
+  header is checked against the same allowlist again, and a message that
+  fails is skipped.
+- **Look-back.** 14 days.
+- **Message cap.** At most 50 messages per check.
+- **No repeat reads.** A message that was already processed is not fetched
+  again. How processed message ids are stored is to be confirmed by task 200.
+- **User action only.** The check runs only when the user asks for it.
+  Scheduling is task 189.
+
+### Sender allowlist
+
+| Sender | Status |
+| --- | --- |
+| LinkedIn job-alert sender address (first) | To be confirmed by task 200 against a real alert. |
+| LinkedIn job-alert sender address (others, if any) | To be confirmed by task 200 against a real alert. |
+
+This contract asserts no address. Task 200 writes the confirmed list here
+and in the module that holds the allowlist constant. No body is fetched
+until the list is confirmed.
+
+### What is kept
+
+| Kept by the alert check | Never kept or logged by the alert check |
+| --- | --- |
+| The posting fields: title, company, location, job URL, LinkedIn job id. | The message body, text or HTML. |
+| The Gmail message id, so a processed message is not read again. | The subject, the sender address and any other header. |
+| | Any other link from the email. |
+
+The posting fields live on the `JobCapture` row. The message id is the only
+Gmail identifier kept, and where it is stored is to be confirmed by task 200.
+Tracking parameters are dropped from every URL before it is stored.
+
+### Untrusted input
+
+An alert email is untrusted input.
+
+- The HTML is parsed with a real HTML parser and converted to text.
+- Sizes are capped.
+- No link in the email is fetched or followed, including redirect and
+  tracking links. The job id in the link is the only thing taken from it.
+- Raw HTML is never stored.
+
+### Relation to the earlier sections
+
+The "no full bodies" statements in the sections for tasks 082, 083, 084,
+086, 088 and 093 describe application tracking. They still hold there. The
+alert check is a separate flow with its own limits, and it persists no body
+either.
