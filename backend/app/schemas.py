@@ -804,6 +804,8 @@ class DiscoverySourceUpdate(BaseModel):
 
     enabled: Optional[bool] = None
     company_name: Optional[str] = None
+    # Declared only so the router can refuse it without echoing the value.
+    api_token: Optional[object] = None
 
 
 def _clean_entries(values: list[str]) -> list[str]:

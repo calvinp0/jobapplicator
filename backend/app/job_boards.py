@@ -785,7 +785,6 @@ class ComeetLookup:
     """What the hosted page of a Comeet company yielded."""
 
     ok: bool
-    company_uid: Optional[str] = None
     token: Optional[str] = None
     company_name: Optional[str] = None
     error: Optional[str] = None
@@ -813,13 +812,12 @@ def _page_name(raw: str) -> Optional[str]:
     return text[:MAX_COMEET_NAME_LENGTH] or None
 
 
-def _nearest(matches: list, anchor: re.Match) -> Optional[re.Match]:
-    best, best_gap = None, _COMEET_PAGE_WINDOW + 1
+def _near(matches: list, anchor: re.Match) -> Optional[re.Match]:
+    """The first match within the page window of ``anchor``."""
     for match in matches:
-        gap = max(match.start() - anchor.end(), anchor.start() - match.end(), 0)
-        if gap < best_gap:
-            best, best_gap = match, gap
-    return best
+        if max(match.start() - anchor.end(), anchor.start() - match.end(), 0) <= _COMEET_PAGE_WINDOW:
+            return match
+    return None
 
 
 def _read_hosted_page(text: str, uid: str) -> ComeetLookup:
@@ -830,22 +828,16 @@ def _read_hosted_page(text: str, uid: str) -> ComeetLookup:
         return _lookup_failure("The Comeet page belongs to a different company uid")
     tokens = list(_PAGE_TOKEN.finditer(text))
     names = list(_PAGE_NAME.finditer(text))
-    best_gap, token_match, name_match = _COMEET_PAGE_WINDOW + 1, None, None
     for anchor in uid_matches:
-        candidate = _nearest(tokens, anchor)
-        if candidate is None:
-            continue
-        gap = max(candidate.start() - anchor.end(), anchor.start() - candidate.end(), 0)
-        if gap < best_gap:
-            best_gap, token_match, name_match = gap, candidate, _nearest(names, anchor)
-    if token_match is None:
-        return _lookup_failure("The Comeet page does not show a token")
-    return ComeetLookup(
-        ok=True,
-        company_uid=uid,
-        token=token_match.group(1).upper(),
-        company_name=_page_name(name_match.group(1)) if name_match else None,
-    )
+        token_match = _near(tokens, anchor)
+        if token_match is not None:
+            name_match = _near(names, anchor)
+            return ComeetLookup(
+                ok=True,
+                token=token_match.group(1).upper(),
+                company_name=_page_name(name_match.group(1)) if name_match else None,
+            )
+    return _lookup_failure("The Comeet page does not show a token")
 
 
 def lookup_comeet_company(

@@ -403,7 +403,7 @@ def test_lookup_fetches_only_the_rebuilt_hosted_url():
     assert "cookie" not in headers and "authorization" not in headers
     assert opener.timeouts == [20]
     assert result.ok is True
-    assert (result.company_uid, result.token, result.company_name) == (UID, TOKEN, "Example Corp")
+    assert (result.token, result.company_name) == (TOKEN, "Example Corp")
 
 
 def test_lookup_quotes_the_slug():
@@ -766,8 +766,9 @@ def test_sources_endpoints_return_only_the_masked_token(discovery_client):
 
 def test_patch_cannot_change_the_token(discovery_client):
     comeet = discovery_client.post("/discovery/sources", json=explicit()).json()
-    r = discovery_client.patch(f"/discovery/sources/{comeet['id']}", json={"api_token": "0" * 20})
+    r = discovery_client.patch(f"/discovery/sources/{comeet['id']}", json={"api_token": TOKEN})
     assert r.status_code == 422
+    assert TOKEN not in r.text
     assert stored_token(comeet["id"]) == TOKEN
 
 

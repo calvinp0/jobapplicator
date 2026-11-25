@@ -122,7 +122,7 @@ COMPANY_MAX = 512
 LOCATION_MAX = 512
 EXTERNAL_ID_MAX = 256
 
-ERROR_INVALID_SOURCE = "invalid_source"
+ERROR_INVALID_SOURCE = job_boards.ERROR_INVALID_SOURCE
 ERROR_UNAVAILABLE = "unavailable"
 
 # One run at a time within this process.

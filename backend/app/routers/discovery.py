@@ -206,7 +206,7 @@ def _comeet_from_url(
         found = lookup(slug, uid)
     except ValueError as exc:
         raise _unprocessable(f"{_COMEET_URL_MESSAGE}. {_COMEET_BY_HAND}") from exc
-    if not found.ok or not found.token:
+    if not found.ok:
         raise _unprocessable(
             f"{found.error or 'The Comeet page could not be read'}. {_COMEET_BY_HAND}"
         )
@@ -225,6 +225,7 @@ def create_source(
 ) -> DiscoverySource:
     company_name = _clean(payload.company_name)
     api_token: Optional[str] = None
+    from_comeet_url = False
     if payload.board_url is not None:
         if (
             payload.provider is not None
@@ -236,6 +237,7 @@ def create_source(
             )
         if _url_host(payload.board_url) in _COMEET_HOSTS:
             provider = "comeet"
+            from_comeet_url = True
             board_token, api_token, page_name = _comeet_from_url(
                 db, payload.board_url, lookup
             )
@@ -264,7 +266,8 @@ def create_source(
         elif payload.api_token is not None:
             raise _unprocessable("api_token is only used for comeet sources")
 
-    if _exists(db, provider, board_token):
+    # The Comeet URL path already checked before its lookup request.
+    if not from_comeet_url and _exists(db, provider, board_token):
         raise _conflict(provider, board_token)
 
     source = DiscoverySource(
@@ -291,6 +294,9 @@ def update_source(
     db: Session = Depends(get_db),
 ) -> DiscoverySource:
     source = _get_source_or_404(db, source_id)
+    if payload.api_token is not None:
+        # Rejected here, not by the schema, so the token is not echoed back.
+        raise _unprocessable("api_token cannot be changed; delete and re-add the source")
     if payload.company_name is not None:
         company_name = _clean(payload.company_name)
         if not company_name:
