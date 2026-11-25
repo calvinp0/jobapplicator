@@ -108,6 +108,7 @@ export function deferred<T>() {
   return { promise, resolve };
 }
 
+export const JOBS_LIST = /^\/jobs$/;
 export const SCORE_FIT = /^\/jobs\/[^/]+\/score-fit$/;
 
 export const scoringFailed502: Reply = {

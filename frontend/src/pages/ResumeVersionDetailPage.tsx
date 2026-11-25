@@ -353,6 +353,10 @@ export function ResumeVersionDetailPage() {
               {isSubmittingFeedback ? "Submitting…" : "Submit revision request"}
             </button>
           </div>
+          <p className="revision-feedback-hint muted">
+            The new draft is generated on the server once you submit. You can
+            leave the page; it will appear on the job page when it is ready.
+          </p>
         </form>
       ) : null}
 

@@ -137,6 +137,10 @@ export interface Job {
   fit_verdict?: string | null;
   fit_scored_at?: string | null;
   fit?: JobFit | null;
+  // Set while the server is scoring this job. ``fit_scoring`` is false for a
+  // flag old enough to be left over from a call that never finished.
+  fit_scoring_started_at?: string | null;
+  fit_scoring?: boolean;
 }
 
 export interface MasterResume {
@@ -292,6 +296,8 @@ export interface ClaudeRun {
   evidence_source_ids?: string[];
   provider_summary?: ProviderSummary | null;
   provider_trace?: ProviderTraceEvent[];
+  // "auto" or "word_handoff". Only auto runs are started by the server.
+  tailoring_method?: string | null;
 }
 
 export interface RunLog {

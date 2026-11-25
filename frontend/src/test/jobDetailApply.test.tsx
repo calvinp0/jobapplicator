@@ -12,7 +12,7 @@ const {
   listApplicationsMock,
   listRevisionFeedbacksMock,
   createRunMock,
-  invokeRunMock,
+  startRunMock,
   createApplicationMock,
   ApiErrorMock,
 } = vi.hoisted(() => {
@@ -35,7 +35,7 @@ const {
     listApplicationsMock: vi.fn(),
     listRevisionFeedbacksMock: vi.fn(),
     createRunMock: vi.fn(),
-    invokeRunMock: vi.fn(),
+    startRunMock: vi.fn(),
     createApplicationMock: vi.fn(),
     ApiErrorMock,
   };
@@ -50,7 +50,7 @@ vi.mock("../api", () => ({
   listApplications: listApplicationsMock,
   listRevisionFeedbacks: listRevisionFeedbacksMock,
   createRun: createRunMock,
-  invokeRun: invokeRunMock,
+  startRun: startRunMock,
   createApplication: createApplicationMock,
   getRun: vi.fn(() => new Promise(() => {})),
   importRun: vi.fn(() => new Promise(() => {})),

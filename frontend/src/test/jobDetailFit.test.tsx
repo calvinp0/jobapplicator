@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Link, MemoryRouter, Route, Routes } from "react-router-dom";
 
@@ -15,7 +15,7 @@ const {
   listRunsMock,
   listApplicationsMock,
   listRevisionFeedbacksMock,
-  invokeRunMock,
+  startRunMock,
   importRunMock,
   ApiErrorMock,
 } = vi.hoisted(() => {
@@ -41,7 +41,7 @@ const {
     listRunsMock: vi.fn(),
     listApplicationsMock: vi.fn(),
     listRevisionFeedbacksMock: vi.fn(),
-    invokeRunMock: vi.fn(),
+    startRunMock: vi.fn(),
     importRunMock: vi.fn(),
     ApiErrorMock,
   };
@@ -59,7 +59,7 @@ vi.mock("../api", () => ({
   listRuns: listRunsMock,
   listApplications: listApplicationsMock,
   listRevisionFeedbacks: listRevisionFeedbacksMock,
-  invokeRun: invokeRunMock,
+  startRun: startRunMock,
   importRun: importRunMock,
   getRunLog: vi.fn(() =>
     Promise.resolve({ run_id: "stub", lines: [], truncated: false }),
@@ -79,6 +79,7 @@ vi.mock("../api", () => ({
 }));
 
 import { JobDetailPage } from "../pages/JobDetailPage";
+import { WORK_POLL_INTERVAL_MS } from "../components/jobs";
 import type { Job } from "../api";
 import { makeJob, placeholderJob, scoredJob } from "./jobFitFixtures";
 
@@ -195,7 +196,7 @@ describe("JobDetailPage fit", () => {
       }),
     );
     createRunMock.mockResolvedValue(newRun);
-    invokeRunMock.mockResolvedValue({ ...newRun, status: "running" });
+    startRunMock.mockResolvedValue({ ...newRun, status: "running" });
     renderJob();
     await ready();
 
@@ -222,7 +223,7 @@ describe("JobDetailPage fit", () => {
     await user.click(generate);
 
     await waitFor(() => expect(createRunMock).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(invokeRunMock).toHaveBeenCalledWith("run-1"));
+    await waitFor(() => expect(startRunMock).toHaveBeenCalledWith("run-1"));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.queryByRole("alertdialog")).toBeNull();
   });
@@ -282,5 +283,113 @@ describe("JobDetailPage fit", () => {
     expect(
       screen.getByRole("button", { name: "Score fit" }),
     ).not.toBeDisabled();
+  });
+
+  describe("scoring the server is already doing", () => {
+    async function flush() {
+      await act(async () => {
+        for (let i = 0; i < 10; i += 1) await Promise.resolve();
+      });
+    }
+    async function pollOnce() {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(WORK_POLL_INTERVAL_MS);
+      });
+      await flush();
+    }
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("shows Scoring… for a job being scored when the page loads, then the new score", async () => {
+      getJobMock
+        .mockResolvedValueOnce(makeJob({ fit_scoring: true }))
+        .mockResolvedValue(
+          scoredJob({ score: 73, verdict: "possible", reasons: ["Decent overlap."] }),
+        );
+      vi.useFakeTimers();
+      renderJob();
+      await flush();
+
+      expect(screen.getByRole("button", { name: "Scoring…" })).toBeInTheDocument();
+      expect(scoreJobFitMock).not.toHaveBeenCalled();
+
+      await pollOnce();
+
+      expect(screen.getByText("73 · Possible fit")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Re-score fit" })).toBeInTheDocument();
+      // The flag cleared, so polling stops.
+      const calls = getJobMock.mock.calls.length;
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(WORK_POLL_INTERVAL_MS * 4);
+      });
+      expect(getJobMock.mock.calls.length).toBe(calls);
+    });
+
+    it("keeps the previous score when the server's scoring failed", async () => {
+      const previous = scoredJob({ score: 61, verdict: "possible" });
+      getJobMock
+        .mockResolvedValueOnce({ ...previous, fit_scoring: true })
+        .mockResolvedValue({ ...previous, fit_scoring: false });
+      vi.useFakeTimers();
+      renderJob();
+      await flush();
+      expect(screen.getByRole("button", { name: "Scoring…" })).toBeInTheDocument();
+
+      await pollOnce();
+
+      expect(screen.getByText("61 · Possible fit")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Re-score fit" })).toBeInTheDocument();
+    });
+
+    it("does not poll a job that is not being scored", async () => {
+      vi.useFakeTimers();
+      renderJob();
+      await flush();
+      const calls = getJobMock.mock.calls.length;
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(WORK_POLL_INTERVAL_MS * 4);
+      });
+
+      expect(getJobMock.mock.calls.length).toBe(calls);
+    });
+
+    it("never overlaps a poll with one that has not answered", async () => {
+      getJobMock
+        .mockResolvedValueOnce(makeJob({ fit_scoring: true }))
+        .mockReturnValueOnce(new Promise(() => {}));
+      vi.useFakeTimers();
+      renderJob();
+      await flush();
+      expect(getJobMock).toHaveBeenCalledTimes(1);
+
+      await pollOnce();
+      expect(getJobMock).toHaveBeenCalledTimes(2);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(WORK_POLL_INTERVAL_MS * 5);
+      });
+      expect(getJobMock).toHaveBeenCalledTimes(2);
+    });
+
+    it("shows a request that the server refuses as already being scored", async () => {
+      const user = userEvent.setup();
+      scoreJobFitMock.mockRejectedValue(
+        new ApiErrorMock("Request failed with status 409", 409, {
+          detail: {
+            error: "fit_scoring_in_progress",
+            message: "This job is already being scored.",
+          },
+        }),
+      );
+      renderJob();
+      await ready();
+
+      await user.click(screen.getByRole("button", { name: "Score fit" }));
+
+      expect(await screen.findByRole("button", { name: "Scoring…" })).toBeInTheDocument();
+      expect(screen.queryByRole("alert")).toBeNull();
+    });
   });
 });

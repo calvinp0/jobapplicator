@@ -16,6 +16,8 @@ interface JobFitCardProps {
   job: Job;
   /** Called with the updated job after a successful score. */
   onScored: (job: Job) => void;
+  /** Called when the server reports the job is already being scored. */
+  onBusy?: (job: Job) => void;
 }
 
 function RequirementList({
@@ -104,10 +106,12 @@ function Dealbreakers({ fit }: { fit: JobFit }) {
  * The fit result of one job with the action to score or re-score it. The
  * heading is an h4 so the job page keeps its five step headings at h3.
  */
-export function JobFitCard({ job, onScored }: JobFitCardProps) {
+export function JobFitCard({ job, onScored, onBusy }: JobFitCardProps) {
   const titleId = useId();
-  const { scoringId, error, status, score } = useScoreFit(onScored);
-  const busy = scoringId !== null;
+  const { scoringId, error, status, score } = useScoreFit(onScored, onBusy);
+  // Scoring is under way here (this click) or on the server (`fit_scoring`,
+  // for example a request started from the Jobs page).
+  const busy = scoringId !== null || job.fit_scoring === true;
   const view = fitView(job);
   const scoredAt =
     view.kind === "unscored" ? null : formatScoredAt(view.scoredAt);
@@ -164,7 +168,9 @@ export function JobFitCard({ job, onScored }: JobFitCardProps) {
           variant={view.kind === "unscored" ? "primary" : "secondary"}
           size="sm"
           aria-disabled={busy ? "true" : undefined}
-          onClick={() => void score(job)}
+          onClick={() => {
+            if (!busy) void score(job);
+          }}
         >
           {busy
             ? "Scoring…"

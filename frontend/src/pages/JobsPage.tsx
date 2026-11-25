@@ -6,7 +6,9 @@ import {
   FitBadge,
   NETWORK_ERROR_MESSAGE,
   fitView,
+  WORK_POLL_INTERVAL_MS,
   jobLabel,
+  usePollWhile,
   useScoreFit,
 } from "../components/jobs";
 import {
@@ -77,14 +79,43 @@ export function JobsPage() {
       rows ? rows.map((row) => (row.id === updated.id ? updated : row)) : rows,
     );
   }, []);
+  // The server says the job is already being scored (for example from another
+  // page): show it as scoring so the poll below follows it.
+  const markScoring = useCallback((job: Job) => {
+    setJobs((rows) =>
+      rows
+        ? rows.map((row) =>
+            row.id === job.id ? { ...row, fit_scoring: true } : row,
+          )
+        : rows,
+    );
+  }, []);
   const {
     scoringId,
     error: scoreError,
     status,
     score,
-  } = useScoreFit(replaceJob);
+  } = useScoreFit(replaceJob, markScoring);
+
+  // Scoring runs on the server and outlives any page. While a row is being
+  // scored, reload the list and swap each row in place (the order stays, so
+  // nothing jumps) until the flag clears and the score shows.
+  const anyScoringOnServer = jobs?.some((job) => job.fit_scoring === true);
+  usePollWhile({
+    active: anyScoringOnServer === true,
+    key: sort,
+    intervalMs: WORK_POLL_INTERVAL_MS,
+    tick: async () => {
+      const rows = await listJobs(sort === "fit" ? { sort: "fit" } : undefined);
+      const byId = new Map(rows.map((row) => [row.id, row]));
+      setJobs((current) =>
+        current ? current.map((row) => byId.get(row.id) ?? row) : current,
+      );
+    },
+  });
 
   function scoreRow(job: Job) {
+    if (job.fit_scoring === true) return;
     setSortNotice("");
     void score(job);
   }
@@ -173,7 +204,7 @@ export function JobsPage() {
               </thead>
               <tbody>
                 {jobs.map((job) => {
-                  const busy = scoringId === job.id;
+                  const busy = scoringId === job.id || job.fit_scoring === true;
                   const blocked = scoring && !busy;
                   const scored = fitView(job).kind !== "unscored";
                   const label = jobLabel(job);
@@ -193,7 +224,7 @@ export function JobsPage() {
                             size="sm"
                             variant="secondary"
                             aria-label={`${busy ? "Scoring fit" : scored ? "Re-score fit" : "Score fit"} for ${label}`}
-                            aria-disabled={scoring ? "true" : undefined}
+                            aria-disabled={scoring || busy ? "true" : undefined}
                             aria-describedby={blocked ? hintId : undefined}
                             onClick={() => scoreRow(job)}
                           >

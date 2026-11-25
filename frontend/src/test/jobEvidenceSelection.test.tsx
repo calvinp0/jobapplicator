@@ -13,7 +13,7 @@ const {
   listApplicationsMock,
   listRevisionFeedbacksMock,
   createRunMock,
-  invokeRunMock,
+  startRunMock,
   getJobEvidenceSelectionMock,
   setJobEvidenceSelectionMock,
   ApiErrorMock,
@@ -38,7 +38,7 @@ const {
     listApplicationsMock: vi.fn(),
     listRevisionFeedbacksMock: vi.fn(),
     createRunMock: vi.fn(),
-    invokeRunMock: vi.fn(),
+    startRunMock: vi.fn(),
     getJobEvidenceSelectionMock: vi.fn(),
     setJobEvidenceSelectionMock: vi.fn(),
     ApiErrorMock,
@@ -55,7 +55,7 @@ vi.mock("../api", () => ({
   listApplications: listApplicationsMock,
   listRevisionFeedbacks: listRevisionFeedbacksMock,
   createRun: createRunMock,
-  invokeRun: invokeRunMock,
+  startRun: startRunMock,
   getJobEvidenceSelection: getJobEvidenceSelectionMock,
   setJobEvidenceSelection: setJobEvidenceSelectionMock,
   getRun: vi.fn(() => new Promise(() => {})),
@@ -219,7 +219,7 @@ describe("Evidence selection persistence", () => {
       evidence_source_ids: ["bank-1"],
     });
     createRunMock.mockResolvedValue(newRun);
-    invokeRunMock.mockResolvedValue({ ...newRun, status: "running" });
+    startRunMock.mockResolvedValue({ ...newRun, status: "running" });
 
     renderJob("job-1");
 

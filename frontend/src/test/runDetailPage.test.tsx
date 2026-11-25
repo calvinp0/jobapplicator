@@ -5,7 +5,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 
 const {
   getRunMock,
-  invokeRunMock,
+  startRunMock,
   importRunMock,
   listResumeVersionsMock,
   getJobMock,
@@ -23,7 +23,7 @@ const {
   }
   return {
     getRunMock: vi.fn(),
-    invokeRunMock: vi.fn(),
+    startRunMock: vi.fn(),
     importRunMock: vi.fn(),
     listResumeVersionsMock: vi.fn(),
     getJobMock: vi.fn(),
@@ -33,7 +33,7 @@ const {
 
 vi.mock("../api", () => ({
   getRun: getRunMock,
-  invokeRun: invokeRunMock,
+  startRun: startRunMock,
   importRun: importRunMock,
   listResumeVersions: listResumeVersionsMock,
   getJob: getJobMock,
@@ -239,11 +239,11 @@ describe("RunDetailPage default UI", () => {
     expect(detailsEl).toHaveAttribute("open");
   });
 
-  it("starts tailoring from the Advanced controls when status is created", async () => {
+  it("starts a run that was created but never started", async () => {
     const user = userEvent.setup();
     getRunMock.mockResolvedValueOnce({ ...baseRun });
     listResumeVersionsMock.mockResolvedValue([]);
-    invokeRunMock.mockResolvedValue({ ...baseRun, status: "running" });
+    startRunMock.mockResolvedValue({ ...baseRun, status: "running" });
 
     renderRunDetail("run-1");
 
@@ -263,7 +263,7 @@ describe("RunDetailPage default UI", () => {
 
     await user.click(startBtn);
 
-    await waitFor(() => expect(invokeRunMock).toHaveBeenCalledWith("run-1"));
+    await waitFor(() => expect(startRunMock).toHaveBeenCalledWith("run-1"));
 
     await waitFor(() => {
       const statusDt = screen.getByText(/^Status$/);
@@ -274,9 +274,12 @@ describe("RunDetailPage default UI", () => {
   });
 
   it("renders import failures via extractApiDetail rather than the raw request/status string", async () => {
-    // The auto-import effect fires on a completed run with no version yet.
-    // The failing importRun should be parsed into the backend's `detail`.
-    getRunMock.mockResolvedValueOnce({ ...completedRun });
+    // A completed run whose server-side import failed offers "Import again";
+    // a failing importRun is parsed into the backend's `detail`.
+    getRunMock.mockResolvedValueOnce({
+      ...completedRun,
+      error_message: "Import failed: earlier problem",
+    });
     listResumeVersionsMock.mockResolvedValue([]);
     const apiError = new ApiErrorMock(
       "Request to /runs/run-1/import failed with status 400",
@@ -287,6 +290,11 @@ describe("RunDetailPage default UI", () => {
 
     renderRunDetail("run-1");
 
+    const user = userEvent.setup();
+    expect(importRunMock).not.toHaveBeenCalled();
+    await user.click(
+      await screen.findByRole("button", { name: /import again/i }),
+    );
     await waitFor(() =>
       expect(importRunMock).toHaveBeenCalledWith("run-1"),
     );

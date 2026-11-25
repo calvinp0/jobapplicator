@@ -15,6 +15,7 @@ const {
   listRunsMock,
   listApplicationsMock,
   listRevisionFeedbacksMock,
+  startRunMock,
   invokeRunMock,
   importRunMock,
   ApiErrorMock,
@@ -41,6 +42,7 @@ const {
     listRunsMock: vi.fn(),
     listApplicationsMock: vi.fn(),
     listRevisionFeedbacksMock: vi.fn(),
+    startRunMock: vi.fn(),
     invokeRunMock: vi.fn(),
     importRunMock: vi.fn(),
     ApiErrorMock,
@@ -59,6 +61,7 @@ vi.mock("../api", () => ({
   listRuns: listRunsMock,
   listApplications: listApplicationsMock,
   listRevisionFeedbacks: listRevisionFeedbacksMock,
+  startRun: startRunMock,
   invokeRun: invokeRunMock,
   importRun: importRunMock,
   getRunLog: vi.fn(() =>
@@ -198,10 +201,10 @@ describe("JobDetailPage generate draft flow", () => {
     vi.clearAllMocks();
   });
 
-  it("creates and invokes a run in one click and stays on the Job page with live progress", async () => {
+  it("creates and starts a run in one click and stays on the Job page with live progress", async () => {
     const user = userEvent.setup();
     createRunMock.mockResolvedValue(newRun);
-    invokeRunMock.mockResolvedValue(invokedRun);
+    startRunMock.mockResolvedValue(invokedRun);
     // Stall getRun so the polling tick does not race the assertions.
     getRunMock.mockReturnValue(new Promise(() => {}));
 
@@ -242,8 +245,11 @@ describe("JobDetailPage generate draft flow", () => {
       }),
     );
     await waitFor(() =>
-      expect(invokeRunMock).toHaveBeenCalledWith("run-1"),
+      expect(startRunMock).toHaveBeenCalledWith("run-1"),
     );
+    // The server runs and imports the draft; the browser does neither.
+    expect(invokeRunMock).not.toHaveBeenCalled();
+    expect(importRunMock).not.toHaveBeenCalled();
     // The user stays on the Job page — the live workspace shows progress
     // inline rather than redirecting to the run detail page.
     expect(
@@ -265,7 +271,7 @@ describe("JobDetailPage generate draft flow", () => {
   it("supports selecting multiple evidence sources and sends them in the payload", async () => {
     const user = userEvent.setup();
     createRunMock.mockResolvedValue(newRun);
-    invokeRunMock.mockResolvedValue(invokedRun);
+    startRunMock.mockResolvedValue(invokedRun);
     getRunMock.mockReturnValue(new Promise(() => {}));
 
     renderJob("job-1");
@@ -335,7 +341,7 @@ describe("JobDetailPage generate draft flow", () => {
   it("omits evidence_source_ids when nothing is selected (legacy default path)", async () => {
     const user = userEvent.setup();
     createRunMock.mockResolvedValue(newRun);
-    invokeRunMock.mockResolvedValue(invokedRun);
+    startRunMock.mockResolvedValue(invokedRun);
     getRunMock.mockReturnValue(new Promise(() => {}));
 
     renderJob("job-1");
@@ -382,6 +388,6 @@ describe("JobDetailPage generate draft flow", () => {
       await screen.findByText(/pick a master resume/i),
     ).toBeInTheDocument();
     expect(createRunMock).not.toHaveBeenCalled();
-    expect(invokeRunMock).not.toHaveBeenCalled();
+    expect(startRunMock).not.toHaveBeenCalled();
   });
 });

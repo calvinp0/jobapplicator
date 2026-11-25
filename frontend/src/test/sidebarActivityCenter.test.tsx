@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 
@@ -114,6 +114,89 @@ describe("SidebarActivityCenter", () => {
       within(dialog).getByRole("link", { name: /tailoring resume/i }),
     );
     expect(screen.getByTestId("location")).toHaveTextContent("/runs/run_1");
+  });
+
+  it("lists a job being scored and links to the job", async () => {
+    const user = userEvent.setup();
+    getActivityMock.mockResolvedValue(
+      activity({ running_count: 2 }, [
+        {
+          id: "run_1",
+          type: "tailoring_run",
+          status: "running",
+          group: "running",
+          title: "Tailoring resume",
+          subtitle: "SciML Engineer — Example Corp",
+          started_at: null,
+          href: "/jobs/job_1",
+        },
+        {
+          id: "job_2",
+          type: "fit_scoring",
+          status: "running",
+          group: "running",
+          title: "Scoring job fit",
+          subtitle: "Data Engineer — Example Corp",
+          started_at: null,
+          href: "/jobs/job_2",
+        },
+      ]),
+    );
+    render(
+      <MemoryRouter initialEntries={["/"]}>
+        <SidebarActivityCenter />
+        <Routes>
+          <Route path="*" element={<LocationProbe />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    await screen.findByText(/2 running/i);
+    await user.click(screen.getByRole("button", { name: /activity/i }));
+    const dialog = await screen.findByRole("dialog", { name: /activity center/i });
+    expect(within(dialog).getByText("Tailoring resume")).toBeInTheDocument();
+    expect(within(dialog).getByText("Scoring job fit")).toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole("link", { name: /scoring job fit/i }));
+    expect(screen.getByTestId("location")).toHaveTextContent("/jobs/job_2");
+  });
+
+  it("refreshes every 5 seconds while work is running, and every 15 otherwise", async () => {
+    vi.useFakeTimers();
+    try {
+      getActivityMock.mockResolvedValue(activity({ running_count: 1 }));
+      render(
+        <MemoryRouter>
+          <SidebarActivityCenter />
+        </MemoryRouter>,
+      );
+      await act(async () => {
+        for (let i = 0; i < 5; i += 1) await Promise.resolve();
+      });
+      expect(getActivityMock).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5_000);
+      });
+      expect(getActivityMock).toHaveBeenCalledTimes(2);
+
+      // The work finished: back to the slow cadence.
+      getActivityMock.mockResolvedValue(activity({}));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5_000);
+      });
+      expect(getActivityMock).toHaveBeenCalledTimes(3);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10_000);
+      });
+      expect(getActivityMock).toHaveBeenCalledTimes(3);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5_000);
+      });
+      expect(getActivityMock).toHaveBeenCalledTimes(4);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("surfaces a pending capture as an attention item linking to the capture", async () => {

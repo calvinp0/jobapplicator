@@ -485,6 +485,56 @@ describe("ResumeVersionDetailPage", () => {
     expect(screen.queryByText(/Request to \//i)).toBeNull();
   });
 
+  it("tells the operator the draft is generated on the server and they can leave", async () => {
+    const user = userEvent.setup();
+    getResumeVersionMock.mockResolvedValue({ ...pendingVersion });
+    renderVersion("version-1");
+
+    await user.click(
+      await screen.findByRole("button", { name: /^request revisions$/i }),
+    );
+
+    expect(
+      screen.getByText(/generated on the server.*You can leave the page/i),
+    ).toBeInTheDocument();
+  });
+
+  it("shows the message when a draft is already being generated for the job", async () => {
+    const user = userEvent.setup();
+    getResumeVersionMock.mockResolvedValue({ ...pendingVersion });
+    submitRevisionFeedbackMock.mockRejectedValue(
+      new ApiErrorMock(
+        "Request to /resume-versions/version-1/revision-feedback failed with status 409",
+        409,
+        {
+          detail: {
+            error: "run_in_progress",
+            message:
+              "A draft is already being generated for this job. Wait for it to finish, then submit the revision.",
+            run_id: "run-1",
+          },
+        },
+      ),
+    );
+    renderVersion("version-1");
+
+    await user.click(
+      await screen.findByRole("button", { name: /^request revisions$/i }),
+    );
+    await user.type(
+      screen.getByRole("textbox", { name: /what should change/i }),
+      "Something",
+    );
+    await user.click(
+      screen.getByRole("button", { name: /^submit revision request$/i }),
+    );
+
+    expect(
+      await screen.findByText(/already being generated for this job/i),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/run detail stub/i)).toBeNull();
+  });
+
   it("hides the Request revisions button on an approved draft", async () => {
     getResumeVersionMock.mockResolvedValue({ ...approvedVersion });
 

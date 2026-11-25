@@ -8,6 +8,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { WORK_POLL_INTERVAL_MS } from "../components/jobs";
 
 const {
   getJobMock,
@@ -18,6 +19,7 @@ const {
   listApplicationsMock,
   listRevisionFeedbacksMock,
   createRunMock,
+  startRunMock,
   invokeRunMock,
   createApplicationMock,
   getRunMock,
@@ -44,6 +46,7 @@ const {
     listApplicationsMock: vi.fn(),
     listRevisionFeedbacksMock: vi.fn(),
     createRunMock: vi.fn(),
+    startRunMock: vi.fn(),
     invokeRunMock: vi.fn(),
     createApplicationMock: vi.fn(),
     getRunMock: vi.fn(),
@@ -62,6 +65,7 @@ vi.mock("../api", () => ({
   listApplications: listApplicationsMock,
   listRevisionFeedbacks: listRevisionFeedbacksMock,
   createRun: createRunMock,
+  startRun: startRunMock,
   invokeRun: invokeRunMock,
   createApplication: createApplicationMock,
   getRun: getRunMock,
@@ -133,11 +137,11 @@ describe("JobDetailPage five-step workspace", () => {
         },
       ],
     });
-    // Defensive defaults: the auto-import polling hook may fire `importRun`
-    // and `getRun` in tests where a run lands in `completed` state. We
-    // stall both with never-resolving promises so individual tests can
-    // assert against the *initial* rendered state without racing the
-    // auto-import effect's state updates.
+    // Defensive defaults: the page polls `getRun` while the server works on
+    // a run. We stall it with a never-resolving promise so individual tests
+    // can assert against the *initial* rendered state without racing the
+    // poller. The browser never imports on its own, so `importRun` stays
+    // idle unless a test clicks "Import again".
     getRunMock.mockReturnValue(new Promise(() => {}));
     importRunMock.mockReturnValue(new Promise(() => {}));
   });
@@ -225,7 +229,7 @@ describe("JobDetailPage five-step workspace", () => {
     expect(screen.getByText(/build great things/i)).toBeInTheDocument();
   });
 
-  it("creates and invokes a run as one user action when clicking Generate Automatically", async () => {
+  it("creates and starts a run as one user action when clicking Generate Automatically", async () => {
     const user = userEvent.setup();
     createRunMock.mockResolvedValue({
       id: "run-new",
@@ -242,7 +246,7 @@ describe("JobDetailPage five-step workspace", () => {
       completed_at: null,
       error_message: null,
     });
-    invokeRunMock.mockResolvedValue({
+    startRunMock.mockResolvedValue({
       id: "run-new",
       job_id: "job-1",
       master_resume_id: "resume-1",
@@ -277,8 +281,11 @@ describe("JobDetailPage five-step workspace", () => {
     await waitFor(() =>
       expect(createRunMock).toHaveBeenCalledTimes(1),
     );
-    await waitFor(() => expect(invokeRunMock).toHaveBeenCalledWith("run-new"));
-    expect(invokeRunMock).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(startRunMock).toHaveBeenCalledWith("run-new"));
+    expect(startRunMock).toHaveBeenCalledTimes(1);
+    // The server owns the rest: the browser neither invokes nor imports.
+    expect(invokeRunMock).not.toHaveBeenCalled();
+    expect(importRunMock).not.toHaveBeenCalled();
   });
 
   it("shows the source_format as an uppercase badge on filesystem resumes", async () => {
@@ -348,7 +355,7 @@ describe("JobDetailPage five-step workspace", () => {
       completed_at: null,
       error_message: null,
     });
-    invokeRunMock.mockResolvedValue({
+    startRunMock.mockResolvedValue({
       id: "run-fs",
       job_id: "job-1",
       master_resume_id: "fs:abcdef0123456789",
@@ -463,22 +470,20 @@ describe("JobDetailPage five-step workspace", () => {
     };
 
     listRunsMock.mockResolvedValue([runningRun]);
-    // Initial page-load fetch returns empty; the refresh triggered after a
-    // successful auto-import returns the imported version. Matches real
-    // backend behaviour after `POST /runs/{id}/import`.
+    // Initial page-load fetch returns empty; the refresh triggered once the
+    // run is imported returns the new version. The server does the import.
     listResumeVersionsMock.mockReset();
     listResumeVersionsMock.mockResolvedValueOnce([]);
     listResumeVersionsMock.mockResolvedValue([newVersion]);
     getRunMock.mockReset();
-    // First poll returns completed; second (post-import refresh) returns imported.
+    // First poll returns completed (the server is importing); the second
+    // returns imported.
     getRunMock
       .mockResolvedValueOnce(completedRunRecord)
       .mockResolvedValueOnce(importedRunRecord);
-    importRunMock.mockReset();
-    importRunMock.mockResolvedValue(newVersion);
 
     // Fake timers must be active *before* render so the polling hook's
-    // setInterval is mocked, not native.
+    // timeout is mocked, not native.
     vi.useFakeTimers();
     try {
       renderJob("job-1");
@@ -495,17 +500,19 @@ describe("JobDetailPage five-step workspace", () => {
         within(generateStep).getByText(/Tailoring in progress/i),
       ).toBeInTheDocument();
 
-      // Advance one polling cycle. The poll observes `completed`; the
-      // auto-import effect then fires `importRun` and follows with a
-      // refetch that flips the run to `imported`.
+      // First cycle observes `completed`, the second `imported`; the page
+      // then loads the draft. It never calls importRun itself.
       await act(async () => {
-        await vi.advanceTimersByTimeAsync(5000);
+        await vi.advanceTimersByTimeAsync(WORK_POLL_INTERVAL_MS);
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(WORK_POLL_INTERVAL_MS);
       });
       await act(async () => {
         for (let i = 0; i < 8; i += 1) await Promise.resolve();
       });
 
-      expect(importRunMock).toHaveBeenCalledWith("run-1");
+      expect(importRunMock).not.toHaveBeenCalled();
 
       const step3After = screen.getByRole("region", {
         name: /step 3: generate a draft/i,
@@ -572,5 +579,185 @@ describe("JobDetailPage five-step workspace", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  describe("work the server is already doing", () => {
+    const baseRun = {
+      id: "run-1",
+      job_id: "job-1",
+      master_resume_id: "resume-1",
+      evidence_bank_id: null,
+      run_dir: "runs/run-1",
+      status: "running",
+      prompt_hash: null,
+      input_hash: null,
+      output_hash: null,
+      created_at: "2026-05-22T13:00:00Z",
+      started_at: "2026-05-22T13:00:01Z",
+      completed_at: null,
+      error_message: null,
+    };
+
+    async function flush() {
+      await act(async () => {
+        for (let i = 0; i < 8; i += 1) await Promise.resolve();
+      });
+    }
+
+    it("shows the in-progress state for a run that is already running when the page loads", async () => {
+      listRunsMock.mockResolvedValue([baseRun]);
+
+      renderJob("job-1");
+
+      const step = await screen.findByRole("region", {
+        name: /step 3: generate a draft/i,
+      });
+      expect(within(step).getByText(/Tailoring in progress/i)).toBeInTheDocument();
+      expect(
+        within(step).getByText(/You can leave this page/i),
+      ).toBeInTheDocument();
+      // One draft is generated at a time.
+      expect(
+        within(step).getByRole("button", { name: /^generating…$/i }),
+      ).toBeDisabled();
+      expect(importRunMock).not.toHaveBeenCalled();
+    });
+
+    it("keeps polling a run that the server is importing, then shows the draft", async () => {
+      const version = {
+        id: "version-1",
+        job_id: "job-1",
+        master_resume_id: "resume-1",
+        claude_run_id: "run-1",
+        version_number: 1,
+        content_markdown: "# Resume",
+        docx_path: null,
+        pdf_path: null,
+        content_hash: "abc",
+        prompt_hash: "p",
+        source: "claude_run",
+        approved_at: null,
+        created_at: "2026-05-22T13:06:00Z",
+      };
+      listRunsMock.mockResolvedValue([baseRun]);
+      listResumeVersionsMock.mockReset();
+      listResumeVersionsMock.mockResolvedValueOnce([]);
+      listResumeVersionsMock.mockResolvedValue([version]);
+      getRunMock.mockReset();
+      getRunMock.mockResolvedValue({ ...baseRun, status: "imported" });
+
+      vi.useFakeTimers();
+      try {
+        renderJob("job-1");
+        await flush();
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(WORK_POLL_INTERVAL_MS);
+        });
+        await flush();
+
+        const step = screen.getByRole("region", {
+          name: /step 3: generate a draft/i,
+        });
+        expect(within(step).getByText(/Draft ready to review/i)).toBeInTheDocument();
+        expect(importRunMock).not.toHaveBeenCalled();
+        const calls = getRunMock.mock.calls.length;
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(WORK_POLL_INTERVAL_MS * 4);
+        });
+        expect(getRunMock.mock.calls.length).toBe(calls);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("offers Import again, and only imports when clicked, for a run whose import failed", async () => {
+      const user = userEvent.setup();
+      listRunsMock.mockResolvedValue([
+        {
+          ...baseRun,
+          status: "completed",
+          completed_at: "2026-05-22T13:05:00Z",
+          error_message: "Import failed: expected output file missing: output/x",
+        },
+      ]);
+      importRunMock.mockReset();
+      importRunMock.mockRejectedValue(new Error("still broken"));
+
+      renderJob("job-1");
+
+      const step = await screen.findByRole("region", {
+        name: /step 3: generate a draft/i,
+      });
+      expect(
+        within(step).getByText(/draft could not be loaded/i),
+      ).toBeInTheDocument();
+      expect(within(step).getByText(/expected output file missing/i)).toBeInTheDocument();
+      expect(importRunMock).not.toHaveBeenCalled();
+
+      await user.click(within(step).getByRole("button", { name: /import again/i }));
+
+      await waitFor(() => expect(importRunMock).toHaveBeenCalledWith("run-1"));
+      expect(importRunMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not call a Word handoff run that was only prepared 'Tailoring in progress'", async () => {
+      listRunsMock.mockResolvedValue([
+        { ...baseRun, id: "run-word", status: "created", tailoring_method: "word_handoff" },
+      ]);
+
+      renderJob("job-1");
+
+      const step = await screen.findByRole("region", {
+        name: /step 3: generate a draft/i,
+      });
+      expect(within(step).queryByText(/Tailoring in progress/i)).not.toBeInTheDocument();
+      expect(within(step).queryByText(/Draft not started/i)).not.toBeInTheDocument();
+      expect(
+        within(step).queryByRole("button", { name: /start tailoring/i }),
+      ).not.toBeInTheDocument();
+      expect(startRunMock).not.toHaveBeenCalled();
+    });
+
+    it("offers to start an automatic run that was created but never started", async () => {
+      const user = userEvent.setup();
+      listRunsMock.mockResolvedValue([
+        { ...baseRun, status: "created", started_at: null, tailoring_method: "auto" },
+      ]);
+      startRunMock.mockResolvedValue({ ...baseRun });
+
+      renderJob("job-1");
+
+      const step = await screen.findByRole("region", {
+        name: /step 3: generate a draft/i,
+      });
+      expect(within(step).getByText(/Draft not started/i)).toBeInTheDocument();
+      await user.click(within(step).getByRole("button", { name: /start tailoring/i }));
+
+      await waitFor(() => expect(startRunMock).toHaveBeenCalledWith("run-1"));
+      expect(await within(step).findByText(/Tailoring in progress/i)).toBeInTheDocument();
+    });
+
+    it("follows the run the server returns when another run of the job is already running", async () => {
+      const user = userEvent.setup();
+      const createdRun = {
+        ...baseRun,
+        id: "run-new",
+        status: "created",
+        started_at: null,
+        created_at: "2026-05-22T14:00:00Z",
+      };
+      createRunMock.mockResolvedValue(createdRun);
+      startRunMock.mockResolvedValue({ ...baseRun, id: "run-old" });
+
+      renderJob("job-1");
+      await screen.findByRole("heading", { level: 2, name: /senior engineer/i });
+      await user.selectOptions(screen.getByLabelText(/master resume/i), "resume-1");
+      await user.click(screen.getByRole("button", { name: /^generate automatically$/i }));
+
+      await waitFor(() => expect(startRunMock).toHaveBeenCalledWith("run-new"));
+      const step = screen.getByRole("region", { name: /step 3: generate a draft/i });
+      // The newer run was not started, so the running one is what is shown.
+      expect(await within(step).findByText(/Tailoring in progress/i)).toBeInTheDocument();
+    });
   });
 });

@@ -7,12 +7,13 @@ import {
   createWordHandoff,
   getJob,
   getJobEvidenceSelection,
+  getRun,
   getLlmProviderSetting,
   getWordHandoffInstructions,
   getWordHandoffPrompt,
   getWordHandoffStatus,
+  importRun,
   importWordResult,
-  invokeRun,
   listApplications,
   listEvidenceBanks,
   listEvidenceSources,
@@ -21,6 +22,7 @@ import {
   listRevisionFeedbacks,
   listRuns,
   setJobEvidenceSelection,
+  startRun,
 } from "../api";
 import type {
   Application,
@@ -42,21 +44,23 @@ import {
   draftStatusLabel,
   formatElapsedSince,
   parseTimestamp,
-  runIsActive,
-  runNeedsImport,
   runStartTimestamp,
 } from "../lib/workflow";
 import {
   RunActivityPanel,
-  runIsTerminal,
-  useRunAutoPolling,
   useRunLogPolling,
   useRunProgressPolling,
 } from "./RunDetailPage";
 import {
   JobFitCard,
+  WORK_POLL_INTERVAL_MS,
   fitView,
   isSkipWarning,
+  isWaitingForOperator,
+  runImportFailed,
+  runInProgress,
+  runNotStarted,
+  usePollWhile,
   verdictLabel,
 } from "../components/jobs";
 import { PageHeader } from "../components/ui";
@@ -344,6 +348,7 @@ export function JobDetailPage() {
   const [generateError, setGenerateError] = useState<string | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
+  const [isImporting, setIsImporting] = useState(false);
   const [nowTick, setNowTick] = useState(() => Date.now());
   const trackedRunIdRef = useRef<string | null>(null);
   const [applyError, setApplyError] = useState<string | null>(null);
@@ -476,6 +481,14 @@ export function JobDetailPage() {
     }
   }
 
+  const mergeRun = useCallback((updated: ClaudeRun) => {
+    setRuns((prev) => {
+      if (!prev) return [updated];
+      const without = prev.filter((r) => r.id !== updated.id);
+      return [...without, updated];
+    });
+  }, []);
+
   async function handleGenerate() {
     if (!jobId) return;
     if (!selectedResumeId) {
@@ -501,20 +514,56 @@ export function JobDetailPage() {
         payload.llm_provider = selectedProviderId;
       }
       const run = await createRun(payload);
-      // Insert the new run immediately so the workspace flips into its
-      // "tailoring in progress" state without waiting on the invoke
-      // round-trip. The poller takes over from here.
-      setRuns((prev) => (prev ? [...prev, run] : [run]));
-      const invoked = await invokeRun(run.id);
-      setRuns((prev) => {
-        if (!prev) return [invoked];
-        const without = prev.filter((r) => r.id !== invoked.id);
-        return [...without, invoked];
-      });
+      try {
+        // The server runs the tailoring and imports the draft; this page only
+        // follows it. When another run of this job is already running, the
+        // server hands that run back, and that is the one to show.
+        const started = await startRun(run.id);
+        mergeRun(started);
+        if (started.id !== run.id) mergeRun(run);
+      } catch (err: unknown) {
+        // The run exists but was not started: show it so it can be started.
+        mergeRun(run);
+        throw err;
+      }
     } catch (err: unknown) {
       setGenerateError(extractApiDetail(err));
     } finally {
       setIsGenerating(false);
+    }
+  }
+
+  // Start a run that was created but never started.
+  async function handleStartRun(runId: string) {
+    setGenerateError(null);
+    setIsGenerating(true);
+    try {
+      mergeRun(await startRun(runId));
+    } catch (err: unknown) {
+      setGenerateError(extractApiDetail(err));
+    } finally {
+      setIsGenerating(false);
+    }
+  }
+
+  // Load the draft again after the server finished the run but could not
+  // import it. The only import the browser makes, and only on request.
+  async function handleImportAgain(runId: string) {
+    setIsImporting(true);
+    setImportError(null);
+    try {
+      const version = await importRun(runId);
+      setResumeVersions((prev) => {
+        if (!prev) return [version];
+        const without = prev.filter((v) => v.id !== version.id);
+        return [...without, version];
+      });
+      const refreshed = await getRun(runId).catch(() => null);
+      if (refreshed) mergeRun(refreshed);
+    } catch (err: unknown) {
+      setImportError(extractApiDetail(err));
+    } finally {
+      setIsImporting(false);
     }
   }
 
@@ -658,59 +707,74 @@ export function JobDetailPage() {
     return labels;
   }, [orderedDrafts, revisionFollowupRunToSource]);
 
+  // The run this page follows: a run the server is working on if there is one
+  // (it runs one run per job at a time), otherwise the newest. A Word handoff
+  // run that was only prepared waits for the operator, so it never stands in
+  // for work the server does.
   const latestRun = useMemo(() => {
     if (!runs || runs.length === 0) return null;
-    return [...runs].sort((a, b) =>
+    const followed = runs.filter((r) => !isWaitingForOperator(r));
+    if (followed.length === 0) return null;
+    const newestFirst = [...followed].sort((a, b) =>
       b.created_at.localeCompare(a.created_at),
-    )[0];
-  }, [runs]);
+    );
+    return (
+      newestFirst.find((r) => runInProgress(r, resumeVersions ?? [])) ??
+      newestFirst[0]
+    );
+  }, [runs, resumeVersions]);
 
-  const latestRunNeedsImportForPoll =
-    latestRun && resumeVersions
-      ? runNeedsImport(latestRun, resumeVersions)
-      : false;
+  const latestRunInProgress =
+    latestRun && resumeVersions ? runInProgress(latestRun, resumeVersions) : false;
 
-  const handleRunUpdate = useCallback((updated: ClaudeRun) => {
-    setRuns((prev) => {
-      if (!prev) return prev;
-      const without = prev.filter((r) => r.id !== updated.id);
-      return [...without, updated];
-    });
-  }, []);
-
-  const handleVersionImported = useCallback(
-    (version: ResumeVersion) => {
-      setResumeVersions((prev) => {
-        if (!prev) return [version];
-        const without = prev.filter((v) => v.id !== version.id);
-        return [...without, version];
-      });
-      // Re-fetch in the background so the drafts list reflects any other
-      // versions written since the page loaded (e.g. a sibling run that
-      // finished concurrently). Best-effort: if the request fails, the
-      // inline insert above keeps the new draft visible.
-      if (!jobId) return;
-      void listResumeVersions()
-        .then((rows) => {
-          setResumeVersions(rows.filter((v) => v.job_id === jobId));
-        })
-        .catch(() => {});
+  // The server tailors the run and imports its draft; this page reads the
+  // run's state until it is done, so leaving the page and coming back (or
+  // reloading it) picks the work up where it is.
+  const latestRunId = latestRun?.id ?? null;
+  usePollWhile({
+    active: latestRunInProgress,
+    key: latestRunId,
+    intervalMs: WORK_POLL_INTERVAL_MS,
+    tick: async () => {
+      if (!latestRunId) return;
+      mergeRun(await getRun(latestRunId));
     },
-    [jobId],
-  );
-
-  const handleImportError = useCallback((message: string) => {
-    setImportError(message);
-  }, []);
-
-  const { isImporting, importFailed, retryImport } = useRunAutoPolling({
-    runId: latestRun?.id ?? null,
-    run: latestRun,
-    needsImport: latestRunNeedsImportForPoll,
-    onUpdate: handleRunUpdate,
-    onImported: handleVersionImported,
-    onImportError: handleImportError,
   });
+
+  // Scoring runs on the server and finishes even if this page was left, so a
+  // job loaded while it is being scored shows "Scoring…" and is reloaded until
+  // the flag clears, which leaves the new score (or the previous one when the
+  // scoring failed).
+  usePollWhile({
+    active: job?.fit_scoring === true,
+    key: jobId ?? null,
+    intervalMs: WORK_POLL_INTERVAL_MS,
+    tick: async () => {
+      if (!jobId) return;
+      const fresh = await getJob(jobId);
+      setJob((cur) => (cur && cur.id === fresh.id ? fresh : cur));
+    },
+  });
+
+  // Once the run is imported, load the draft it produced.
+  const latestRunImportedWithoutDraft =
+    !!latestRun &&
+    latestRun.status === "imported" &&
+    !!resumeVersions &&
+    !resumeVersions.some((v) => v.claude_run_id === latestRun.id);
+  useEffect(() => {
+    if (!latestRunImportedWithoutDraft || !jobId) return;
+    let cancelled = false;
+    listResumeVersions()
+      .then((rows) => {
+        if (cancelled) return;
+        setResumeVersions(rows.filter((v) => v.job_id === jobId));
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [latestRunImportedWithoutDraft, latestRunId, jobId]);
 
   // Poll the Word handoff status while the panel is showing and the run
   // is not yet imported, so the Import Word Result button appears as soon
@@ -732,9 +796,7 @@ export function JobDetailPage() {
   // Live recent-activity feed for the most-recent run. Active until the run
   // reaches a terminal state; the final lines stay visible after failure or
   // import so the user sees what happened.
-  const logPollingActive = latestRun
-    ? !runIsTerminal(latestRun.status)
-    : false;
+  const logPollingActive = latestRunInProgress;
   const {
     lines: latestRunLogLines,
     hasLoadedOnce: latestRunLogLoaded,
@@ -768,13 +830,7 @@ export function JobDetailPage() {
   }, [latestRun?.id]);
 
   // Tick the elapsed-time display while a run is active.
-  const runActiveForTick =
-    !!latestRun &&
-    (runIsActive(latestRun.status) ||
-      (latestRun.status === "completed" &&
-        resumeVersions !== null &&
-        runNeedsImport(latestRun, resumeVersions) &&
-        !importFailed));
+  const runActiveForTick = latestRunInProgress;
   useEffect(() => {
     if (!runActiveForTick) return;
     const id = setInterval(() => setNowTick(Date.now()), 1000);
@@ -820,15 +876,20 @@ export function JobDetailPage() {
   const latestRunVersion = latestRun
     ? resumeVersions.find((v) => v.claude_run_id === latestRun.id) ?? null
     : null;
-  const latestRunNeedsImport = latestRun
-    ? runNeedsImport(latestRun, resumeVersions)
+  const latestRunActive = latestRunInProgress;
+  const latestRunImportFailed = latestRun
+    ? runImportFailed(latestRun, resumeVersions)
     : false;
-  const latestRunActive = latestRun
-    ? runIsActive(latestRun.status) || latestRunNeedsImport
-    : false;
+  const latestRunNotStarted = latestRun ? runNotStarted(latestRun) : false;
   // Step-3 progress copy — must match the task's wording.
   let progressCopy: { title: string; detail: string | null } | null = null;
-  let progressTone: "running" | "loading" | "ready" | "failed" | null = null;
+  let progressTone:
+    | "running"
+    | "loading"
+    | "ready"
+    | "failed"
+    | "idle"
+    | null = null;
   if (latestRun) {
     if (latestRun.status === "failed") {
       progressCopy = {
@@ -836,11 +897,11 @@ export function JobDetailPage() {
         detail: latestRun.error_message ?? null,
       };
       progressTone = "failed";
-    } else if (importFailed && importError) {
+    } else if (latestRunImportFailed) {
       progressCopy = {
         title:
           "The tailoring run finished, but the draft could not be loaded.",
-        detail: importError,
+        detail: importError ?? latestRun.error_message ?? null,
       };
       progressTone = "failed";
     } else if (latestRunVersion || latestRun.status === "imported") {
@@ -852,6 +913,12 @@ export function JobDetailPage() {
         detail: null,
       };
       progressTone = "loading";
+    } else if (latestRunNotStarted) {
+      progressCopy = {
+        title: "Draft not started",
+        detail: "This run was created but never started.",
+      };
+      progressTone = "idle";
     } else {
       progressCopy = {
         title: "Tailoring in progress…",
@@ -1019,6 +1086,13 @@ export function JobDetailPage() {
               onScored={(updated) =>
                 setJob((cur) => (cur && cur.id === updated.id ? updated : cur))
               }
+              onBusy={(busyJob) =>
+                setJob((cur) =>
+                  cur && cur.id === busyJob.id
+                    ? { ...cur, fit_scoring: true }
+                    : cur,
+                )
+              }
             />
           </WorkspaceStep>
         </li>
@@ -1179,20 +1253,31 @@ export function JobDetailPage() {
                     </>
                   ) : null}
                 </p>
-                {importFailed && importError ? (
+                {latestRunImportFailed ? (
                   <button
                     type="button"
-                    onClick={() => {
-                      setImportError(null);
-                      void retryImport();
-                    }}
+                    onClick={() => void handleImportAgain(latestRun.id)}
                     disabled={isImporting}
                     className="tailoring-progress-retry"
                   >
-                    {isImporting
-                      ? "Loading draft…"
-                      : "Retry loading draft"}
+                    {isImporting ? "Loading draft…" : "Import again"}
                   </button>
+                ) : null}
+                {latestRunNotStarted ? (
+                  <button
+                    type="button"
+                    onClick={() => void handleStartRun(latestRun.id)}
+                    disabled={isGenerating}
+                    className="tailoring-progress-retry"
+                  >
+                    {isGenerating ? "Starting…" : "Start tailoring"}
+                  </button>
+                ) : null}
+                {latestRunInProgress ? (
+                  <p className="tailoring-progress-detail">
+                    The draft is being generated on the server. You can leave
+                    this page; it will show here when it is ready.
+                  </p>
                 ) : null}
                 <RunActivityPanel
                   progressLines={latestRunProgressLines}
@@ -1213,9 +1298,11 @@ export function JobDetailPage() {
                 type="button"
                 aria-describedby={skipWarning ? SKIP_WARNING_ID : undefined}
                 onClick={handleGenerate}
-                disabled={isGenerating || resumes.length === 0}
+                disabled={
+                  isGenerating || latestRunInProgress || resumes.length === 0
+                }
               >
-                {isGenerating
+                {isGenerating || latestRunInProgress
                   ? "Generating…"
                   : hasPriorRuns
                     ? "Generate another draft automatically"

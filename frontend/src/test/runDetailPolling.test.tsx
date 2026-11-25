@@ -4,7 +4,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 
 const {
   getRunMock,
-  invokeRunMock,
+  startRunMock,
   importRunMock,
   listResumeVersionsMock,
   getJobMock,
@@ -22,7 +22,7 @@ const {
   }
   return {
     getRunMock: vi.fn(),
-    invokeRunMock: vi.fn(),
+    startRunMock: vi.fn(),
     importRunMock: vi.fn(),
     listResumeVersionsMock: vi.fn(),
     getJobMock: vi.fn(),
@@ -32,7 +32,7 @@ const {
 
 vi.mock("../api", () => ({
   getRun: getRunMock,
-  invokeRun: invokeRunMock,
+  startRun: startRunMock,
   importRun: importRunMock,
   listResumeVersions: listResumeVersionsMock,
   getJob: getJobMock,
@@ -108,6 +108,12 @@ const importedRun = {
   status: "imported",
 };
 
+// Finished on the server, but the server could not load the draft.
+const importFailedRun = {
+  ...completedRun,
+  error_message: "Import failed: expected output file missing: output/tailored_resume.docx",
+};
+
 const failedRun = {
   ...runningRun,
   status: "failed",
@@ -147,7 +153,7 @@ async function advance(ms: number) {
   });
 }
 
-describe("RunDetailPage polling and auto-import", () => {
+describe("RunDetailPage follows a run the server owns", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.useFakeTimers();
@@ -160,7 +166,7 @@ describe("RunDetailPage polling and auto-import", () => {
     vi.clearAllMocks();
   });
 
-  it("polls getRun every 5 seconds while the run is active", async () => {
+  it("polls getRun every interval while the run is active", async () => {
     getRunMock
       .mockResolvedValueOnce({ ...runningRun })
       .mockResolvedValueOnce({ ...runningRun })
@@ -178,14 +184,14 @@ describe("RunDetailPage polling and auto-import", () => {
     expect(getRunMock).toHaveBeenCalledTimes(3);
   });
 
-  it("stops polling once the run reaches the terminal `imported` state", async () => {
-    // Sequence: initial running → poll observes completed → auto-import
-    // refreshes to imported. After that, no further getRun calls.
+  it("follows running -> completed -> imported without importing from the browser", async () => {
     getRunMock
       .mockResolvedValueOnce({ ...runningRun })
       .mockResolvedValueOnce({ ...completedRun })
       .mockResolvedValueOnce({ ...importedRun });
-    importRunMock.mockResolvedValue(resumeVersion);
+    listResumeVersionsMock
+      .mockResolvedValueOnce([])
+      .mockResolvedValue([resumeVersion]);
 
     renderRunDetail("run-1");
     await flushMicrotasks();
@@ -193,14 +199,18 @@ describe("RunDetailPage polling and auto-import", () => {
 
     await advance(RUN_POLL_INTERVAL_MS);
     await flushMicrotasks();
+    // `completed` with no draft and no error: the server is still importing.
+    expect(getRunMock).toHaveBeenCalledTimes(2);
 
-    expect(importRunMock).toHaveBeenCalledTimes(1);
-    // Two getRun (initial + poll) + one from auto-import's refresh after success.
+    await advance(RUN_POLL_INTERVAL_MS);
+    await flushMicrotasks();
     expect(getRunMock).toHaveBeenCalledTimes(3);
 
-    // Now run is imported. Advancing timers further must not fire getRun again.
+    // Imported: the draft is fetched and polling stops.
     await advance(RUN_POLL_INTERVAL_MS * 3);
     expect(getRunMock).toHaveBeenCalledTimes(3);
+    expect(importRunMock).not.toHaveBeenCalled();
+    expect(screen.getByText(/Resume version:/i)).toBeInTheDocument();
   });
 
   it("stops polling once the run reaches the terminal `failed` state", async () => {
@@ -215,35 +225,39 @@ describe("RunDetailPage polling and auto-import", () => {
     await advance(RUN_POLL_INTERVAL_MS);
     expect(getRunMock).toHaveBeenCalledTimes(2);
 
-    // No further getRun once we observe `failed`.
     await advance(RUN_POLL_INTERVAL_MS * 3);
     expect(getRunMock).toHaveBeenCalledTimes(2);
     expect(importRunMock).not.toHaveBeenCalled();
   });
 
-  it("auto-imports exactly once on transition into `completed`", async () => {
-    getRunMock
-      .mockResolvedValueOnce({ ...runningRun })
-      .mockResolvedValueOnce({ ...completedRun })
-      .mockResolvedValueOnce({ ...importedRun });
-    importRunMock.mockResolvedValue(resumeVersion);
+  it("never calls importRun by itself for a completed run", async () => {
+    getRunMock.mockResolvedValue({ ...completedRun });
+
+    renderRunDetail("run-1");
+    await flushMicrotasks();
+    await advance(RUN_POLL_INTERVAL_MS * 4);
+    await flushMicrotasks();
+
+    expect(importRunMock).not.toHaveBeenCalled();
+    expect(
+      screen.queryByRole("button", { name: /import again/i }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("tells the operator they can leave while the server works", async () => {
+    getRunMock.mockResolvedValue({ ...runningRun });
 
     renderRunDetail("run-1");
     await flushMicrotasks();
 
-    await advance(RUN_POLL_INTERVAL_MS);
-    await flushMicrotasks();
-    expect(importRunMock).toHaveBeenCalledTimes(1);
-
-    // Advance more — no second import call.
-    await advance(RUN_POLL_INTERVAL_MS * 5);
-    expect(importRunMock).toHaveBeenCalledTimes(1);
-
-    // The imported resume version link is rendered.
-    expect(screen.getByText(/Resume version:/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        /being generated on the server\. You can leave this page/i,
+      ),
+    ).toBeInTheDocument();
   });
 
-  it("does not leak intervals after unmount", async () => {
+  it("does not leak timers after unmount", async () => {
     getRunMock.mockResolvedValue({ ...runningRun });
 
     const { unmount } = renderRunDetail("run-1");
@@ -253,81 +267,89 @@ describe("RunDetailPage polling and auto-import", () => {
     unmount();
 
     await advance(RUN_POLL_INTERVAL_MS * 5);
-    // No further calls after unmount.
     expect(getRunMock).toHaveBeenCalledTimes(1);
   });
 
-  it("calls importRun at most once even when subsequent polls keep returning `completed` after a failure", async () => {
-    // This is the regression test for the spam bug:
-    //   POST /runs/{id}/import → 400
-    //   POST /runs/{id}/import → 400  (every poll)
-    //
-    // The auto-import effect must fire exactly once per run and stay
-    // off after a failure — only an explicit retry should fire it again.
+  it("never overlaps a poll with one that has not answered", async () => {
     getRunMock
       .mockResolvedValueOnce({ ...runningRun })
-      .mockResolvedValueOnce({ ...completedRun })
-      .mockResolvedValue({ ...completedRun });
-    const apiError = new ApiErrorMock(
-      "Request to /runs/run-1/import failed with status 400",
-      400,
-      { detail: "expected output file missing: output/tailored_resume.docx" },
-    );
-    importRunMock.mockRejectedValue(apiError);
+      .mockReturnValueOnce(new Promise(() => {}));
 
     renderRunDetail("run-1");
     await flushMicrotasks();
     expect(getRunMock).toHaveBeenCalledTimes(1);
 
-    // First poll observes `completed` and fires auto-import once.
     await advance(RUN_POLL_INTERVAL_MS);
-    await flushMicrotasks();
-    expect(importRunMock).toHaveBeenCalledTimes(1);
+    expect(getRunMock).toHaveBeenCalledTimes(2);
 
-    // Subsequent polls keep observing `completed`. importRun must NOT be
-    // re-fired — that's the bug this guards against.
+    // The second poll never answers, so no third request is made.
     await advance(RUN_POLL_INTERVAL_MS * 5);
-    await flushMicrotasks();
-    expect(importRunMock).toHaveBeenCalledTimes(1);
+    expect(getRunMock).toHaveBeenCalledTimes(2);
   });
 
-  it("retries import only when the user clicks `Retry loading draft`", async () => {
-    getRunMock
-      .mockResolvedValueOnce({ ...runningRun })
-      .mockResolvedValueOnce({ ...completedRun })
-      .mockResolvedValue({ ...completedRun });
-    const apiError = new ApiErrorMock(
-      "Request to /runs/run-1/import failed with status 400",
-      400,
-      { detail: "expected output file missing: output/tailored_resume.docx" },
-    );
-    // First import call fails, second succeeds after the user retries.
-    importRunMock.mockRejectedValueOnce(apiError);
-    importRunMock.mockResolvedValueOnce(resumeVersion);
+  it("shows the import error and imports again only when the operator asks", async () => {
+    getRunMock.mockResolvedValue({ ...importFailedRun });
+    importRunMock.mockResolvedValue(resumeVersion);
 
     renderRunDetail("run-1");
     await flushMicrotasks();
-    await advance(RUN_POLL_INTERVAL_MS);
-    await flushMicrotasks();
 
-    expect(importRunMock).toHaveBeenCalledTimes(1);
+    expect(
+      screen.getByText(/draft could not be loaded/i, { selector: "p" }),
+    ).toBeInTheDocument();
+    expect(screen.getAllByText(/expected output file missing/i).length).toBeGreaterThan(0);
+    await advance(RUN_POLL_INTERVAL_MS * 3);
+    expect(importRunMock).not.toHaveBeenCalled();
+    // A completed run with a recorded error is not polled.
+    expect(getRunMock).toHaveBeenCalledTimes(1);
 
     // Use real timers briefly so userEvent can resolve its delays.
     vi.useRealTimers();
     try {
-      const userEvent = (
-        await import("@testing-library/user-event")
-      ).default;
+      const userEvent = (await import("@testing-library/user-event")).default;
       const user = userEvent.setup();
-      const retryBtn = await screen.findByRole("button", {
-        name: /retry loading draft/i,
-      });
-      await user.click(retryBtn);
+      getRunMock.mockResolvedValue({ ...importedRun });
+      await user.click(
+        await screen.findByRole("button", { name: /import again/i }),
+      );
     } finally {
       vi.useFakeTimers();
     }
 
     await flushMicrotasks();
-    expect(importRunMock).toHaveBeenCalledTimes(2);
+    expect(importRunMock).toHaveBeenCalledTimes(1);
+    expect(importRunMock).toHaveBeenCalledWith("run-1");
+  });
+
+  it("shows the server's message when importing again fails", async () => {
+    getRunMock.mockResolvedValue({ ...importFailedRun });
+    importRunMock.mockRejectedValue(
+      new ApiErrorMock(
+        "Request to /runs/run-1/import failed with status 400",
+        400,
+        { detail: "expected output file missing: output/tailored_resume.docx" },
+      ),
+    );
+
+    renderRunDetail("run-1");
+    await flushMicrotasks();
+
+    vi.useRealTimers();
+    try {
+      const userEvent = (await import("@testing-library/user-event")).default;
+      const user = userEvent.setup();
+      await user.click(
+        await screen.findByRole("button", { name: /import again/i }),
+      );
+    } finally {
+      vi.useFakeTimers();
+    }
+    await flushMicrotasks();
+
+    expect(importRunMock).toHaveBeenCalledTimes(1);
+    expect(
+      screen.getAllByText(/expected output file missing/i).length,
+    ).toBeGreaterThan(0);
+    expect(screen.queryByText(/failed with status/i)).not.toBeInTheDocument();
   });
 });
