@@ -227,6 +227,7 @@ export function InboxSection({
                     {capture.location?.trim() || "Location not given"}
                   </p>
                   <p className="discover-row-meta">
+                    <span className="visually-hidden">Source: </span>
                     <span className="discover-source-tag">
                       {sourceLabel(capture.capture_method)}
                     </span>

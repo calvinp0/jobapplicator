@@ -1584,7 +1584,7 @@ describe("inbox sources", () => {
         alertCapture({ id: "alert", title: "Alert Role", captured_at: "2025-03-01T11:00:00Z" }),
         capture({
           id: "import",
-          title: "Imported Role",
+          title: "Platform Engineer",
           capture_method: "operator_import",
           captured_at: "2025-03-01T12:00:00Z",
         }),
@@ -1599,12 +1599,17 @@ describe("inbox sources", () => {
     const inbox = screen.getByRole("region", { name: "Jobs to review" });
     const items = within(inbox).getAllByRole("listitem");
     expect(items).toHaveLength(3);
-    expect(items[0]).toHaveTextContent("Imported Role");
-    expect(items[0]).toHaveTextContent("Imported");
+    expect(items[0]).toHaveTextContent("Platform Engineer");
+    expect(within(items[0]).getByText("Imported")).toHaveClass("discover-source-tag");
     expect(items[1]).toHaveTextContent("Alert Role");
-    expect(items[1]).toHaveTextContent("Job alert email");
+    expect(within(items[1]).getByText("Job alert email")).toHaveClass(
+      "discover-source-tag",
+    );
     expect(items[2]).toHaveTextContent("Board Role");
-    expect(items[2]).toHaveTextContent("Watched board");
+    expect(within(items[2]).getByText("Watched board")).toHaveClass(
+      "discover-source-tag",
+    );
+    expect(items[0]).toHaveTextContent("Source: Imported");
     expect(within(inbox).queryByText("Extension Role")).toBeNull();
   });
 
@@ -1701,9 +1706,10 @@ describe("recent runs", () => {
       })),
     );
     await ready();
-    expect(within(runRegion()).getByText(/could not load recent runs/i)).toBeInTheDocument();
+    expect(within(runRegion()).getByRole("alert")).toHaveTextContent(/could not load recent runs/i);
     const before = backend.callsTo("GET", /\/discovery\/runs$/).length;
     await user.click(within(runRegion()).getByRole("button", { name: /reload recent runs/i }));
+    expect(within(runRegion()).getByRole("heading", { name: "Recent runs" })).toHaveFocus();
     await waitFor(() =>
       expect(backend.callsTo("GET", /\/discovery\/runs$/)).toHaveLength(before + 1),
     );

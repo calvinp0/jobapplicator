@@ -100,7 +100,7 @@ const RUN_STATUS_LABELS: Record<DiscoveryRun["status"], string> = {
   failed: "Stopped early",
 };
 
-export function runStatusLabel(status: string): string {
+export function discoveryRunStatusLabel(status: string): string {
   return RUN_STATUS_LABELS[status as DiscoveryRun["status"]] ?? status;
 }
 
@@ -158,13 +158,9 @@ export function runSummaryText(totals: {
   return `${found}; ${errors}.`;
 }
 
-/** The sentence announced when an alert check or import finishes. */
-export function sourceRunSummaryText(run: DiscoveryRun): string {
-  const created = run.totals.created;
-  if (run.trigger === "import") {
-    return `Imported ${plural(created, "new job")}.`;
-  }
-  const found = `Found ${plural(created, "new job")} in job-alert emails`;
+/** The sentence announced when an alert check finishes. */
+export function alertCheckSummaryText(run: DiscoveryRun): string {
+  const found = `Found ${plural(run.totals.created, "new job")} in job-alert emails`;
   const skipped = runSkipped(run);
   if (!skipped) return `${found}.`;
   const had =
@@ -173,6 +169,9 @@ export function sourceRunSummaryText(run: DiscoveryRun): string {
       : `${skipped} job links had no title and were skipped`;
   return `${found}; ${had}.`;
 }
+
+/** What a person can start from the Discover page. */
+export type DiscoveryAction = "boards" | "alerts";
 
 export interface DiscoveryActionError {
   text: string;
@@ -201,7 +200,7 @@ function detailOf(err: ApiError): Record<string, unknown> | null {
  */
 export function discoveryActionError(
   err: unknown,
-  action: "boards" | "alerts",
+  action: DiscoveryAction,
 ): DiscoveryActionError {
   if (!(err instanceof ApiError)) return { text: UNREACHABLE_MESSAGE };
   if (action === "alerts" && err.status === 409) {

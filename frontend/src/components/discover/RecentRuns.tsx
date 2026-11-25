@@ -1,12 +1,12 @@
-import { useId } from "react";
+import { useId, useRef } from "react";
 import type { DiscoveryRun } from "../../api";
 import { parseTimestamp } from "../../lib/workflow";
 import { Button } from "../ui";
 import {
+  discoveryRunStatusLabel,
   formatWhen,
   plural,
   runSkipped,
-  runStatusLabel,
   triggerLabel,
 } from "./discoverModel";
 
@@ -21,15 +21,30 @@ export interface RecentRunsState {
 /** The latest runs of every kind, each labelled by what started it. */
 export function RecentRuns({ runs, error, onRetry }: RecentRunsState) {
   const headingId = useId();
+  const headingRef = useRef<HTMLHeadingElement>(null);
   return (
     <div className="discover-recent-runs">
-      <p id={headingId} className="discover-subheading">
+      <h4
+        id={headingId}
+        ref={headingRef}
+        tabIndex={-1}
+        className="discover-subheading"
+      >
         Recent runs
-      </p>
+      </h4>
       {error ? (
         <div>
-          <p className="muted discover-hint">Could not load recent runs.</p>
-          <Button variant="secondary" size="sm" onClick={onRetry}>
+          <p role="alert" className="muted discover-hint">
+            Could not load recent runs.
+          </p>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => {
+              headingRef.current?.focus();
+              onRetry();
+            }}
+          >
             Reload recent runs
           </Button>
         </div>
@@ -54,7 +69,7 @@ export function RecentRuns({ runs, error, onRetry }: RecentRunsState) {
                   </>
                 ) : null}
                 {" · "}
-                {runStatusLabel(run.status)}
+                {discoveryRunStatusLabel(run.status)}
                 {" · "}
                 {run.totals.created} new
                 {skipped ? ` · ${plural(skipped, "link")} skipped` : null}

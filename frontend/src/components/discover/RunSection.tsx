@@ -15,9 +15,9 @@ import {
   plural,
   resultSourceMeta,
   runSummaryText,
-  sourceRunSummaryText,
+  alertCheckSummaryText,
 } from "./discoverModel";
-import type { DiscoveryActionError } from "./discoverModel";
+import type { DiscoveryAction, DiscoveryActionError } from "./discoverModel";
 
 interface RunSectionProps {
   sources: DiscoverySource[] | null;
@@ -28,8 +28,6 @@ interface RunSectionProps {
   /** Called after a run so the page can reload boards, the inbox and the history. */
   onCompleted: () => void;
 }
-
-type Action = "boards" | "alerts";
 
 export function RunSection({
   sources,
@@ -42,7 +40,7 @@ export function RunSection({
   const captionId = `${ids}-caption`;
   // Only one action runs at a time: the server allows one run, and both
   // buttons wait for it.
-  const [busy, setBusy] = useState<Action | null>(null);
+  const [busy, setBusy] = useState<DiscoveryAction | null>(null);
   const [run, setRun] = useState<DiscoveryRun | null>(null);
   const [error, setError] = useState<DiscoveryActionError | null>(null);
   const [status, setStatus] = useState("");
@@ -70,7 +68,7 @@ export function RunSection({
   const canCheckAlerts = busy === null;
 
   async function start(
-    action: Action,
+    action: DiscoveryAction,
     waiting: string,
     send: () => Promise<DiscoveryRun>,
     summarize: (result: DiscoveryRun) => string,
@@ -120,7 +118,7 @@ export function RunSection({
       "alerts",
       "Reading job-alert emails in Gmail. This can take a minute.",
       () => checkJobAlerts(),
-      sourceRunSummaryText,
+      alertCheckSummaryText,
       "The check stopped early. Gmail could not be read, so nothing was filed. Try again in a moment.",
     );
   }
