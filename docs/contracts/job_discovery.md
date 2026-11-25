@@ -151,6 +151,14 @@ A posting whose `location` is null can pass the location rule only through
 `remote_ok`. With the defaults, every posting passes until the user sets
 filters.
 
+Missing fields. A missing `description_text` is the empty string, so the
+include and exclude rules look at the `title` alone. A missing `company`
+takes no part in filtering. An imported posting has no `remote` flag (it is
+null), so `remote_ok` never lets it pass: with a non-empty `locations`, an
+imported posting passes only when its `location` text contains an entry. A
+location text such as `Remote` passes only if an entry matches it, and a null
+`location` always fails a non-empty `locations`.
+
 ## Normalized posting
 
 The board fetchers (task 173) turn each vendor response into this shape.
@@ -282,7 +290,8 @@ Notes:
 - The run row exists before captures are filed, so `discovery_run_id` is
   always a real run id.
 - `JobCaptureRead` gains `dismissed_at` (task 172). Consumers tell
-  discovered captures apart by `capture_method == "ats_board_poll"`.
+  discovered captures apart by `capture_method`: `ats_board_poll`,
+  `gmail_job_alert` or `operator_import`.
 
 ## Dedupe key
 
@@ -303,6 +312,8 @@ Further rules:
 - Postings are also deduped within one fetch, and across the sources of one
   run, so the same posting never creates two captures in a run.
 - A duplicate creates nothing and does not modify the existing row.
+- An import is deduped the same way, with the item's `source_platform` as the
+  provider and its canonical URL. Items repeated within one request file once.
 
 The match on provider and id does not exist in the code today. Task 174 adds
 it.
@@ -365,7 +376,7 @@ one after another, in the order of `created_at`.
 | Field | Type | Rules |
 | --- | --- | --- |
 | `id` | string (36-char uuid) | Server-assigned. |
-| `trigger` | string | `manual` or `scheduled` for a board run. `import` for `POST /discovery/import` and `alert_check` for `POST /discovery/alerts/check`. |
+| `trigger` | string | `manual` or `scheduled` for a board run. `import` for `POST /discovery/import`. `alert_check` for `POST /discovery/alerts/check` (task 200 adds it). |
 | `status` | string | `running`, `completed` or `failed`. `completed` includes runs where some sources errored. `failed` means the run itself stopped early. |
 | `started_at` | datetime | |
 | `finished_at` | datetime or null | Null while `running`. |
@@ -376,10 +387,10 @@ Source result:
 
 | Field | Type | Rules |
 | --- | --- | --- |
-| `source_id` | string | The `DiscoverySource` id. |
-| `provider` | string | |
-| `board_token` | string | |
-| `company_name` | string | |
+| `source_id` | string or null | The `DiscoverySource` id. Null for an import. |
+| `provider` | string | The board provider. For an import, the capture method (`operator_import`). |
+| `board_token` | string or null | Null for an import. |
+| `company_name` | string | The source's company name. For an import, the `source_label`. |
 | `fetched` | integer | Number of normalized postings the fetch returned. |
 | `filtered_out` | integer | Failed the filters. |
 | `duplicate` | integer | Matched the dedupe key. |
@@ -417,8 +428,8 @@ the same pipeline as a board run: filters, dedupe, `max_new_per_run` cap and
 the run lock all apply.
 
 Items below that the implementation tasks must confirm are marked "to be
-confirmed by task N". Task 199 builds the import, task 200 the alert check
-and task 201 the fill-in rule.
+confirmed by task N". Task 199 built the import. Task 200 builds the alert
+check and task 201 the fill-in rule.
 
 ### Operator import: `POST /discovery/import`
 
@@ -426,33 +437,38 @@ Request body:
 
 | Field | Type | Rules |
 | --- | --- | --- |
-| `source_label` | string | Short free text for the run record. Maximum length to be confirmed by task 199. |
+| `source_label` | string | Short free text for the run record. Trimmed, 1 to 120 characters. Blank or longer returns `422`. |
 | `postings` | array of import items | 1 to 200 items. More than 200 returns `422`. |
 
 Import item:
 
 | Field | Type | Rules |
 | --- | --- | --- |
-| `source_platform` | string | Required. Accepted values to be confirmed by task 199. For LinkedIn it is `linkedin`. |
-| `external_job_id` | string | Required, at most 256 characters. For `linkedin` it must match `^\d+$`, the numeric job id. |
-| `title` | string | Required, non-empty, at most 512 characters. |
-| `external_url` | string | Required. `http` or `https`, at most 2048 characters. |
-| `company` | string or null | Optional, at most 512 characters. |
-| `location` | string or null | Optional, at most 512 characters. |
-| `description_text` | string or null | Optional. Size cap to be confirmed by task 199: the code has no description cap today. |
-| `posted_at` | datetime or null | Optional. |
+| `source_platform` | string | Required. One of `linkedin`, `greenhouse`, `lever`, `ashby`; any other value returns `422`. |
+| `external_job_id` | string | Required, trimmed, 1 to 256 characters. For `linkedin` it must match `^\d+$`, the numeric job id. For an ATS platform, send the id in the form the board fetcher stores, `<board_token>:<id>`; without that prefix the posting dedupes against board-run captures by canonical URL only. A number instead of a string returns `422`. |
+| `title` | string | Required, trimmed, 1 to 512 characters. |
+| `external_url` | string | Required, trimmed. `http` or `https` with a host, at most 2048 characters, and at most 2048 characters after canonicalizing. |
+| `company` | string or null | Optional, trimmed, at most 512 characters. Blank is stored as null. |
+| `location` | string or null | Optional, trimmed, at most 512 characters. Blank is stored as null. |
+| `description_text` | string or null | Optional, at most 100,000 characters. A longer value returns `422`; it is not cut. |
+| `posted_at` | datetime or null | Optional. A value without a time zone is taken as UTC. |
 
 Rules:
 
-- Unknown fields are rejected. One invalid item rejects the whole request
-  with `422`, and nothing is filed.
-- For `linkedin`, the URL is canonicalized with `canonicalize_job_url`, so
-  tracking parameters are dropped. If the URL carries a job id that differs
-  from `external_job_id`, the item is invalid. Whether this check is made is
-  to be confirmed by task 199.
+- Unknown fields, in the body or in an item, are rejected. One invalid item
+  rejects the whole request with `422`, and nothing is filed and no run is
+  recorded.
+- The URL is canonicalized with `canonicalize_job_url`, so tracking
+  parameters are dropped. For `linkedin`, `external_url` must canonicalize to
+  a LinkedIn posting with the same id as `external_job_id`. A URL that
+  carries a different id, no id, or a non-LinkedIn host makes the item
+  invalid (`422`). The URL is never built from the id.
 - The endpoint waits for the import and returns `201` with the finished
   `DiscoveryRun`, trigger `import`. While another run is `running` it
-  returns `409` and files nothing, as `POST /discovery/run` does.
+  returns `409` with the same body as `POST /discovery/run` and files nothing.
+- The import is one transaction. If filing fails part-way, every capture of
+  that import is rolled back and the run is recorded as `failed` with no
+  source result.
 - The endpoint makes no outbound request of any kind.
 
 ### Job-alert check: `POST /discovery/alerts/check`
@@ -502,12 +518,12 @@ For both methods the row is filed by the run, not by `POST /captures`.
 | `external_job_id` | The item's `external_job_id`. | The numeric id from the link. |
 | `canonical_url` | `canonicalize_job_url(external_url).canonical_url`, for every item. | `https://www.linkedin.com/jobs/view/<id>` |
 | `external_url` | Same as `canonical_url`. | Same as `canonical_url`. |
-| `source_url` | The canonical URL, or the URL as received (to be confirmed by task 199). | Same as `canonical_url`. |
+| `source_url` | The canonical URL. | Same as `canonical_url`. |
 | `company` | The item's `company`, or null when absent. | From the email text, or null. |
 | `title` | The item's `title`. | From the email text. |
 | `location` | The item's `location`. | From the email text, or null. |
 | `description_text` | The item's value, or `""`. | `""` |
-| `application_method` | To be confirmed by task 199. | To be confirmed by task 200. |
+| `application_method` | null | To be confirmed by task 200. |
 | `raw_text`, `page_title`, `page_text`, `selected_text` | null | null |
 | `captured_at` | The time the row was filed. | The time the row was filed. |
 | `user_confirmed` | `false` | `false` |
@@ -515,10 +531,10 @@ For both methods the row is filed by the run, not by `POST /captures`.
 
 `canonical_url` and `external_url` hold the canonical URL for every platform,
 as board runs and `POST /captures` do, so no tracking parameter is kept and
-the URL check matches an extension capture of the same posting. Whether an
-imported item keeps the URL as received in `source_url` is to be confirmed
-by task 199. An alert row always holds the canonical URL in all three
-columns.
+the URL check matches an extension capture of the same posting. An imported
+item does not keep the URL as received: all three URL columns hold the
+canonical URL, as an alert row does. `application_method` is null for an
+import because a LinkedIn posting may be an Easy Apply one.
 
 `diagnostics_json` holds a small JSON object. It never holds an email body,
 subject or sender, cookies, tokens or a response body.
@@ -526,9 +542,10 @@ subject or sender, cookies, tokens or a response body.
 | Method | Keys |
 | --- | --- |
 | `operator_import` | `discovery_run_id`, `source_label`, `posted_at` |
-| `gmail_job_alert` | `discovery_run_id`, `gmail_message_id` |
+| `gmail_job_alert` | `discovery_run_id`, `gmail_message_id` (to be confirmed by task 200) |
 
-The exact keys are to be confirmed by task 199 and task 200.
+For an import, `diagnostics_json` holds exactly the three keys above.
+`posted_at` is an ISO 8601 UTC string, or null when the item has none.
 
 ### LinkedIn dedupe key
 
@@ -584,11 +601,16 @@ Discovery run). The counts reuse the existing keys, with the same invariant:
 | `created` | Captures filed. The UI may label it "new". |
 | `over_limit` | Cut off by `max_new_per_run`. |
 
-The source-result shape today requires `source_id`, `board_token` and
-`company_name` as strings, which these runs do not have. The recommended
-shape is one source-result entry with `source_id` and `board_token` null and
-a label (`source_label` for an import, a fixed label for an alert check).
-The final shape is to be confirmed by task 199.
+These runs have no watchlist source, so the run has one source-result entry
+with the same keys as a board run's. `source_id` and `board_token` are null,
+`provider` is the capture method, and `company_name` holds the label. For an
+import that is `provider` `operator_import` and `company_name` the trimmed
+`source_label`. `totals.sources` is `1` and `totals.errors` is `0`. A board
+run's entries keep string `source_id` and `board_token`.
+
+`run_discovery` accepts only the board triggers `manual` and `scheduled`.
+Other triggers are recorded by the shared intake pipeline, which an import
+and an alert check both call with their own capture method and trigger.
 
 `max_new_per_run` applies, so an import of 200 new postings files at most
 `max_new_per_run` of them. Which postings an alert check marks as processed

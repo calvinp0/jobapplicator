@@ -63,7 +63,9 @@ APPLICATION_STATUSES = (
 FIT_VERDICTS = ("strong", "possible", "stretch", "skip")
 FIT_IMPORTANCE = ("required", "preferred")
 FIT_MAX_REASONS = 5
-DISCOVERY_RUN_TRIGGERS = ("manual", "scheduled")
+# ``manual`` and ``scheduled`` are board runs; ``import`` is an operator import.
+DISCOVERY_BOARD_RUN_TRIGGERS = ("manual", "scheduled")
+DISCOVERY_RUN_TRIGGERS = DISCOVERY_BOARD_RUN_TRIGGERS + ("import",)
 DISCOVERY_RUN_STATUSES = ("running", "completed", "failed")
 EMAIL_CLASSIFIED_STATUSES = (
     "confirmation",
@@ -481,9 +483,10 @@ DISCOVERY_COUNT_KEYS = (
 
 
 class DiscoveryRun(Base):
-    """One pass over the discovery watchlist.
+    """One discovery run: a pass over the watchlist, or an intake of postings.
 
-    ``source_results_json`` holds one result object per polled source (see
+    ``source_results_json`` holds one result object per polled source, or one
+    for the whole intake of an import (see
     docs/contracts/job_discovery.md). It deliberately has no foreign key to
     ``discovery_sources``: the run history outlives a deleted source.
     """
