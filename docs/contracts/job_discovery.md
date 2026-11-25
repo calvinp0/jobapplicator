@@ -548,8 +548,8 @@ Limits and rules:
   such a footer line belong to no posting: in HTML they are not attached to the
   last posting, and in text the rest of that paragraph, links included, is
   dropped and the paragraph is never the title of a following link. A
-  paragraph that opens with a greeting ("Hi ", "Hello ", "Dear ") is not used
-  as a title either.
+  text paragraph that opens with a greeting ("Hi", "Hello", "Dear") supplies
+  no title, company or location, even when it holds the job link.
 - A posting with no recoverable title is skipped and counted. The count is the
   `skipped` key of the alert check's source result (below), and only that
   result has it. It is not part of `fetched`.

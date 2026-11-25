@@ -225,7 +225,7 @@ _FOOTER_PREFIXES = (
 )
 
 
-_GREETING_PREFIXES = ("hi ", "hello ", "dear ")
+_GREETING_RE = re.compile(r"^(hi|hello|dear)\b", re.IGNORECASE)
 
 
 def _is_footer(line: str) -> bool:
@@ -441,11 +441,13 @@ def _parse_text(text: str) -> ParseResult:
                     ids.append(job_id)
             if line and not _is_generic(line):
                 lines.append(line)
+        # A paragraph that opens with a greeting is recipient text: none of its
+        # lines is a title, whether or not it also holds a job link.
+        greeting = bool(lines) and _GREETING_RE.match(lines[0]) is not None
         if not ids:
-            greeting = bool(lines) and lines[0].lower().startswith(_GREETING_PREFIXES)
             pending = [] if footer or greeting else lines
             continue
-        use = lines or pending
+        use = [] if greeting else (lines or pending)
         pending = []
         for index, job_id in enumerate(ids):
             group = groups.get(job_id)

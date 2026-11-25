@@ -369,6 +369,15 @@ def test_parse_never_keeps_recipient_text_from_a_footer(alerts):
     found = parse(alerts, None, text)
     assert [p.title for p in found] == ["Role B"]
     assert "Secret Street" not in repr(found)
+    # A greeting in the link's own paragraph is not a title, nor are the lines after it.
+    for same_paragraph in (
+        "Hi Jane Doe,\nhttps://www.linkedin.com/jobs/view/4100000020",
+        "Hello Jane Doe\n123 Secret Street\nhttps://www.linkedin.com/jobs/view/4100000021",
+        "Hi,\n\nhttps://www.linkedin.com/jobs/view/4100000022",
+    ):
+        found = parse(alerts, None, same_paragraph)
+        assert "Jane" not in repr(found) and "Secret Street" not in repr(found)
+        assert all(p.title not in ("Hi,", "Hi") for p in found)
     # A greeting paragraph is not a title.
     text = "Hi Jane Doe,\n\nhttps://www.linkedin.com/jobs/view/4100000010\n"
     assert parse(alerts, None, text) == []
