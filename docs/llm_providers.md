@@ -549,6 +549,48 @@ these constraints and on strict JSON, so they are kept off these paths by
 default. Use local LLMs to iterate cheaply on summaries and keyword
 extraction; keep Claude Code for the outputs that ship.
 
+## Job fit scoring (Claude CLI structured task)
+
+`backend/app/job_fit.py` scores one job against the candidate with one
+structured Claude CLI call (`POST /jobs/{id}/score-fit`). It runs on Claude
+Code only and is not in the task policy table above; the local LLM settings
+do not affect it (ADR-013).
+
+What is sent: the job description, the job title, company and location, the
+candidate profile, the skills inventory, the optional `dealbreakers.md`, and
+the text of one master resume. The resume text includes the contact details
+in its header; nothing is stripped.
+
+Master resume choice, in order:
+
+1. The resume attached to the job's most recent run, when it still exists.
+   If that resume is empty, a placeholder or unreadable it is skipped and no
+   other resume is substituted.
+2. Otherwise the resume attached to the most recent run of any job, when it
+   still exists and has content. The resume last tailored from stands in for
+   a default, so a job can be scored before its first run.
+3. Otherwise the only usable resume, counting files in the master resumes
+   folder and database rows. Zero-byte files, placeholder files and the demo
+   row do not count.
+4. Otherwise no resume is sent. With several usable resumes the reason is
+   `no_default_selected`. With none usable it is `missing` when the folder
+   and database hold no resume at all, else the reason they were skipped
+   (`empty`, `placeholder` or `unreadable`; `placeholder` when they differ).
+
+Skipped inputs: a candidate file that is missing, blank, or only headings
+and `TODO` lines is not sent. Scoring still runs when at least one of the
+profile, the skills inventory and the resume has content; when none has, the
+endpoint returns 422 `candidate_context_missing` and makes no call.
+
+Stored result: `meta.master_resume` is the resume's file name (no folder) or
+null. `meta.skipped_inputs` is a list of `{input, reason}` with the reasons
+`missing`, `empty`, `placeholder`, `unreadable`, `no_default_selected` and
+`dry_run`. `meta.truncated_inputs` includes `master_resume` when the resume
+was cut to 12000 characters; the whole prompt is capped at 48000.
+
+With `JOBAPPLY_CLAUDE_DRY_RUN` set, no resume is looked up or read and the
+stub result lists `master_resume` as skipped with the reason `dry_run`.
+
 ## Worker isolation
 
 The Claude Code worker runs with an explicit, minimal configuration instead of

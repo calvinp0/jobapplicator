@@ -145,6 +145,14 @@ class FitRequirement(BaseModel):
     skill: str
 
 
+class SkippedInput(BaseModel):
+    """An input that was not sent to the model, and why."""
+
+    input: str
+    # Plain string so a reason added later never invalidates a stored fit.
+    reason: str
+
+
 class JobFitMeta(BaseModel):
     provider: str
     model: Optional[str] = None
@@ -154,6 +162,11 @@ class JobFitMeta(BaseModel):
     dealbreakers_supplied: bool
     # Names of inputs that were cut to fit the prompt cap.
     truncated_inputs: list[str]
+    # File name (no folder) of the master resume that was sent, if any.
+    master_resume: Optional[str] = None
+    # Inputs that were not sent, with a short reason each. Absent in fits
+    # stored before this field existed.
+    skipped_inputs: list[SkippedInput] = Field(default_factory=list)
 
 
 class JobFit(BaseModel):

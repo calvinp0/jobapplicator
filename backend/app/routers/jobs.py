@@ -80,6 +80,8 @@ def score_job_fit(job_id: str, db: Session = Depends(get_db)) -> Job:
         detail: dict = {"error": exc.kind, "message": exc.message}
         if exc.missing:
             detail["missing"] = exc.missing
+        if exc.skipped:
+            detail["skipped"] = exc.skipped
         raise HTTPException(status_code=422, detail=detail) from None
     except job_fit.JobFitCallError as exc:
         raise HTTPException(
