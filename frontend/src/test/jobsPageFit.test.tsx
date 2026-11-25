@@ -495,6 +495,23 @@ describe("JobsPage scoring the server is already doing", () => {
     expect(listCalls()).toBe(after);
   });
 
+  it("shows why a scoring that failed while the page was elsewhere did not finish", async () => {
+    setup([
+      makeJob({
+        id: "j-a",
+        title: "Alpha Role",
+        fit_scoring_error: "the model timed out",
+      }),
+      makeJob({ id: "j-b", title: "Bravo Role" }),
+    ]);
+    await ready();
+
+    expect(within(rowFor("Alpha Role")).getByText(/the model timed out/)).toHaveTextContent(
+      "Scoring failed: the model timed out",
+    );
+    expect(within(rowFor("Bravo Role")).queryByText(/scoring failed/i)).toBeNull();
+  });
+
   it("does not poll when no row is being scored", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const { backend } = setup([makeJob({ id: "j-b", title: "Bravo Role" })]);

@@ -286,6 +286,29 @@ describe("JobDetailPage Claude for Word handoff flow", () => {
     ).toBeGreaterThan(0);
   });
 
+  it("does not show the prepared Word run as a draft that was never started", async () => {
+    const user = userEvent.setup();
+    renderJob("job-1");
+    await waitFor(() =>
+      expect(
+        screen.getByRole("heading", { level: 2, name: /senior engineer/i }),
+      ).toBeInTheDocument(),
+    );
+    await user.selectOptions(
+      screen.getByLabelText(/master resume/i),
+      "resume-1",
+    );
+    await user.click(
+      screen.getByRole("button", { name: /^prepare for claude for word$/i }),
+    );
+    await screen.findByRole("region", { name: /claude for word handoff/i });
+
+    expect(screen.queryByText(/draft not started/i)).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /start tailoring/i }),
+    ).not.toBeInTheDocument();
+  });
+
   it("shows the waiting message when import response is not completed", async () => {
     const user = userEvent.setup();
     importWordResultMock.mockResolvedValue({

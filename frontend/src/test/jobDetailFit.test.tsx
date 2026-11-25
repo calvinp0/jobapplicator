@@ -331,7 +331,11 @@ describe("JobDetailPage fit", () => {
       const previous = scoredJob({ score: 61, verdict: "possible" });
       getJobMock
         .mockResolvedValueOnce({ ...previous, fit_scoring: true })
-        .mockResolvedValue({ ...previous, fit_scoring: false });
+        .mockResolvedValue({
+          ...previous,
+          fit_scoring: false,
+          fit_scoring_error: "the model timed out",
+        });
       vi.useFakeTimers();
       renderJob();
       await flush();
@@ -341,6 +345,12 @@ describe("JobDetailPage fit", () => {
 
       expect(screen.getByText("61 · Possible fit")).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Re-score fit" })).toBeInTheDocument();
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Scoring failed: the model timed out",
+      );
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "The previous score is kept.",
+      );
     });
 
     it("does not poll a job that is not being scored", async () => {

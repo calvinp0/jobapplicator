@@ -177,6 +177,10 @@ def ensure_runtime_columns() -> None:
                 "fit_scoring_started_at",
                 "ALTER TABLE jobs ADD COLUMN fit_scoring_started_at DATETIME",
             ),
+            (
+                "fit_scoring_error",
+                "ALTER TABLE jobs ADD COLUMN fit_scoring_error TEXT",
+            ),
         ):
             if col_name not in existing_job_cols:
                 with engine.begin() as conn:

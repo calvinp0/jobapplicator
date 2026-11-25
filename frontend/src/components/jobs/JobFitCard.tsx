@@ -186,6 +186,11 @@ export function JobFitCard({ job, onScored, onBusy }: JobFitCardProps) {
         <p role="alert" className="error">
           {error.message}
         </p>
+      ) : job.fit_scoring_error && !busy ? (
+        <p role="alert" className="error">
+          {`Scoring failed: ${job.fit_scoring_error}`}
+          {view.kind === "unscored" ? "" : " The previous score is kept."}
+        </p>
       ) : null}
     </div>
   );

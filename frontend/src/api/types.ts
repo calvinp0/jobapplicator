@@ -141,6 +141,8 @@ export interface Job {
   // flag old enough to be left over from a call that never finished.
   fit_scoring_started_at?: string | null;
   fit_scoring?: boolean;
+  // Why the last scoring call failed; the earlier score is kept.
+  fit_scoring_error?: string | null;
 }
 
 export interface MasterResume {

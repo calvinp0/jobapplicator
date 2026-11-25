@@ -211,6 +211,9 @@ class JobRead(_ORMModel):
     # flag older than ``job_fit.FIT_SCORING_STALE_AFTER``.
     fit_scoring_started_at: Optional[datetime] = None
     fit_scoring: bool = False
+    # Why the last scoring call failed, while no newer call has started or
+    # succeeded.
+    fit_scoring_error: Optional[str] = None
 
     @field_validator("fit_scored_at", "fit_scoring_started_at")
     @classmethod

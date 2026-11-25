@@ -217,6 +217,11 @@ export function JobsPage() {
                       <td>{job.location ?? "—"}</td>
                       <td>
                         <FitBadge job={job} />
+                        {job.fit_scoring_error && !busy ? (
+                          <span className="jobs-row-meta error">
+                            {`Scoring failed: ${job.fit_scoring_error}`}
+                          </span>
+                        ) : null}
                       </td>
                       <td>
                         <span aria-busy={busy ? "true" : undefined}>

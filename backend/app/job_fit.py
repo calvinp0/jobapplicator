@@ -78,7 +78,10 @@ Scoring in progress
     ``Job.fit_scoring_started_at`` is set and committed before the model call
     and cleared in a ``finally`` block, so a failed or crashed call cannot
     leave it set (the clear is a conditional update that only matches this
-    call's own value). The dry-run path sets and clears it too. While it is
+    call's own value). The dry-run path sets and clears it too. A call that
+    fails after the claim stores its readable reason in
+    ``Job.fit_scoring_error``, which stays until the next call starts or
+    succeeds; pages that were left while it ran show it. While it is
     set the job reads ``fit_scoring`` true and a second :func:`score_job`
     raises :class:`JobFitBusy` instead of starting another call. A value older
     than :data:`FIT_SCORING_STALE_AFTER` (the call timeout, its kill grace and
@@ -642,7 +645,11 @@ def _claim_scoring(db: Session, job_id: str) -> datetime:
         )
         # ``updated_at`` is named so its ``onupdate`` does not fire: starting
         # to score is not an edit of the job.
-        .values(fit_scoring_started_at=now, updated_at=Job.updated_at)
+        .values(
+            fit_scoring_started_at=now,
+            fit_scoring_error=None,
+            updated_at=Job.updated_at,
+        )
         .execution_options(synchronize_session=False)
     )
     db.commit()
@@ -653,18 +660,25 @@ def _claim_scoring(db: Session, job_id: str) -> datetime:
     return now
 
 
-def _release_scoring(db: Session, job_id: str, token: datetime) -> None:
+def _release_scoring(
+    db: Session, job_id: str, token: datetime, error: Optional[str] = None
+) -> None:
     """Clear the flag this call set, from a fresh read of the row.
 
     Matching on ``token`` leaves alone a flag a later call set after this
     one's went stale. A no-op when the successful commit already cleared it.
+    ``error`` is stored as the reason the call failed.
     """
     try:
         db.rollback()
         db.execute(
             update(Job)
             .where(Job.id == job_id, Job.fit_scoring_started_at == token)
-            .values(fit_scoring_started_at=None, updated_at=Job.updated_at)
+            .values(
+                fit_scoring_started_at=None,
+                fit_scoring_error=error,
+                updated_at=Job.updated_at,
+            )
             .execution_options(synchronize_session=False)
         )
         db.commit()
@@ -694,10 +708,19 @@ def score_job(
         raise JobFitNotFound(job_id)
     _require_description(job)
     token = _claim_scoring(db, job_id)
+    error: Optional[str] = None
     try:
         return _score_claimed_job(db, job_id, candidate_root=candidate_root)
+    except (JobFitCallError, JobFitInputError) as exc:
+        error = exc.message
+        raise
+    except JobFitNotFound:
+        raise
+    except Exception:
+        error = "Scoring stopped unexpectedly."
+        raise
     finally:
-        _release_scoring(db, job_id, token)
+        _release_scoring(db, job_id, token, error)
 
 
 def _score_claimed_job(
@@ -773,6 +796,7 @@ def _score_claimed_job(
         job.fit_verdict = fit.verdict
         job.fit_scored_at = fit.scored_at
         job.fit_scoring_started_at = None
+        job.fit_scoring_error = None
         db.commit()
     except StaleDataError:
         # The row was deleted while the model call ran.

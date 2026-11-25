@@ -114,4 +114,36 @@ describe("usePollWhile", () => {
     expect(first).not.toHaveBeenCalled();
     expect(second).toHaveBeenCalledTimes(1);
   });
+
+  it("runs the first tick at once when immediate, then once per interval", async () => {
+    const tick = vi.fn().mockResolvedValue(undefined);
+    renderHook(() =>
+      usePollWhile({ active: true, immediate: true, intervalMs: 1000, tick }),
+    );
+
+    await advance(0);
+    expect(tick).toHaveBeenCalledTimes(1);
+    await advance(1000);
+    expect(tick).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not start the next tick while an immediate one is still pending", async () => {
+    let release!: () => void;
+    const tick = vi
+      .fn()
+      .mockImplementationOnce(
+        () => new Promise<void>((resolve) => (release = resolve)),
+      )
+      .mockResolvedValue(undefined);
+    renderHook(() =>
+      usePollWhile({ active: true, immediate: true, intervalMs: 1000, tick }),
+    );
+
+    await advance(10_000);
+    expect(tick).toHaveBeenCalledTimes(1);
+
+    await act(async () => release());
+    await advance(1000);
+    expect(tick).toHaveBeenCalledTimes(2);
+  });
 });

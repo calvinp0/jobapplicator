@@ -205,6 +205,9 @@ class Job(Base):
     fit_scoring_started_at: Mapped[Optional[datetime]] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    # Why the last scoring call failed; cleared when the next one starts or
+    # succeeds. The earlier fit result is kept.
+    fit_scoring_error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_now)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_now, onupdate=_now

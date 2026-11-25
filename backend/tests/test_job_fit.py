@@ -1323,6 +1323,64 @@ def test_flag_is_cleared_after_a_failed_call_and_the_old_score_survives(
     assert fit_client.get(f"/jobs/{job['id']}").json()["fit_scoring"] is False
 
 
+def test_failed_call_records_its_reason_until_the_next_call_succeeds(
+    fit_client, monkeypatch
+):
+    job = make_job(fit_client)
+    install(monkeypatch, fit_payload(score=61, verdict="possible"))
+    assert fit_client.post(f"/jobs/{job['id']}/score-fit").status_code == 200
+    assert fit_client.get(f"/jobs/{job['id']}").json()["fit_scoring_error"] is None
+    install(monkeypatch, failed_result("timeout"))
+
+    assert fit_client.post(f"/jobs/{job['id']}/score-fit").status_code == 502
+
+    failed = fit_client.get(f"/jobs/{job['id']}").json()
+    assert failed["fit_scoring"] is False
+    assert failed["fit_score"] == 61
+    assert failed["fit_scoring_error"]
+    assert fit_client.get("/jobs").json()[0]["fit_scoring_error"] == failed["fit_scoring_error"]
+
+    install(monkeypatch, fit_payload(score=70, verdict="possible"))
+    assert fit_client.post(f"/jobs/{job['id']}/score-fit").status_code == 200
+    ok = fit_client.get(f"/jobs/{job['id']}").json()
+    assert ok["fit_score"] == 70
+    assert ok["fit_scoring_error"] is None
+
+
+def test_the_recorded_reason_is_cleared_when_a_new_call_starts(
+    fit_client, monkeypatch
+):
+    job = make_job(fit_client)
+    install(monkeypatch, failed_result("timeout"))
+    assert fit_client.post(f"/jobs/{job['id']}/score-fit").status_code == 502
+    assert fit_client.get(f"/jobs/{job['id']}").json()["fit_scoring_error"]
+    blocking = BlockingStructured(failed_result("timeout"))
+    monkeypatch.setattr(_mod("app.job_fit").claude_structured, "run_structured", blocking)
+    errors: list = []
+    thread = _score_in_thread(job["id"], errors)
+    try:
+        assert blocking.started.wait(timeout=20)
+        during = fit_client.get(f"/jobs/{job['id']}").json()
+        assert during["fit_scoring"] is True
+        assert during["fit_scoring_error"] is None
+    finally:
+        blocking.release.set()
+        thread.join(timeout=20)
+
+
+def test_a_crash_records_a_reason_too(fit_client, monkeypatch):
+    job = make_job(fit_client)
+
+    def explode(*args, **kwargs):
+        raise RuntimeError("fake crash")
+
+    monkeypatch.setattr(_mod("app.job_fit").claude_structured, "run_structured", explode)
+    with pytest.raises(RuntimeError):
+        fit_client.post(f"/jobs/{job['id']}/score-fit")
+
+    assert fit_client.get(f"/jobs/{job['id']}").json()["fit_scoring_error"]
+
+
 def test_flag_is_cleared_when_the_call_raises(fit_client, monkeypatch):
     job = make_job(fit_client)
 
@@ -1460,6 +1518,7 @@ def test_existing_db_upgrades_the_scoring_flag_column(client):
 
     with db.engine.begin() as conn:
         conn.execute(sa.text("ALTER TABLE jobs DROP COLUMN fit_scoring_started_at"))
+        conn.execute(sa.text("ALTER TABLE jobs DROP COLUMN fit_scoring_error"))
         conn.execute(
             sa.text(
                 "INSERT INTO jobs (id, source_platform, company, title, "
@@ -1474,9 +1533,8 @@ def test_existing_db_upgrades_the_scoring_flag_column(client):
 
     db.ensure_runtime_columns()
 
-    assert "fit_scoring_started_at" in {
-        c["name"] for c in sa.inspect(db.engine).get_columns("jobs")
-    }
+    upgraded = {c["name"] for c in sa.inspect(db.engine).get_columns("jobs")}
+    assert {"fit_scoring_started_at", "fit_scoring_error"} <= upgraded
     legacy = [j for j in client.get("/jobs").json() if j["id"] == "legacy-2"]
     assert legacy[0]["fit_scoring"] is False
     db.ensure_runtime_columns()  # idempotent

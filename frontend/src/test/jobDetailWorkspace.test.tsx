@@ -20,7 +20,6 @@ const {
   listRevisionFeedbacksMock,
   createRunMock,
   startRunMock,
-  invokeRunMock,
   createApplicationMock,
   getRunMock,
   importRunMock,
@@ -47,7 +46,6 @@ const {
     listRevisionFeedbacksMock: vi.fn(),
     createRunMock: vi.fn(),
     startRunMock: vi.fn(),
-    invokeRunMock: vi.fn(),
     createApplicationMock: vi.fn(),
     getRunMock: vi.fn(),
     importRunMock: vi.fn(),
@@ -66,7 +64,6 @@ vi.mock("../api", () => ({
   listRevisionFeedbacks: listRevisionFeedbacksMock,
   createRun: createRunMock,
   startRun: startRunMock,
-  invokeRun: invokeRunMock,
   createApplication: createApplicationMock,
   getRun: getRunMock,
   importRun: importRunMock,
@@ -284,7 +281,6 @@ describe("JobDetailPage five-step workspace", () => {
     await waitFor(() => expect(startRunMock).toHaveBeenCalledWith("run-new"));
     expect(startRunMock).toHaveBeenCalledTimes(1);
     // The server owns the rest: the browser neither invokes nor imports.
-    expect(invokeRunMock).not.toHaveBeenCalled();
     expect(importRunMock).not.toHaveBeenCalled();
   });
 
@@ -731,6 +727,13 @@ describe("JobDetailPage five-step workspace", () => {
         name: /step 3: generate a draft/i,
       });
       expect(within(step).getByText(/Draft not started/i)).toBeInTheDocument();
+      // A run that never started is described as created, not started, and
+      // has no agent activity to wait for.
+      expect(within(step).getByText(/^Created /)).toBeInTheDocument();
+      expect(within(step).queryByText(/^Started /)).not.toBeInTheDocument();
+      expect(
+        within(step).queryByText(/Waiting for the tailoring agent/i),
+      ).not.toBeInTheDocument();
       await user.click(within(step).getByRole("button", { name: /start tailoring/i }));
 
       await waitFor(() => expect(startRunMock).toHaveBeenCalledWith("run-1"));

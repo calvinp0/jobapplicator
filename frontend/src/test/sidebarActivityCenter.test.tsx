@@ -199,6 +199,34 @@ describe("SidebarActivityCenter", () => {
     }
   });
 
+  it("does not start a refresh while the previous read has not answered", async () => {
+    vi.useFakeTimers();
+    try {
+      let answer!: (value: ActivityResponse) => void;
+      getActivityMock.mockImplementationOnce(
+        () => new Promise<ActivityResponse>((resolve) => (answer = resolve)),
+      );
+      getActivityMock.mockResolvedValue(activity({}));
+      render(
+        <MemoryRouter>
+          <SidebarActivityCenter />
+        </MemoryRouter>,
+      );
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(40_000);
+      });
+      expect(getActivityMock).toHaveBeenCalledTimes(1);
+
+      await act(async () => answer(activity({})));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(15_000);
+      });
+      expect(getActivityMock).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("surfaces a pending capture as an attention item linking to the capture", async () => {
     const user = userEvent.setup();
     getActivityMock.mockResolvedValue(

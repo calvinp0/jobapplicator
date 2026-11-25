@@ -16,7 +16,6 @@ const {
   listApplicationsMock,
   listRevisionFeedbacksMock,
   startRunMock,
-  invokeRunMock,
   importRunMock,
   ApiErrorMock,
 } = vi.hoisted(() => {
@@ -43,7 +42,6 @@ const {
     listApplicationsMock: vi.fn(),
     listRevisionFeedbacksMock: vi.fn(),
     startRunMock: vi.fn(),
-    invokeRunMock: vi.fn(),
     importRunMock: vi.fn(),
     ApiErrorMock,
   };
@@ -62,7 +60,6 @@ vi.mock("../api", () => ({
   listApplications: listApplicationsMock,
   listRevisionFeedbacks: listRevisionFeedbacksMock,
   startRun: startRunMock,
-  invokeRun: invokeRunMock,
   importRun: importRunMock,
   getRunLog: vi.fn(() =>
     Promise.resolve({ run_id: "stub", lines: [], truncated: false }),
@@ -248,7 +245,6 @@ describe("JobDetailPage generate draft flow", () => {
       expect(startRunMock).toHaveBeenCalledWith("run-1"),
     );
     // The server runs and imports the draft; the browser does neither.
-    expect(invokeRunMock).not.toHaveBeenCalled();
     expect(importRunMock).not.toHaveBeenCalled();
     // The user stays on the Job page — the live workspace shows progress
     // inline rather than redirecting to the run detail page.

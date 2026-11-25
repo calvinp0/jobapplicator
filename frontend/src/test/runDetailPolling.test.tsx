@@ -321,6 +321,34 @@ describe("RunDetailPage follows a run the server owns", () => {
     expect(importRunMock).toHaveBeenCalledWith("run-1");
   });
 
+  it("makes the header badge agree with the status row when the import failed", async () => {
+    getRunMock.mockResolvedValue({ ...importFailedRun });
+
+    const { container } = renderRunDetail("run-1");
+    await flushMicrotasks();
+
+    const badge = container.querySelector(".status-badge") as HTMLElement;
+    expect(badge).toHaveTextContent("Draft could not be loaded");
+    expect(badge).toHaveClass("status-badge-failed");
+    expect(screen.queryByText(/loading draft/i)).not.toBeInTheDocument();
+  });
+
+  it("calls a run that was never started Not started in the badge, not Queued", async () => {
+    getRunMock.mockResolvedValue({
+      ...runningRun,
+      status: "created",
+      started_at: null,
+      tailoring_method: "auto",
+    });
+
+    const { container } = renderRunDetail("run-1");
+    await flushMicrotasks();
+
+    const badge = container.querySelector(".status-badge") as HTMLElement;
+    expect(badge).toHaveTextContent("Not started");
+    expect(screen.queryByText("Queued")).not.toBeInTheDocument();
+  });
+
   it("shows the server's message when importing again fails", async () => {
     getRunMock.mockResolvedValue({ ...importFailedRun });
     importRunMock.mockRejectedValue(

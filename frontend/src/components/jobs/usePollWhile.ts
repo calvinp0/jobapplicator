@@ -6,6 +6,9 @@ interface PollWhileOptions {
   /** Changing the key restarts the loop (for example a different job id). */
   key?: string | null;
   intervalMs: number;
+  /** Also run `tick` once when the loop starts, inside the same chain, so the
+   *  first read can never overlap the first scheduled one. */
+  immediate?: boolean;
   /** One poll. The next one is scheduled only after this one settles. */
   tick: () => Promise<unknown> | void;
 }
@@ -24,6 +27,7 @@ export function usePollWhile({
   active,
   key = null,
   intervalMs,
+  immediate = false,
   tick,
 }: PollWhileOptions): void {
   const tickRef = useRef(tick);
@@ -46,10 +50,11 @@ export function usePollWhile({
       if (!cancelled) schedule();
     };
 
-    schedule();
+    if (immediate) void run();
+    else schedule();
     return () => {
       cancelled = true;
       if (timer !== undefined) clearTimeout(timer);
     };
-  }, [active, key, intervalMs]);
+  }, [active, key, intervalMs, immediate]);
 }

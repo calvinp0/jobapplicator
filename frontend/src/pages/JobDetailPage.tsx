@@ -603,6 +603,9 @@ export function JobDetailPage() {
       const run = await createRun(wordPayload);
       setRuns((prev) => (prev ? [...prev, run] : [run]));
       const metadata = await createWordHandoff(run.id);
+      // The create response predates the handoff, so mark the run as waiting
+      // for the operator; otherwise it reads as a run that was never started.
+      mergeRun({ ...run, tailoring_method: "word_handoff" });
       const [prompt, instructions] = await Promise.all([
         getWordHandoffPrompt(run.id),
         getWordHandoffInstructions(run.id),
@@ -1236,7 +1239,8 @@ export function JobDetailPage() {
                   </p>
                 ) : null}
                 <p className="tailoring-progress-meta">
-                  Started {formatTimestamp(latestRun.created_at)}
+                  {latestRunNotStarted ? "Created" : "Started"}{" "}
+                  {formatTimestamp(latestRun.created_at)}
                   {elapsedLabel ? (
                     <>
                       {" "}
@@ -1279,12 +1283,14 @@ export function JobDetailPage() {
                     this page; it will show here when it is ready.
                   </p>
                 ) : null}
-                <RunActivityPanel
-                  progressLines={latestRunProgressLines}
-                  lines={latestRunLogLines}
-                  hasLoadedOnce={activityHasLoadedOnce}
-                  truncated={activityTruncated}
-                />
+                {latestRunNotStarted ? null : (
+                  <RunActivityPanel
+                    progressLines={latestRunProgressLines}
+                    lines={latestRunLogLines}
+                    hasLoadedOnce={activityHasLoadedOnce}
+                    truncated={activityTruncated}
+                  />
+                )}
               </div>
             ) : null}
             {skipWarning ? (

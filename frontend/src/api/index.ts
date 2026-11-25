@@ -368,10 +368,6 @@ export function getRun(runId: string): Promise<ClaudeRun> {
   return apiRequest(`/runs/${runId}`);
 }
 
-export function invokeRun(runId: string): Promise<ClaudeRun> {
-  return apiRequest(`/runs/${runId}/invoke`, { method: "POST" });
-}
-
 /**
  * Start a run on the server and return at once. The server invokes Claude and
  * imports the draft without any further call, so the page may be left. The

@@ -68,15 +68,6 @@ export function detectLocalLlmFellBack(lines: string[]): string | null {
 }
 
 /**
- * A run is in a terminal state once we should stop live-polling it. The
- * intermediate `completed` state is non-terminal because the server may
- * still be importing its draft.
- */
-export function runIsTerminal(status: string): boolean {
-  return status === "imported" || status === "failed";
-}
-
-/**
  * Sanitize raw run.log lines into a compact, user-readable list:
  *   - strip ANSI escape codes (in case any leaked through the backend)
  *   - drop blank/whitespace-only lines
@@ -125,36 +116,36 @@ export function runStatusBadge(status: string): {
   }
 }
 
-interface RunLogPollingArgs {
+interface RunTailPollingArgs {
   runId: string | null;
   active: boolean;
   intervalMs?: number;
 }
 
-export interface RunLogPollingState {
-  /** Raw lines (post-sanitization order). May be empty until the worker
-   *  writes the first milestone or while a non-existent log returns []. */
+export interface RunTailPollingState {
+  /** Lines in file order. May be empty until the worker writes its first
+   *  entry or while a non-existent file returns []. */
   lines: string[];
-  /** True for one render after the very first response, regardless of
-   *  whether it was empty — lets callers distinguish "loading" from "no
-   *  activity yet". */
+  /** True after the very first response, regardless of whether it was
+   *  empty, so callers can tell "loading" from "no activity yet". */
   hasLoadedOnce: boolean;
   truncated: boolean;
 }
 
+export type RunLogPollingState = RunTailPollingState;
+export type RunProgressPollingState = RunTailPollingState;
+
 /**
- * Poll `GET /runs/{id}/log` while `active`. Polling is cheaper than the
- * run-row poll because the endpoint reads only the file tail, so we tick
- * faster (2s vs 5s) — the user wants the activity feed to feel live.
- *
- * Stops polling on `runIsTerminal(status)` so a final failed/imported
- * panel keeps its last lines without spamming the backend.
+ * Follow one of a run's tail feeds (`fetchTail`): read it when the run
+ * changes, poll it every `intervalMs` while `active`, and read it once more
+ * when `active` turns false so the final lines are shown. All reads go
+ * through one chain, so two requests to the feed are never in flight at once.
+ * A failed read keeps the last lines; the activity panel is best-effort.
  */
-export function useRunLogPolling({
-  runId,
-  active,
-  intervalMs = RUN_LOG_POLL_INTERVAL_MS,
-}: RunLogPollingArgs): RunLogPollingState {
+function useRunTailPolling(
+  fetchTail: (runId: string) => Promise<{ lines: string[]; truncated: boolean }>,
+  { runId, active, intervalMs }: RunTailPollingArgs & { intervalMs: number },
+): RunTailPollingState {
   const [lines, setLines] = useState<string[]>([]);
   const [truncated, setTruncated] = useState(false);
   const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
@@ -168,28 +159,33 @@ export function useRunLogPolling({
 
   const currentRunId = useRef(runId);
   currentRunId.current = runId;
-  const load = useCallback(async () => {
-    if (!runId) return;
-    try {
-      const res = await getRunLog(runId);
-      // A reply for a run the page has since moved off is dropped.
-      if (currentRunId.current !== runId) return;
-      setLines(res.lines);
-      setTruncated(res.truncated);
-      setHasLoadedOnce(true);
-    } catch {
-      // Swallow polling errors — the activity panel is best-effort.
-    }
-  }, [runId]);
+  const chain = useRef<Promise<void>>(Promise.resolve());
+  const load = useCallback((): Promise<void> => {
+    if (!runId) return Promise.resolve();
+    const read = async () => {
+      try {
+        const res = await fetchTail(runId);
+        // A reply for a run the page has since moved off is dropped.
+        if (currentRunId.current !== runId) return;
+        setLines(res.lines);
+        setTruncated(res.truncated);
+        setHasLoadedOnce(true);
+      } catch {
+        // Keep the last lines.
+      }
+    };
+    chain.current = chain.current.then(read);
+    return chain.current;
+  }, [fetchTail, runId]);
 
-  // One read when the run changes, then repeats while `active`, never two at
-  // once.
-  // Also read once more when `active` flips, so the final lines are shown.
+  // While active the loop makes the first read itself; otherwise read once
+  // for the run and again when `active` turns false.
   useEffect(() => {
-    void load();
+    if (!active) void load();
   }, [load, active]);
   usePollWhile({
     active: !!runId && active,
+    immediate: true,
     key: runId,
     intervalMs,
     tick: load,
@@ -198,19 +194,17 @@ export function useRunLogPolling({
   return { lines, hasLoadedOnce, truncated };
 }
 
-interface RunProgressPollingArgs {
-  runId: string | null;
-  active: boolean;
-  intervalMs?: number;
-}
-
-export interface RunProgressPollingState {
-  /** User-facing progress lines from ``progress/progress.log``. Empty until
-   *  the worker writes its first event (or while a non-existent file
-   *  returns []). These are the lines the default UI prefers. */
-  lines: string[];
-  hasLoadedOnce: boolean;
-  truncated: boolean;
+/**
+ * Poll `GET /runs/{id}/log` while `active` (the caller's `runInProgress`).
+ * Polling is cheaper than the run-row poll because the endpoint reads only
+ * the file tail, so we tick faster (2s vs 5s) so the activity feed feels
+ * live. A finished run keeps its last lines without further requests.
+ */
+export function useRunLogPolling({
+  intervalMs = RUN_LOG_POLL_INTERVAL_MS,
+  ...args
+}: RunTailPollingArgs): RunLogPollingState {
+  return useRunTailPolling(getRunLog, { ...args, intervalMs });
 }
 
 /**
@@ -219,48 +213,10 @@ export interface RunProgressPollingState {
  * `Recent activity` panel displays.
  */
 export function useRunProgressPolling({
-  runId,
-  active,
   intervalMs = RUN_PROGRESS_POLL_INTERVAL_MS,
-}: RunProgressPollingArgs): RunProgressPollingState {
-  const [lines, setLines] = useState<string[]>([]);
-  const [truncated, setTruncated] = useState(false);
-  const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
-
-  useEffect(() => {
-    setLines([]);
-    setTruncated(false);
-    setHasLoadedOnce(false);
-  }, [runId]);
-
-  const currentRunId = useRef(runId);
-  currentRunId.current = runId;
-  const load = useCallback(async () => {
-    if (!runId) return;
-    try {
-      const res = await getRunProgress(runId);
-      if (currentRunId.current !== runId) return;
-      setLines(res.lines);
-      setTruncated(res.truncated);
-      setHasLoadedOnce(true);
-    } catch {
-      // Best-effort polling: the activity panel falls back to logs if
-      // this endpoint errors or is unreachable.
-    }
-  }, [runId]);
-
-  // Also read once more when `active` flips, so the final lines are shown.
-  useEffect(() => {
-    void load();
-  }, [load, active]);
-  usePollWhile({
-    active: !!runId && active,
-    key: runId,
-    intervalMs,
-    tick: load,
-  });
-
-  return { lines, hasLoadedOnce, truncated };
+  ...args
+}: RunTailPollingArgs): RunProgressPollingState {
+  return useRunTailPolling(getRunProgress, { ...args, intervalMs });
 }
 
 interface RunActivityPanelProps {
@@ -563,7 +519,6 @@ export function RunDetailPage() {
     );
   }
 
-  const badge = runStatusBadge(run.status);
   const heading = job
     ? `Resume tailoring run — ${job.title} — ${job.company}`
     : "Resume tailoring run";
@@ -575,6 +530,14 @@ export function RunDetailPage() {
       : notStarted
         ? "Not started"
         : runStatusLabel(run.status);
+
+  // The badge follows the same state as the status row, so it never says
+  // work is going on when it has stopped.
+  const badge = importFailed
+    ? { label: statusDisplay, variant: "failed" }
+    : notStarted
+      ? { label: statusDisplay, variant: "pending" }
+      : runStatusBadge(run.status);
 
   const showSpinner = inProgress || isImporting;
 

@@ -45,12 +45,21 @@ export function SidebarActivityCenter() {
   // Activity is best-effort: a failed fetch keeps the last known state
   // (or the empty summary on first load) instead of surfacing an error in
   // the nav rail.
-  const load = useCallback(() => {
-    return getActivity()
+  // A read that is still pending is shared with later callers, so the mount
+  // read and the poll never put two requests in flight.
+  const pending = useRef<Promise<void> | null>(null);
+  const load = useCallback((): Promise<void> => {
+    if (pending.current) return pending.current;
+    const read = getActivity()
       .then((data) => setActivity(data))
       .catch(() => {
         /* keep previous state — the activity center never blocks the app */
+      })
+      .finally(() => {
+        pending.current = null;
       });
+    pending.current = read;
+    return read;
   }, []);
 
   useEffect(() => {
