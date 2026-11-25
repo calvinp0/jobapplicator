@@ -695,8 +695,9 @@ response is `201` with the capture and `filled_in: true` (see
 dismissed capture. For an unconfirmed capture it applies the confirm body's
 edits, then looks for an existing `Job` by `(source_platform,
 external_job_id)` when the id is not blank, and by canonical URL otherwise
-or when the key finds nothing. When several match, the oldest by
-`created_at` (then `id`) is used. If one exists, the capture is set to
+or when the key finds nothing. When several match by key, the oldest by
+`created_at` (then `id`) is used; by URL, the first match of the lookup that
+`POST /captures` also uses, with no defined order among duplicates. If one exists, the capture is set to
 `user_confirmed = true` and that `Job` is returned with `201`. The `Job` is
 not modified and keeps its `created_from_capture_id`. This happens before the
 required-field check, so a capture without a description can be linked. If

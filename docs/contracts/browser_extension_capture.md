@@ -232,8 +232,9 @@ change. The popup shows its usual 2xx messages for this response.
 
 ### A posting the user dismissed
 
-When the only match is a dismissed software-filed capture, nothing is written
-and the dismissal is not undone. The response is `409`:
+When no live software-filed capture matches and a dismissed one does
+(unconfirmed hand captures of the posting do not change this), nothing is
+written and the dismissal is not undone. The response is `409`:
 
 ```json
 {

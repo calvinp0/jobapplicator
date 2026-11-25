@@ -270,6 +270,8 @@ def create_capture(
 
     # A hand capture of a posting that software already filed completes that
     # row instead of adding a second one (ADR-014 point 6).
+    capture: Optional[JobCapture] = None
+    filled_in = False
     candidates = _matching_captures(db, source_platform, external_job_id, canonical_url)
     if candidates and _find_existing_job(
         db, source_platform, external_job_id, canonical_url
@@ -287,20 +289,8 @@ def create_capture(
                 source_platform=source_platform,
                 external_job_id=external_job_id,
             )
-            db.flush()
-            auto_confirmed, job_id, job_reused = _apply_auto_confirm(db, capture)
-            db.commit()
-            db.refresh(capture)
-            return JobCaptureCreateResponse.model_validate(
-                {
-                    **JobCaptureRead.model_validate(capture).model_dump(),
-                    "job_id": job_id if job_id is not None else capture.job_id,
-                    "auto_confirmed": auto_confirmed,
-                    "job_reused": job_reused,
-                    "filled_in": True,
-                }
-            )
-        if software:
+            filled_in = True
+        elif software:
             # Only dismissed software-filed rows match: write nothing and do
             # not un-dismiss. ``detail`` is a plain string so the extension
             # popup shows it as the failure reason.
@@ -315,27 +305,28 @@ def create_capture(
                 },
             )
 
-    capture = JobCapture(
-        source_platform=source_platform,
-        capture_method=payload.capture_method,
-        external_url=canonical_url,
-        source_url=source_url,
-        canonical_url=canonical_url,
-        external_job_id=external_job_id,
-        company=payload.company,
-        title=payload.title,
-        location=payload.location,
-        description_text=payload.description_text or "",
-        application_method=payload.application_method,
-        raw_text=payload.raw_text,
-        page_title=payload.page_title,
-        page_text=payload.page_text,
-        selected_text=payload.selected_text,
-        diagnostics_json=diagnostics_json,
-        captured_at=payload.captured_at or datetime.now(timezone.utc),
-        user_confirmed=False,
-    )
-    db.add(capture)
+    if capture is None:
+        capture = JobCapture(
+            source_platform=source_platform,
+            capture_method=payload.capture_method,
+            external_url=canonical_url,
+            source_url=source_url,
+            canonical_url=canonical_url,
+            external_job_id=external_job_id,
+            company=payload.company,
+            title=payload.title,
+            location=payload.location,
+            description_text=payload.description_text or "",
+            application_method=payload.application_method,
+            raw_text=payload.raw_text,
+            page_title=payload.page_title,
+            page_text=payload.page_text,
+            selected_text=payload.selected_text,
+            diagnostics_json=diagnostics_json,
+            captured_at=payload.captured_at or datetime.now(timezone.utc),
+            user_confirmed=False,
+        )
+        db.add(capture)
     db.flush()
 
     auto_confirmed, job_id, job_reused = _apply_auto_confirm(db, capture)
@@ -349,7 +340,7 @@ def create_capture(
             "job_id": job_id if job_id is not None else capture.job_id,
             "auto_confirmed": auto_confirmed,
             "job_reused": job_reused,
-            "filled_in": False,
+            "filled_in": filled_in,
         }
     )
 
