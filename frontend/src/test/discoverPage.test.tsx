@@ -98,12 +98,14 @@ function makeBackend(
     sources?: DiscoverySource[];
     filters?: DiscoveryFilters;
     captures?: ReturnType<typeof capture>[];
+    runs?: ReturnType<typeof emptyRun>[];
   } = {},
 ) {
   const state = {
     sources: init.sources ?? [],
     filters: init.filters ?? { ...DEFAULT_FILTERS },
     captures: init.captures ?? [],
+    runs: init.runs ?? [],
   };
   const calls: Call[] = [];
   const overrides: Array<{ method: string; pattern: RegExp; handler: Handler }> =
@@ -168,6 +170,19 @@ function makeBackend(
       method: "POST",
       pattern: /^\/discovery\/run$/,
       handler: () => ({ status: 201, body: emptyRun() }),
+    },
+    {
+      method: "POST",
+      pattern: /^\/discovery\/alerts\/check$/,
+      handler: () => ({
+        status: 201,
+        body: emptyRun({ trigger: "alert_check" }),
+      }),
+    },
+    {
+      method: "GET",
+      pattern: /^\/discovery\/runs$/,
+      handler: () => ({ status: 200, body: state.runs }),
     },
     {
       method: "GET",
@@ -1239,5 +1254,464 @@ describe("overlapping requests", () => {
       within(inbox).queryByRole("button", { name: "Dismiss Senior Engineer at Example Corp" }),
     ).toBeNull();
     expect(backend.callsTo("POST", /\/captures\/cap-1\/dismiss$/)).toHaveLength(1);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Job-alert emails, source labels and run labels
+// ---------------------------------------------------------------------------
+
+function alertResult(over: Record<string, unknown> = {}) {
+  return {
+    source_id: null,
+    provider: "gmail_job_alert",
+    board_token: null,
+    company_name: "LinkedIn job alerts",
+    fetched: 3,
+    filtered_out: 0,
+    duplicate: 0,
+    created: 2,
+    over_limit: 0,
+    error_kind: null,
+    error: null,
+    skipped: 1,
+    ...over,
+  };
+}
+
+function alertRun(over: Record<string, unknown> = {}) {
+  return emptyRun({
+    id: "run-alert",
+    trigger: "alert_check",
+    source_results: [alertResult()],
+    totals: {
+      fetched: 3,
+      filtered_out: 0,
+      duplicate: 0,
+      created: 2,
+      over_limit: 0,
+      sources: 1,
+      errors: 0,
+    },
+    ...over,
+  });
+}
+
+function alertCapture(over: Record<string, unknown> = {}) {
+  return capture({
+    id: "cap-alert",
+    source_platform: "linkedin",
+    capture_method: "gmail_job_alert",
+    external_url: "https://www.linkedin.com/jobs/view/1234567890",
+    source_url: "https://www.linkedin.com/jobs/view/1234567890",
+    canonical_url: "https://www.linkedin.com/jobs/view/1234567890",
+    external_job_id: "1234567890",
+    company: null,
+    title: "Data Engineer",
+    location: null,
+    description_text: "",
+    ...over,
+  });
+}
+
+const CHECK = "Check job-alert emails";
+
+function runRegion() {
+  return screen.getByRole("region", { name: "Find new jobs" });
+}
+
+describe("check job-alert emails", () => {
+  it("shows a busy state, sends one request, then the summary and the new rows", async () => {
+    const { backend, user } = setup({ sources: [source()] });
+    const gate = deferred<Reply>();
+    backend.on("POST", /^\/discovery\/alerts\/check$/, () => gate.promise);
+    await ready();
+
+    const run = runRegion();
+    await user.click(within(run).getByRole("button", { name: CHECK }));
+
+    const busy = await within(run).findByRole("button", {
+      name: "Checking job-alert emails…",
+    });
+    expect(busy).toHaveAttribute("aria-disabled", "true");
+    expect(busy).toHaveFocus();
+    expect(run.querySelector('[aria-busy="true"]')).not.toBeNull();
+    expect(run.querySelector('[aria-busy="true"] [role="status"]')).toBeNull();
+    expect(
+      within(run).getByText(/reading job-alert emails in gmail/i),
+    ).toBeInTheDocument();
+    // Both actions are unavailable, and neither sends a request.
+    expect(
+      within(run).getByRole("button", { name: "Find new jobs" }),
+    ).toHaveAttribute("aria-disabled", "true");
+    await user.click(busy);
+    await user.click(within(run).getByRole("button", { name: "Find new jobs" }));
+    expect(backend.callsTo("POST", /\/discovery\/run$/)).toHaveLength(0);
+    expect(backend.callsTo("POST", /\/discovery\/alerts\/check$/)).toHaveLength(1);
+    expect(backend.callsTo("POST", /\/discovery\/alerts\/check$/)[0].body).toBeUndefined();
+
+    backend.state.captures = [alertCapture()];
+    const capturesBefore = backend.callsTo("GET", /^\/captures$/).length;
+    const runsBefore = backend.callsTo("GET", /\/discovery\/runs$/).length;
+    gate.resolve({ status: 201, body: alertRun() });
+
+    expect(
+      await within(run).findByText(
+        "Found 2 new jobs in job-alert emails; 1 job link had no title and was skipped.",
+      ),
+    ).toBeInTheDocument();
+    await waitFor(() => {
+      expect(backend.callsTo("GET", /^\/captures$/)).toHaveLength(capturesBefore + 1);
+      expect(backend.callsTo("GET", /\/discovery\/runs$/)).toHaveLength(runsBefore + 1);
+    });
+    const inbox = screen.getByRole("region", { name: "Jobs to review" });
+    expect(await within(inbox).findByText("Data Engineer")).toBeInTheDocument();
+    expect(within(inbox).getByText("Job alert email")).toBeInTheDocument();
+    expect(within(run).getByRole("button", { name: CHECK })).not.toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    expect(within(run).getByRole("button", { name: "Find new jobs" })).not.toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+  });
+
+  it("leaves the skipped count out of the summary when nothing was skipped", async () => {
+    const { backend, user } = setup({ sources: [source()] });
+    backend.on("POST", /^\/discovery\/alerts\/check$/, () => ({
+      status: 201,
+      body: alertRun({
+        source_results: [alertResult({ skipped: 0, created: 1 })],
+        totals: { ...alertRun().totals, created: 1 },
+      }),
+    }));
+    await ready();
+    await user.click(screen.getByRole("button", { name: CHECK }));
+    expect(
+      await within(runRegion()).findByText("Found 1 new job in job-alert emails."),
+    ).toBeInTheDocument();
+  });
+
+  it("is unavailable while a board run is in flight", async () => {
+    const { backend, user } = setup({ sources: [source()] });
+    const gate = deferred<Reply>();
+    backend.on("POST", /^\/discovery\/run$/, () => gate.promise);
+    await ready();
+    const run = runRegion();
+    await user.click(within(run).getByRole("button", { name: "Find new jobs" }));
+    await within(run).findByRole("button", { name: /finding new jobs/i });
+    const check = within(run).getByRole("button", { name: CHECK });
+    expect(check).toHaveAttribute("aria-disabled", "true");
+    await user.click(check);
+    expect(backend.callsTo("POST", /\/discovery\/alerts\/check$/)).toHaveLength(0);
+    gate.resolve({ status: 201, body: emptyRun() });
+    await waitFor(() =>
+      expect(within(run).getByRole("button", { name: CHECK })).not.toHaveAttribute(
+        "aria-disabled",
+        "true",
+      ),
+    );
+  });
+
+  it("works with no boards on the watchlist", async () => {
+    const { backend, user } = setup();
+    await ready();
+    const run = runRegion();
+    expect(within(run).getByRole("button", { name: CHECK })).not.toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    expect(within(run).getByRole("button", { name: "Find new jobs" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    await user.click(within(run).getByRole("button", { name: CHECK }));
+    await waitFor(() =>
+      expect(backend.callsTo("POST", /\/discovery\/alerts\/check$/)).toHaveLength(1),
+    );
+  });
+
+  it("links to Settings when Gmail is not connected", async () => {
+    const { backend, user } = setup({ sources: [source()] });
+    backend.on("POST", /^\/discovery\/alerts\/check$/, () => ({
+      status: 409,
+      body: {
+        detail: {
+          message: "Gmail is not connected. Connect Gmail in Settings before checking job alerts.",
+        },
+      },
+    }));
+    await ready();
+    await user.click(screen.getByRole("button", { name: CHECK }));
+    const alert = await within(runRegion()).findByRole("alert");
+    expect(alert).toHaveTextContent(/gmail is not connected/i);
+    expect(within(alert).getByRole("link", { name: /connect gmail in settings/i })).toHaveAttribute(
+      "href",
+      "/settings",
+    );
+    expect(within(runRegion()).getByRole("button", { name: CHECK })).not.toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+  });
+
+  it("tells a not-configured Gmail from a not-connected one by its fields", async () => {
+    const { backend, user } = setup({ sources: [source()] });
+    // The message is deliberately neutral: only the `missing` field tells.
+    backend.on("POST", /^\/discovery\/alerts\/check$/, () => ({
+      status: 409,
+      body: { detail: { message: "Not ready.", missing: ["EXAMPLE_CLIENT_ID"] } },
+    }));
+    await ready();
+    await user.click(screen.getByRole("button", { name: CHECK }));
+    const alert = await within(runRegion()).findByRole("alert");
+    expect(alert).toHaveTextContent(/gmail is not set up/i);
+    expect(alert).not.toHaveTextContent(/not connected/i);
+    expect(within(alert).getByRole("link", { name: /set up gmail in settings/i })).toHaveAttribute(
+      "href",
+      "/settings",
+    );
+  });
+
+  it("shows the in-progress message without a Settings link", async () => {
+    const { backend, user } = setup({ sources: [source()] });
+    backend.on("POST", /^\/discovery\/alerts\/check$/, () => ({
+      status: 409,
+      body: {
+        detail: { message: "A discovery run is already in progress", run_id: "run-9" },
+      },
+    }));
+    await ready();
+    await user.click(screen.getByRole("button", { name: CHECK }));
+    const alert = await within(runRegion()).findByRole("alert");
+    expect(alert).toHaveTextContent("A discovery run is already in progress");
+    expect(within(alert).queryByRole("link")).toBeNull();
+  });
+
+  it.each([
+    ["Find new jobs", /^\/discovery\/run$/],
+    [CHECK, /^\/discovery\/alerts\/check$/],
+  ])("shows a plain sentence when the server cannot be reached (%s)", async (name, pattern) => {
+    const { backend, user } = setup({ sources: [source()] });
+    backend.on("POST", pattern, () => {
+      throw new TypeError("Failed to fetch");
+    });
+    await ready();
+    await user.click(screen.getByRole("button", { name }));
+    const alert = await within(runRegion()).findByRole("alert");
+    expect(alert).toHaveTextContent(/could not reach/i);
+    expect(screen.queryByText(/failed to fetch/i)).toBeNull();
+    expect(within(runRegion()).getByRole("button", { name })).not.toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+  });
+
+  it("shows a stopped-early alert for a failed check and never prints null", async () => {
+    const { backend, user } = setup({ sources: [source()] });
+    backend.on("POST", /^\/discovery\/alerts\/check$/, () => ({
+      status: 201,
+      body: alertRun({ status: "failed", source_results: [] }),
+    }));
+    await ready();
+    await user.click(screen.getByRole("button", { name: CHECK }));
+    const alert = await within(runRegion()).findByRole("alert");
+    expect(alert).toHaveTextContent(/check stopped early/i);
+    expect(document.body).not.toHaveTextContent(/null/);
+  });
+
+  it("labels an alert result by its source, with no board token and the skipped count", async () => {
+    const { backend, user } = setup({ sources: [source()] });
+    backend.on("POST", /^\/discovery\/alerts\/check$/, () => ({
+      status: 201,
+      body: alertRun(),
+    }));
+    await ready();
+    await user.click(screen.getByRole("button", { name: CHECK }));
+    const run = runRegion();
+    const table = await within(run).findByRole("table");
+    expect(within(run).getByRole("region", { name: "Results by source" })).toContainElement(table);
+    expect(
+      within(table).getAllByRole("columnheader").map((h) => h.textContent)[0],
+    ).toBe("Source");
+    const row = within(table).getByRole("row", { name: /linkedin job alerts/i });
+    expect(row).toHaveTextContent("Job alert email");
+    expect(row).toHaveTextContent(/skipped/i);
+    expect(row).toHaveTextContent("1");
+    expect(table).not.toHaveTextContent(/null|·\s*$/);
+  });
+
+  it("keeps the board headings for a board run", async () => {
+    const { backend, user } = setup({ sources: [source()] });
+    backend.on("POST", /^\/discovery\/run$/, () => ({
+      status: 201,
+      body: emptyRun({
+        source_results: [
+          {
+            source_id: "src-1",
+            provider: "greenhouse",
+            board_token: "example-co",
+            company_name: "Example Corp",
+            fetched: 1,
+            filtered_out: 0,
+            duplicate: 0,
+            created: 1,
+            over_limit: 0,
+            error_kind: null,
+            error: null,
+          },
+        ],
+      }),
+    }));
+    await ready();
+    await user.click(screen.getByRole("button", { name: "Find new jobs" }));
+    const table = await within(runRegion()).findByRole("table");
+    expect(within(runRegion()).getByRole("region", { name: "Results by board" })).toBeInTheDocument();
+    expect(within(table).getByRole("row", { name: /example corp/i })).toHaveTextContent(
+      "Greenhouse · example-co",
+    );
+    expect(table).not.toHaveTextContent(/skipped/i);
+  });
+});
+
+describe("inbox sources", () => {
+  it("lists the three software-filed methods with a source label and no hand captures", async () => {
+    setup({
+      sources: [source()],
+      captures: [
+        capture({ id: "board", title: "Board Role", captured_at: "2025-03-01T10:00:00Z" }),
+        alertCapture({ id: "alert", title: "Alert Role", captured_at: "2025-03-01T11:00:00Z" }),
+        capture({
+          id: "import",
+          title: "Platform Engineer",
+          capture_method: "operator_import",
+          captured_at: "2025-03-01T12:00:00Z",
+        }),
+        capture({
+          id: "ext",
+          title: "Extension Role",
+          capture_method: "browser_extension_current_page",
+        }),
+      ],
+    });
+    await ready();
+    const inbox = screen.getByRole("region", { name: "Jobs to review" });
+    const items = within(inbox).getAllByRole("listitem");
+    expect(items).toHaveLength(3);
+    expect(items[0]).toHaveTextContent("Platform Engineer");
+    expect(within(items[0]).getByText("Imported")).toHaveClass("discover-source-tag");
+    expect(items[1]).toHaveTextContent("Alert Role");
+    expect(within(items[1]).getByText("Job alert email")).toHaveClass(
+      "discover-source-tag",
+    );
+    expect(items[2]).toHaveTextContent("Board Role");
+    expect(within(items[2]).getByText("Watched board")).toHaveClass(
+      "discover-source-tag",
+    );
+    expect(items[0]).toHaveTextContent("Source: Imported");
+    expect(within(inbox).queryByText("Extension Role")).toBeNull();
+  });
+
+  it("renders an alert posting with no company, location or description cleanly", async () => {
+    setup({ sources: [source()], captures: [alertCapture()] });
+    await ready();
+    const row = within(screen.getByRole("region", { name: "Jobs to review" })).getAllByRole(
+      "listitem",
+    )[0];
+    expect(row).toHaveTextContent("Data Engineer");
+    expect(row).toHaveTextContent("Company not given");
+    expect(row).toHaveTextContent("Location not given");
+    expect(row).toHaveTextContent(/browser extension/i);
+    expect(row).not.toHaveTextContent(/null|undefined/);
+    const open = within(row).getByRole("link", { name: /open posting/i });
+    expect(open).toHaveAttribute("href", "https://www.linkedin.com/jobs/view/1234567890");
+    expect(open).toHaveAttribute("target", "_blank");
+    expect(open).toHaveAttribute("rel", "noopener noreferrer");
+    expect(within(row).queryByRole("link", { name: /view posting/i })).toBeNull();
+    expect(within(row).getByRole("link", { name: /add a description/i })).toHaveAttribute(
+      "href",
+      "/captures/cap-alert",
+    );
+  });
+
+  it("does not link a posting whose URLs are not http(s)", async () => {
+    setup({
+      sources: [source()],
+      captures: [
+        alertCapture({
+          external_url: "javascript:alert(1)",
+          source_url: "ftp://example.com/job",
+          canonical_url: "javascript:alert(1)",
+        }),
+      ],
+    });
+    await ready();
+    const row = within(screen.getByRole("region", { name: "Jobs to review" })).getAllByRole(
+      "listitem",
+    )[0];
+    expect(within(row).queryByRole("link", { name: /open posting|view posting/i })).toBeNull();
+    expect(within(row).getByRole("link", { name: /add a description/i })).toBeInTheDocument();
+  });
+
+  it("still lists alert rows when no board is on the watchlist", async () => {
+    setup({ captures: [alertCapture()] });
+    await ready();
+    expect(screen.getByText("Data Engineer")).toBeInTheDocument();
+  });
+
+  it("mentions the alert check in the empty inbox", async () => {
+    setup();
+    await ready();
+    const inbox = screen.getByRole("region", { name: "Jobs to review" });
+    expect(within(inbox).getByText(/check job-alert emails/i)).toBeInTheDocument();
+    expect(within(inbox).getByText(/add a company board/i)).toBeInTheDocument();
+  });
+});
+
+describe("recent runs", () => {
+  it("labels each run by its trigger, with its status in words", async () => {
+    setup({
+      sources: [source()],
+      runs: [
+        emptyRun({ id: "r1", trigger: "alert_check", started_at: "2025-03-04T10:00:00Z" }),
+        emptyRun({ id: "r2", trigger: "import", started_at: "2025-03-03T10:00:00Z" }),
+        emptyRun({
+          id: "r3",
+          trigger: "scheduled",
+          status: "failed",
+          started_at: "2025-03-02T10:00:00Z",
+        }),
+        emptyRun({ id: "r4", trigger: "manual", started_at: "2025-03-01T10:00:00Z" }),
+      ],
+    });
+    await ready();
+    const recent = within(runRegion()).getByRole("list", { name: "Recent runs" });
+    const items = within(recent).getAllByRole("listitem");
+    expect(items).toHaveLength(4);
+    expect(items[0]).toHaveTextContent("Job-alert check");
+    expect(items[1]).toHaveTextContent("Import");
+    expect(items[2]).toHaveTextContent("Scheduled board check");
+    expect(items[2]).toHaveTextContent(/stopped early/i);
+    expect(items[3]).toHaveTextContent("Board check");
+    expect(items[3]).toHaveTextContent(/completed/i);
+    expect(recent).not.toHaveTextContent(/null/);
+  });
+
+  it("offers a retry when the history cannot be loaded", async () => {
+    const { backend, user } = setup({ sources: [source()] }, (b) =>
+      b.on("GET", /\/discovery\/runs$/, () => ({
+        status: 500,
+        body: { detail: "Database is busy" },
+      })),
+    );
+    await ready();
+    expect(within(runRegion()).getByRole("alert")).toHaveTextContent(/could not load recent runs/i);
+    const before = backend.callsTo("GET", /\/discovery\/runs$/).length;
+    await user.click(within(runRegion()).getByRole("button", { name: /reload recent runs/i }));
+    expect(within(runRegion()).getByRole("heading", { name: "Recent runs" })).toHaveFocus();
+    await waitFor(() =>
+      expect(backend.callsTo("GET", /\/discovery\/runs$/)).toHaveLength(before + 1),
+    );
   });
 });

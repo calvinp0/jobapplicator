@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
-import { listCaptures, listDiscoverySources } from "../api";
-import type { DiscoverySource, JobCapture } from "../api";
+import { listCaptures, listDiscoveryRuns, listDiscoverySources } from "../api";
+import type { DiscoveryRun, DiscoverySource, JobCapture } from "../api";
 import {
   FiltersSection,
   InboxSection,
@@ -59,18 +59,23 @@ function useLatestList<T>(fetchRows: () => Promise<T[]>) {
   return { rows, error, load, change };
 }
 
+const fetchRecentRuns = () => listDiscoveryRuns();
+
 export function DiscoverPage() {
   const sourcesList = useLatestList<DiscoverySource>(listDiscoverySources);
   const capturesList = useLatestList<JobCapture>(listCaptures);
+  const runsList = useLatestList<DiscoveryRun>(fetchRecentRuns);
   const { rows: sources, load: loadSources } = sourcesList;
   const { load: loadCaptures } = capturesList;
+  const { load: loadRuns } = runsList;
 
-  // After a run: last-checked times and errors on the boards, and the new
-  // postings in the inbox.
+  // After a run: last-checked times and errors on the boards, the new
+  // postings in the inbox and the run history.
   const refresh = useCallback(() => {
     void loadSources();
     void loadCaptures();
-  }, [loadSources, loadCaptures]);
+    void loadRuns();
+  }, [loadSources, loadCaptures, loadRuns]);
 
   return (
     <div className="discover-page">
@@ -88,6 +93,11 @@ export function DiscoverPage() {
       <RunSection
         sources={sources}
         sourcesError={sourcesList.error}
+        recentRuns={{
+          runs: runsList.rows,
+          error: runsList.error,
+          onRetry: () => void loadRuns(),
+        }}
         onCompleted={refresh}
       />
       <InboxSection

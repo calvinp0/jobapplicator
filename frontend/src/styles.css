@@ -5175,14 +5175,18 @@ fieldset.field legend {
   font-size: 13px;
 }
 
-.fit-tag {
+.fit-tag,
+.discover-source-tag {
   display: inline-block;
-  padding: 1px 8px;
   border: 1px solid var(--border-strong);
   border-radius: 999px;
+  color: var(--text-muted);
+}
+
+.fit-tag {
+  padding: 1px 8px;
   font-size: 11px;
   font-weight: 600;
-  color: var(--text-muted);
 }
 
 .fit-dealbreakers {
@@ -5225,4 +5229,31 @@ fieldset.field legend {
   .jobs-table {
     min-width: 520px;
   }
+}
+
+.discover-source-tag {
+  padding: 0 var(--space-2);
+  background: var(--surface-muted);
+  font-size: 0.8125rem;
+}
+
+.discover-recent-runs {
+  margin-top: var(--space-4);
+}
+
+.discover-subheading {
+  margin: 0 0 var(--space-1);
+  font-size: inherit;
+  font-weight: 600;
+}
+
+.discover-run-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.discover-run {
+  padding: var(--space-1) 0;
+  overflow-wrap: anywhere;
 }

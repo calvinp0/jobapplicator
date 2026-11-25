@@ -1,33 +1,48 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { runDiscovery } from "../../api";
+import { Link } from "react-router-dom";
+import { checkJobAlerts, runDiscovery } from "../../api";
 import type { DiscoveryRun, DiscoverySource } from "../../api";
-import { extractApiDetail } from "../../lib/api-errors";
 import { Button, StatusBadge } from "../ui";
 import { DiscoverSection } from "./DiscoverSection";
+import { RecentRuns } from "./RecentRuns";
+import type { RecentRunsState } from "./RecentRuns";
 import {
+  discoveryActionError,
   enabledSources,
   errorKindLabel,
+  isBoardRun,
   isErrored,
   plural,
-  providerLabel,
+  resultSourceMeta,
   runSummaryText,
+  alertCheckSummaryText,
 } from "./discoverModel";
+import type { DiscoveryAction, DiscoveryActionError } from "./discoverModel";
 
 interface RunSectionProps {
   sources: DiscoverySource[] | null;
   /** Why the boards could not be loaded, when they could not. */
   sourcesError: string | null;
-  /** Called after a run so the page can reload boards and the inbox. */
+  /** The latest runs of every kind, for the history under the actions. */
+  recentRuns: RecentRunsState;
+  /** Called after a run so the page can reload boards, the inbox and the history. */
   onCompleted: () => void;
 }
 
-export function RunSection({ sources, sourcesError, onCompleted }: RunSectionProps) {
+export function RunSection({
+  sources,
+  sourcesError,
+  recentRuns,
+  onCompleted,
+}: RunSectionProps) {
   const ids = useId();
   const hintId = `${ids}-hint`;
   const captionId = `${ids}-caption`;
-  const [busy, setBusy] = useState(false);
+  // Only one action runs at a time: the server allows one run, and both
+  // buttons wait for it.
+  const [busy, setBusy] = useState<DiscoveryAction | null>(null);
   const [run, setRun] = useState<DiscoveryRun | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<DiscoveryActionError | null>(null);
   const [status, setStatus] = useState("");
   const mounted = useRef(true);
 
@@ -49,51 +64,87 @@ export function RunSection({ sources, sourcesError, onCompleted }: RunSectionPro
         : enabledCount === 0
           ? "All boards are paused. Turn one on to find new jobs."
           : null;
-  const canRun = unavailableReason === null && !busy;
+  const canRun = unavailableReason === null && busy === null;
+  const canCheckAlerts = busy === null;
 
-  async function handleRun() {
-    if (!canRun) return;
-    setBusy(true);
+  async function start(
+    action: DiscoveryAction,
+    waiting: string,
+    send: () => Promise<DiscoveryRun>,
+    summarize: (result: DiscoveryRun) => string,
+    failedText: string,
+  ) {
+    setBusy(action);
     setError(null);
     setRun(null);
-    setStatus(`Checking ${plural(enabledCount, "board")}. This can take a minute.`);
+    setStatus(waiting);
     try {
       // The server finishes the whole run before it answers. Leaving the page
       // does not stop it; the postings are in the inbox on the next visit.
-      const result = await runDiscovery();
+      const result = await send();
       if (!mounted.current) return;
       if (result.status === "failed") {
-        setError(
-          "The run stopped early. Some boards may not have been checked. Try again in a moment.",
-        );
+        setError({ text: failedText });
         setStatus("");
         if (result.source_results.length > 0) setRun(result);
       } else {
         setRun(result);
-        setStatus(runSummaryText(result.totals));
+        setStatus(summarize(result));
       }
       onCompleted();
     } catch (err: unknown) {
       if (!mounted.current) return;
-      setError(extractApiDetail(err));
+      setError(discoveryActionError(err, action));
       setStatus("");
     } finally {
-      if (mounted.current) setBusy(false);
+      if (mounted.current) setBusy(null);
     }
   }
+
+  function handleRun() {
+    if (!canRun) return;
+    void start(
+      "boards",
+      `Checking ${plural(enabledCount, "board")}. This can take a minute.`,
+      () => runDiscovery(),
+      (result) => runSummaryText(result.totals),
+      "The run stopped early. Some boards may not have been checked. Try again in a moment.",
+    );
+  }
+
+  function handleCheckAlerts() {
+    if (!canCheckAlerts) return;
+    void start(
+      "alerts",
+      "Reading job-alert emails in Gmail. This can take a minute.",
+      () => checkJobAlerts(),
+      alertCheckSummaryText,
+      "The check stopped early. Gmail could not be read, so nothing was filed. Try again in a moment.",
+    );
+  }
+
+  const boardRun = run ? isBoardRun(run) : true;
+  const sourceColumn = boardRun ? "Board" : "Source";
 
   return (
     <DiscoverSection
       title="Find new jobs"
-      description="Check every board that is switched on and file what passes your filters for review."
+      description="Check every board that is switched on, or read your job-alert emails, and file what passes for review."
     >
       <div className="discover-form-actions" aria-busy={busy ? "true" : undefined}>
         <Button
           aria-disabled={canRun ? undefined : "true"}
           aria-describedby={unavailableReason ? hintId : undefined}
-          onClick={() => void handleRun()}
+          onClick={handleRun}
         >
-          {busy ? "Finding new jobs…" : "Find new jobs"}
+          {busy === "boards" ? "Finding new jobs…" : "Find new jobs"}
+        </Button>
+        <Button
+          variant="secondary"
+          aria-disabled={canCheckAlerts ? undefined : "true"}
+          onClick={handleCheckAlerts}
+        >
+          {busy === "alerts" ? "Checking job-alert emails…" : "Check job-alert emails"}
         </Button>
       </div>
       {unavailableReason ? (
@@ -106,7 +157,13 @@ export function RunSection({ sources, sourcesError, onCompleted }: RunSectionPro
       </p>
       {error ? (
         <p role="alert" className="error">
-          {error}
+          {error.text}
+          {error.settingsLink ? (
+            <>
+              {" "}
+              <Link to={error.settingsLink.to}>{error.settingsLink.label}</Link>
+            </>
+          ) : null}
         </p>
       ) : null}
 
@@ -118,10 +175,12 @@ export function RunSection({ sources, sourcesError, onCompleted }: RunSectionPro
           tabIndex={0}
         >
           <table className="discover-table">
-            <caption id={captionId}>Results by board</caption>
+            <caption id={captionId}>
+              {boardRun ? "Results by board" : "Results by source"}
+            </caption>
             <thead>
               <tr>
-                <th scope="col">Board</th>
+                <th scope="col">{sourceColumn}</th>
                 <th scope="col">Found</th>
                 <th scope="col">Filtered out</th>
                 <th scope="col">Already seen</th>
@@ -131,12 +190,12 @@ export function RunSection({ sources, sourcesError, onCompleted }: RunSectionPro
               </tr>
             </thead>
             <tbody>
-              {run.source_results.map((r) => (
-                <tr key={r.source_id}>
+              {run.source_results.map((r, i) => (
+                <tr key={r.source_id ?? `${r.provider}-${i}`}>
                   <th scope="row">
                     {r.company_name}
                     <span className="discover-row-meta">
-                      {providerLabel(r.provider)} · {r.board_token}
+                      {resultSourceMeta(r)}
                     </span>
                   </th>
                   <td>{r.fetched}</td>
@@ -157,6 +216,11 @@ export function RunSection({ sources, sourcesError, onCompleted }: RunSectionPro
                     ) : (
                       "Checked"
                     )}
+                    {typeof r.skipped === "number" ? (
+                      <span className="discover-row-meta">
+                        Skipped (no title): {r.skipped}
+                      </span>
+                    ) : null}
                   </td>
                 </tr>
               ))}
@@ -179,6 +243,7 @@ export function RunSection({ sources, sourcesError, onCompleted }: RunSectionPro
           </table>
         </div>
       ) : null}
+      <RecentRuns {...recentRuns} />
     </DiscoverSection>
   );
 }

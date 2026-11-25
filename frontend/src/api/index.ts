@@ -12,11 +12,13 @@ import type {
   ApplicationEvent,
   ApplicationEventCreate,
   ClaudeRun,
+  DiscoveryCaptureMethod,
   DiscoveryErrorKind,
   DiscoveryFilters,
   DiscoveryProvider,
   DiscoveryRun,
   DiscoveryRunTotals,
+  DiscoveryRunTrigger,
   DiscoverySource,
   DiscoverySourceCreate,
   DiscoverySourceResult,
@@ -104,11 +106,13 @@ export type {
   ApplicationEvent,
   ApplicationEventCreate,
   ClaudeRun,
+  DiscoveryCaptureMethod,
   DiscoveryErrorKind,
   DiscoveryFilters,
   DiscoveryProvider,
   DiscoveryRun,
   DiscoveryRunTotals,
+  DiscoveryRunTrigger,
   DiscoverySource,
   DiscoverySourceCreate,
   DiscoverySourceResult,
@@ -260,6 +264,21 @@ export function runDiscovery(sourceIds?: string[]): Promise<DiscoveryRun> {
     method: "POST",
     body: sourceIds ? { source_ids: sourceIds } : undefined,
   });
+}
+
+/**
+ * Read the LinkedIn job-alert emails in Gmail (read-only) and file their
+ * postings. The server finishes the check before it answers with 201 and a
+ * run whose status is `completed` or `failed`. It answers 409 while another
+ * run is in progress, or when Gmail is not configured or not connected.
+ */
+export function checkJobAlerts(): Promise<DiscoveryRun> {
+  return apiRequest("/discovery/alerts/check", { method: "POST" });
+}
+
+/** The latest discovery runs of every kind, newest first. */
+export function listDiscoveryRuns(limit = 5): Promise<DiscoveryRun[]> {
+  return apiRequest(`/discovery/runs?limit=${limit}`);
 }
 
 export function listJobs(options: { sort?: "fit" } = {}): Promise<Job[]> {

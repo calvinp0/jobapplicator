@@ -1,13 +1,33 @@
+import { ApiError } from "../../api";
 import type {
+  DiscoveryCaptureMethod,
   DiscoveryProvider,
+  DiscoveryRun,
+  DiscoveryRunTrigger,
   DiscoverySource,
   DiscoverySourceResult,
   JobCapture,
 } from "../../api";
+import { extractApiDetail } from "../../lib/api-errors";
 import { parseTimestamp } from "../../lib/workflow";
 
-/** The `capture_method` the discovery run stamps on the captures it files. */
-export const DISCOVERED_METHOD = "ats_board_poll";
+/** The `capture_method` values software files into the Discover inbox. */
+export const DISCOVERED_METHODS: readonly DiscoveryCaptureMethod[] = [
+  "ats_board_poll",
+  "gmail_job_alert",
+  "operator_import",
+];
+
+const SOURCE_LABELS: Record<DiscoveryCaptureMethod, string> = {
+  ats_board_poll: "Watched board",
+  gmail_job_alert: "Job alert email",
+  operator_import: "Imported",
+};
+
+/** Where a posting came from, from its `capture_method`. */
+export function sourceLabel(method: string): string {
+  return SOURCE_LABELS[method as DiscoveryCaptureMethod] ?? "Other source";
+}
 
 function capturedTime(capture: JobCapture): number {
   const parsed = parseTimestamp(capture.captured_at ?? capture.created_at);
@@ -15,14 +35,15 @@ function capturedTime(capture: JobCapture): number {
 }
 
 /**
- * Captures a discovery run filed that still wait for a decision: unconfirmed
- * and not dismissed, newest first.
+ * Captures that software filed (a board run, an alert check or an import) and
+ * that still wait for a decision: unconfirmed and not dismissed, newest first.
+ * Captures made by hand are not listed.
  */
 export function discoveredInbox(captures: JobCapture[]): JobCapture[] {
   return captures
     .filter(
       (c) =>
-        c.capture_method === DISCOVERED_METHOD &&
+        (DISCOVERED_METHODS as readonly string[]).includes(c.capture_method) &&
         !c.user_confirmed &&
         !c.dismissed_at,
     )
@@ -47,8 +68,57 @@ const PROVIDER_LABELS: Record<DiscoveryProvider, string> = {
   ashby: "Ashby",
 };
 
+/** Board providers by name; the two capture-method providers by their source. */
 export function providerLabel(provider: string): string {
-  return PROVIDER_LABELS[provider as DiscoveryProvider] ?? provider;
+  return (
+    PROVIDER_LABELS[provider as DiscoveryProvider] ??
+    SOURCE_LABELS[provider as DiscoveryCaptureMethod] ??
+    provider
+  );
+}
+
+const TRIGGER_LABELS: Record<DiscoveryRunTrigger, string> = {
+  manual: "Board check",
+  scheduled: "Scheduled board check",
+  import: "Import",
+  alert_check: "Job-alert check",
+};
+
+/** What started a run, in words. */
+export function triggerLabel(trigger: string): string {
+  return TRIGGER_LABELS[trigger as DiscoveryRunTrigger] ?? "Run";
+}
+
+/** Whether a run polled watched boards, as opposed to an alert check or import. */
+export function isBoardRun(run: Pick<DiscoveryRun, "trigger">): boolean {
+  return run.trigger === "manual" || run.trigger === "scheduled";
+}
+
+const RUN_STATUS_LABELS: Record<DiscoveryRun["status"], string> = {
+  running: "Running",
+  completed: "Completed",
+  failed: "Stopped early",
+};
+
+export function discoveryRunStatusLabel(status: string): string {
+  return RUN_STATUS_LABELS[status as DiscoveryRun["status"]] ?? status;
+}
+
+/** The skipped count of an alert check, or null when the run has none. */
+export function runSkipped(run: Pick<DiscoveryRun, "source_results">): number | null {
+  let total: number | null = null;
+  for (const result of run.source_results) {
+    if (typeof result.skipped === "number") {
+      total = (total ?? 0) + result.skipped;
+    }
+  }
+  return total;
+}
+
+/** Provider and token of a board, or only the source of an alert or import. */
+export function resultSourceMeta(result: DiscoverySourceResult): string {
+  const provider = providerLabel(result.provider);
+  return result.board_token ? `${provider} · ${result.board_token}` : provider;
 }
 
 const ERROR_KIND_LABELS: Record<string, string> = {
@@ -86,6 +156,68 @@ export function runSummaryText(totals: {
       ? "1 board had an error"
       : `${totals.errors} boards had errors`;
   return `${found}; ${errors}.`;
+}
+
+/** The sentence announced when an alert check finishes. */
+export function alertCheckSummaryText(run: DiscoveryRun): string {
+  const found = `Found ${plural(run.totals.created, "new job")} in job-alert emails`;
+  const skipped = runSkipped(run);
+  if (!skipped) return `${found}.`;
+  const had =
+    skipped === 1
+      ? "1 job link had no title and was skipped"
+      : `${skipped} job links had no title and were skipped`;
+  return `${found}; ${had}.`;
+}
+
+/** What a person can start from the Discover page. */
+export type DiscoveryAction = "boards" | "alerts";
+
+export interface DiscoveryActionError {
+  text: string;
+  /** Where in the app the person can fix it, when there is such a place. */
+  settingsLink?: { to: string; label: string };
+}
+
+export const UNREACHABLE_MESSAGE =
+  "Could not reach the JobApplicator server. Check that it is running, then try again.";
+
+function detailOf(err: ApiError): Record<string, unknown> | null {
+  const body = err.body;
+  if (!body || typeof body !== "object" || !("detail" in body)) return null;
+  const detail = (body as { detail: unknown }).detail;
+  return detail && typeof detail === "object" && !Array.isArray(detail)
+    ? (detail as Record<string, unknown>)
+    : null;
+}
+
+/**
+ * What to show when starting a run fails. A request that never got an answer
+ * gets a plain sentence rather than the browser's own text. For the alert
+ * check, a 409 is a busy server when its detail has `run_id`, Gmail that is
+ * not configured when it has `missing`, and otherwise Gmail that is not
+ * connected.
+ */
+export function discoveryActionError(
+  err: unknown,
+  action: DiscoveryAction,
+): DiscoveryActionError {
+  if (!(err instanceof ApiError)) return { text: UNREACHABLE_MESSAGE };
+  if (action === "alerts" && err.status === 409) {
+    const detail = detailOf(err);
+    if (detail && "run_id" in detail) return { text: extractApiDetail(err) };
+    if (detail && "missing" in detail) {
+      return {
+        text: "Gmail is not set up yet.",
+        settingsLink: { to: "/settings", label: "Set up Gmail in Settings" },
+      };
+    }
+    return {
+      text: "Gmail is not connected.",
+      settingsLink: { to: "/settings", label: "Connect Gmail in Settings" },
+    };
+  }
+  return { text: extractApiDetail(err) };
 }
 
 /** Name of a posting for accessible labels: "Senior Engineer at Example Corp". */

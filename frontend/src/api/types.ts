@@ -1168,10 +1168,26 @@ export type DiscoveryErrorKind =
   | "bad_payload"
   | "invalid_source";
 
+/** What started a run. Board runs are manual or scheduled. */
+export type DiscoveryRunTrigger =
+  | "manual"
+  | "scheduled"
+  | "import"
+  | "alert_check";
+
+/** The `capture_method` values software files into the Discover inbox. */
+export type DiscoveryCaptureMethod =
+  | "ats_board_poll"
+  | "gmail_job_alert"
+  | "operator_import";
+
 export interface DiscoverySourceResult {
-  source_id: string;
-  provider: string;
-  board_token: string;
+  // Null for an import and an alert check: they have no watched board.
+  source_id: string | null;
+  // The board provider; for an import or alert check, the capture method.
+  provider: DiscoveryProvider | DiscoveryCaptureMethod | (string & {});
+  board_token: string | null;
+  // A board's company name; for an import or alert check, a label.
   company_name: string;
   fetched: number;
   filtered_out: number;
@@ -1181,6 +1197,8 @@ export interface DiscoverySourceResult {
   // Typed loosely so a kind added on the server still renders.
   error_kind: DiscoveryErrorKind | (string & {}) | null;
   error: string | null;
+  // Alert checks only: job links with no recoverable title.
+  skipped?: number;
 }
 
 export interface DiscoveryRunTotals {
@@ -1195,7 +1213,7 @@ export interface DiscoveryRunTotals {
 
 export interface DiscoveryRun {
   id: string;
-  trigger: "manual" | "scheduled";
+  trigger: DiscoveryRunTrigger;
   // "completed" includes runs where some sources errored; "failed" means the
   // run itself stopped early. The HTTP status is 201 for both.
   status: "running" | "completed" | "failed";
