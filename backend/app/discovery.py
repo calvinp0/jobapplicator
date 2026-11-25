@@ -1,6 +1,10 @@
-"""Discovery run: poll the watchlist and file new postings as captures.
+"""Discovery: poll the watchlist, or import postings, and file new ones as captures.
 
-The contract is ``docs/contracts/job_discovery.md``. A run polls each enabled
+The contract is ``docs/contracts/job_discovery.md``. There are two kinds of
+run, and both go through one pipeline (``_file_postings``) and one run
+wrapper (``_run_locked``): a board run (:func:`run_discovery`) and an intake
+(:func:`run_intake`), which :func:`import_postings` uses for the operator
+import. A board run polls each enabled
 :class:`~app.models.DiscoverySource` once, in ``created_at`` order, and for
 every posting applies three steps in this order:
 
@@ -15,10 +19,28 @@ Per source, ``fetched = filtered_out + duplicate + created + over_limit``.
 Filing
 ------
 Discovered postings are inserted here, server-side, as
-:class:`~app.models.JobCapture` rows with ``capture_method = "ats_board_poll"``
-and ``user_confirmed = False``. This module never goes through the capture
-router, never auto-confirms and never creates a ``Job``: a ``Job`` appears only
-when the operator confirms a capture.
+:class:`~app.models.JobCapture` rows with ``user_confirmed = False``. A board
+run files ``capture_method = "ats_board_poll"`` rows with the posting's URLs
+and ``application_method = "external"``. An import files
+``capture_method = "operator_import"`` rows with the canonical URL in every URL
+column and no ``application_method``. This module never goes through the
+capture router, never auto-confirms and never creates a ``Job``: a ``Job``
+appears only when the operator confirms a capture.
+
+Missing fields
+--------------
+An imported posting may lack ``description_text``, ``company`` or ``location``.
+A missing description is ``""``, so include and exclude keywords match the
+title alone. An import has no ``remote`` flag, so ``remote_ok`` never admits
+it: a non-empty ``locations`` filter passes it only when its location text
+contains an entry, and a null location fails.
+
+Intake
+------
+:func:`run_intake` records a run whose single source result has a null
+``source_id`` and ``board_token``, the capture method as ``provider`` and the
+label as ``company_name``. It files in one commit, so a failure leaves no
+capture of that intake behind and the run ``failed``.
 
 Dedupe
 ------
@@ -77,11 +99,13 @@ from .models import (
     Job,
     JobCapture,
 )
-from .schemas import DiscoveryFilters
+from .schemas import DiscoveryFilters, DiscoveryImportItem
+from .url_canonicalizer import canonicalize_job_url
 
 logger = logging.getLogger(__name__)
 
 CAPTURE_METHOD = "ats_board_poll"
+OPERATOR_IMPORT = "operator_import"
 
 # A ``running`` row older than this is treated as left behind by a crashed
 # process and marked ``failed`` by the next run.
@@ -183,6 +207,42 @@ def capture_from_posting(
         page_text=None,
         selected_text=None,
         diagnostics_json=json.dumps(diagnostics),
+        captured_at=now,
+        user_confirmed=False,
+        dismissed_at=None,
+    )
+
+
+def capture_from_intake(
+    item: IntakePosting,
+    *,
+    capture_method: str,
+    run_id: str,
+    now: datetime,
+) -> JobCapture:
+    """Map an intake posting to an unconfirmed ``JobCapture`` (not yet added).
+
+    Every URL column holds the canonical URL. ``application_method`` is null:
+    an intake posting may be an Easy Apply one, so no method is claimed.
+    """
+    posting = item.posting
+    return JobCapture(
+        source_platform=posting.provider,
+        capture_method=capture_method,
+        source_url=posting.canonical_url,
+        canonical_url=posting.canonical_url,
+        external_url=posting.canonical_url,
+        external_job_id=_cut(posting.external_job_id, EXTERNAL_ID_MAX),
+        company=_cut(posting.company_name, COMPANY_MAX),
+        title=_cut(posting.title, TITLE_MAX),
+        location=_cut(posting.location, LOCATION_MAX),
+        description_text=posting.description_text or "",
+        application_method=None,
+        raw_text=None,
+        page_title=None,
+        page_text=None,
+        selected_text=None,
+        diagnostics_json=json.dumps({"discovery_run_id": run_id, **item.diagnostics}),
         captured_at=now,
         user_confirmed=False,
         dismissed_at=None,
@@ -489,3 +549,116 @@ def run_discovery(
             db.commit()
 
     return _run_locked(db, trigger=trigger, filters=filters, clock=clock, work=work)
+
+
+# ---------------------------------------------------------------------------
+# Intake runs (operator import)
+# ---------------------------------------------------------------------------
+
+
+def run_intake(
+    db: Session,
+    *,
+    trigger: str,
+    capture_method: str,
+    label: str,
+    collect: Callable[[], Iterable[IntakePosting]],
+    now: Optional[datetime] = None,
+    on_filed: Optional[Callable[[list[str]], None]] = None,
+) -> DiscoveryRun:
+    """Record one intake run: ``collect()`` the postings, then file the new ones.
+
+    The postings go through the same filter, dedupe and cap as a board run and
+    are filed with ``capture_method``. The run has one source result, with a
+    null ``source_id`` and ``board_token``, ``provider`` set to
+    ``capture_method`` and ``label`` as ``company_name``.
+
+    ``collect`` is called inside the run lock, so an exception from it gives a
+    ``failed`` run. ``on_filed`` receives one outcome per posting (see
+    ``_file_postings``) before the run is committed, so whatever it writes
+    lands in the same transaction as the captures. The whole intake is one
+    commit: a failure rolls back every capture it filed. ``trigger`` must be a
+    non-board trigger. Raises :class:`DiscoveryRunInProgress` while another run
+    is ``running``.
+    """
+    if trigger not in DISCOVERY_RUN_TRIGGERS or trigger in DISCOVERY_BOARD_RUN_TRIGGERS:
+        raise ValueError(f"trigger {trigger!r} is not an intake trigger")
+    clock = _clock(now)
+    # Reads through its own session, so do it before this session writes.
+    filters = get_discovery_filters()
+
+    def work(run: DiscoveryRun, state: _RunState) -> None:
+        counts, outcomes = _file_postings(
+            db,
+            collect(),
+            state,
+            lambda item, at: capture_from_intake(
+                item, capture_method=capture_method, run_id=run.id, now=at
+            ),
+            clock,
+        )
+        run.source_results_json = json.dumps(
+            [
+                {
+                    "source_id": None,
+                    "provider": capture_method,
+                    "board_token": None,
+                    "company_name": label,
+                    **counts,
+                    "error_kind": None,
+                    "error": None,
+                }
+            ]
+        )
+        if on_filed is not None:
+            on_filed(outcomes)
+
+    return _run_locked(db, trigger=trigger, filters=filters, clock=clock, work=work)
+
+
+def _intake_from_item(item: DiscoveryImportItem, label: str) -> IntakePosting:
+    canonical = canonicalize_job_url(item.external_url).canonical_url
+    posted_at = _aware(item.posted_at) if item.posted_at is not None else None
+    return IntakePosting(
+        posting=NormalizedPosting(
+            provider=item.source_platform,
+            external_job_id=item.external_job_id,
+            title=item.title,
+            company_name=item.company,
+            location=item.location,
+            remote=None,
+            url=canonical,
+            canonical_url=canonical,
+            description_text=item.description_text or "",
+            posted_at=posted_at,
+        ),
+        diagnostics={
+            "source_label": label,
+            "posted_at": posted_at.astimezone(timezone.utc).isoformat()
+            if posted_at is not None
+            else None,
+        },
+    )
+
+
+def import_postings(
+    db: Session,
+    *,
+    source_label: str,
+    items: Iterable[DiscoveryImportItem],
+    now: Optional[datetime] = None,
+) -> DiscoveryRun:
+    """File validated import items as ``operator_import`` captures.
+
+    Makes no outbound request. ``items`` are already validated and canonical
+    URLs are derived here. Raises :class:`DiscoveryRunInProgress` while
+    another run is ``running``.
+    """
+    return run_intake(
+        db,
+        trigger="import",
+        capture_method=OPERATOR_IMPORT,
+        label=source_label,
+        collect=lambda: [_intake_from_item(i, source_label) for i in items],
+        now=now,
+    )

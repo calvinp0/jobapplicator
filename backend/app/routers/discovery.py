@@ -12,12 +12,14 @@ from ..db import get_db
 from ..discovery import (
     DiscoveryRunInProgress,
     UnknownDiscoverySource,
+    import_postings,
     run_discovery,
 )
 from ..discovery_settings import get_discovery_filters, set_discovery_filters
 from ..models import DiscoveryRun, DiscoverySource
 from ..schemas import (
     DiscoveryFilters,
+    DiscoveryImportRequest,
     DiscoveryRunRead,
     DiscoveryRunRequest,
     DiscoverySourceCreate,
@@ -71,6 +73,16 @@ def _unprocessable(message: str) -> HTTPException:
     return HTTPException(
         status_code=422,
         detail={"message": message},
+    )
+
+
+def _run_in_progress(exc: DiscoveryRunInProgress) -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_409_CONFLICT,
+        detail={
+            "message": "A discovery run is already in progress",
+            "run_id": exc.run_id,
+        },
     )
 
 
@@ -228,13 +240,24 @@ def start_run(
             },
         ) from exc
     except DiscoveryRunInProgress as exc:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail={
-                "message": "A discovery run is already in progress",
-                "run_id": exc.run_id,
-            },
-        ) from exc
+        raise _run_in_progress(exc) from exc
+
+
+@router.post(
+    "/import",
+    response_model=DiscoveryRunRead,
+    status_code=status.HTTP_201_CREATED,
+)
+def import_run(
+    payload: DiscoveryImportRequest, db: Session = Depends(get_db)
+) -> DiscoveryRun:
+    """File externally found postings as unconfirmed captures. No outbound request."""
+    try:
+        return import_postings(
+            db, source_label=payload.source_label, items=payload.postings
+        )
+    except DiscoveryRunInProgress as exc:
+        raise _run_in_progress(exc) from exc
 
 
 @router.get("/runs", response_model=list[DiscoveryRunRead])

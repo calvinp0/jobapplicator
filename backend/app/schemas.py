@@ -1,9 +1,17 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from typing import Any, Dict, Literal, Optional, Union
+from typing import Annotated, Any, Dict, Literal, Optional, Union
+from urllib.parse import urlsplit
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
 
 from .models import (
     APPLICATION_STATUSES,
@@ -16,6 +24,7 @@ from .models import (
     FIT_VERDICTS,
     REVISION_FEEDBACK_STATUSES,
 )
+from .url_canonicalizer import canonicalize_job_url
 
 
 class _ORMModel(BaseModel):
@@ -790,9 +799,10 @@ class DiscoveryFilters(BaseModel):
 
 
 class DiscoverySourceResult(BaseModel):
-    source_id: str
+    # Null for an import, which has no watchlist source.
+    source_id: Optional[str] = None
     provider: str
-    board_token: str
+    board_token: Optional[str] = None
     company_name: str
     fetched: int = 0
     filtered_out: int = 0
@@ -832,3 +842,92 @@ class DiscoveryRunRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     source_ids: Optional[list[str]] = None
+
+
+# ---- Discovery import ----
+
+IMPORT_MAX_POSTINGS = 200
+IMPORT_SOURCE_LABEL_MAX = 120
+IMPORT_DESCRIPTION_MAX = 100_000
+# JobCapture column limits (see app.models).
+IMPORT_JOB_ID_MAX = 256
+IMPORT_TEXT_MAX = 512
+IMPORT_URL_MAX = 2048
+
+ImportPlatform = Literal["linkedin", "greenhouse", "lever", "ashby"]
+_Trimmed = Annotated[str, StringConstraints(strip_whitespace=True)]
+
+
+def _trim_optional(value: Optional[str]) -> Optional[str]:
+    if value is None:
+        return None
+    return value.strip() or None
+
+
+class DiscoveryImportItem(BaseModel):
+    """One externally found posting. Strict: an unknown field is an error."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    source_platform: ImportPlatform
+    external_job_id: Annotated[
+        _Trimmed, Field(min_length=1, max_length=IMPORT_JOB_ID_MAX)
+    ]
+    title: Annotated[_Trimmed, Field(min_length=1, max_length=IMPORT_TEXT_MAX)]
+    external_url: Annotated[_Trimmed, Field(min_length=1, max_length=IMPORT_URL_MAX)]
+    company: Optional[Annotated[_Trimmed, Field(max_length=IMPORT_TEXT_MAX)]] = None
+    location: Optional[Annotated[_Trimmed, Field(max_length=IMPORT_TEXT_MAX)]] = None
+    description_text: Optional[str] = Field(None, max_length=IMPORT_DESCRIPTION_MAX)
+    posted_at: Optional[datetime] = None
+
+    @field_validator("company", "location")
+    @classmethod
+    def _blank_is_absent(cls, value: Optional[str]) -> Optional[str]:
+        return _trim_optional(value)
+
+    @field_validator("posted_at")
+    @classmethod
+    def _utc(cls, value: Optional[datetime]) -> Optional[datetime]:
+        return _as_utc(value)
+
+    @field_validator("external_url")
+    @classmethod
+    def _http_url(cls, value: str) -> str:
+        try:
+            parts = urlsplit(value)
+            host = parts.hostname
+        except ValueError as exc:
+            raise ValueError("external_url is not a valid URL") from exc
+        if parts.scheme.lower() not in ("http", "https") or not host:
+            raise ValueError("external_url must be an http or https URL with a host")
+        return value
+
+    @model_validator(mode="after")
+    def _identity(self) -> "DiscoveryImportItem":
+        canonical = canonicalize_job_url(self.external_url)
+        if len(canonical.canonical_url) > IMPORT_URL_MAX:
+            raise ValueError("the canonical form of external_url is too long")
+        if self.source_platform == "linkedin":
+            if not self.external_job_id.isascii() or not self.external_job_id.isdigit():
+                raise ValueError(
+                    "external_job_id must be the numeric LinkedIn job id"
+                )
+            if (
+                canonical.source_platform != "linkedin"
+                or canonical.external_job_id != self.external_job_id
+            ):
+                raise ValueError(
+                    "external_url must be the LinkedIn posting external_job_id names"
+                )
+        return self
+
+
+class DiscoveryImportRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    source_label: Annotated[
+        _Trimmed, Field(min_length=1, max_length=IMPORT_SOURCE_LABEL_MAX)
+    ]
+    postings: list[DiscoveryImportItem] = Field(
+        min_length=1, max_length=IMPORT_MAX_POSTINGS
+    )
