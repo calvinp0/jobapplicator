@@ -3973,7 +3973,7 @@ tasks:
     file: "agent_tasks/198-adr-linkedin-intake-via-alerts-and-import.md"
     branch: "agent/198-adr-linkedin-intake-via-alerts-and-import"
     worktree: "agent-198-adr-linkedin-intake-via-alerts-and-import"
-    status: "ready"
+    status: "done"
     depends_on: []
     verification:
       - "test -f docs/adr/014-linkedin-intake-via-alerts-and-import.md"
@@ -3996,7 +3996,7 @@ tasks:
     file: "agent_tasks/199-backend-discovery-import.md"
     branch: "agent/199-backend-discovery-import"
     worktree: "agent-199-backend-discovery-import"
-    status: "planned"
+    status: "ready"
     depends_on:
       - "198-adr-linkedin-intake-via-alerts-and-import"
     verification:
