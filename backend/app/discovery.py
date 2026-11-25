@@ -4,9 +4,9 @@ The contract is ``docs/contracts/job_discovery.md``. There are two kinds of
 run, and both go through one pipeline (``_file_postings``) and one run
 wrapper (``_run_locked``): a board run (:func:`run_discovery`) and an intake
 (:func:`run_intake`), which :func:`import_postings` uses for the operator
-import. A board run polls each enabled
-:class:`~app.models.DiscoverySource` once, in ``created_at`` order, and for
-every posting applies three steps in this order:
+import and ``app.gmail_job_alerts`` uses for the job-alert check. A board run
+polls each enabled :class:`~app.models.DiscoverySource` once, in ``created_at``
+order, and for every posting applies three steps in this order:
 
 1. filter (``include_keywords``, ``exclude_keywords``, ``locations`` with
    ``remote_ok``);
@@ -29,10 +29,11 @@ appears only when the operator confirms a capture.
 
 Missing fields
 --------------
-An imported posting may lack ``description_text``, ``company`` or ``location``.
+An imported or alert posting may lack ``description_text``, ``company`` or
+``location``.
 A missing description is ``""``, so include and exclude keywords match the
-title alone. An import has no ``remote`` flag, so ``remote_ok`` never admits
-it: a non-empty ``locations`` filter passes it only when its location text
+title alone. An intake posting has no ``remote`` flag, so ``remote_ok`` never
+admits it: a non-empty ``locations`` filter passes it only when its location text
 contains an entry, and a null location fails.
 
 Intake
@@ -565,6 +566,7 @@ def run_intake(
     collect: Callable[[], Iterable[IntakePosting]],
     now: Optional[datetime] = None,
     on_filed: Optional[Callable[[list[str]], None]] = None,
+    result_extra: Optional[Callable[[], dict]] = None,
 ) -> DiscoveryRun:
     """Record one intake run: ``collect()`` the postings, then file the new ones.
 
@@ -577,9 +579,11 @@ def run_intake(
     ``failed`` run. ``on_filed`` receives one outcome per posting (see
     ``_file_postings``) before the run is committed, so whatever it writes
     lands in the same transaction as the captures. The whole intake is one
-    commit: a failure rolls back every capture it filed. ``trigger`` must be a
-    non-board trigger. Raises :class:`DiscoveryRunInProgress` while another run
-    is ``running``.
+    commit: a failure rolls back every capture it filed. ``result_extra`` is
+    called after ``collect`` and the filing, and its keys are added to the
+    source result; a key that is already part of the result raises
+    ``ValueError``. ``trigger`` must be a non-board trigger. Raises
+    :class:`DiscoveryRunInProgress` while another run is ``running``.
     """
     if trigger not in DISCOVERY_RUN_TRIGGERS or trigger in DISCOVERY_BOARD_RUN_TRIGGERS:
         raise ValueError(f"trigger {trigger!r} is not an intake trigger")
@@ -597,19 +601,22 @@ def run_intake(
             ),
             clock,
         )
-        run.source_results_json = json.dumps(
-            [
-                {
-                    "source_id": None,
-                    "provider": capture_method,
-                    "board_token": None,
-                    "company_name": label,
-                    **counts,
-                    "error_kind": None,
-                    "error": None,
-                }
-            ]
-        )
+        entry = {
+            "source_id": None,
+            "provider": capture_method,
+            "board_token": None,
+            "company_name": label,
+            **counts,
+            "error_kind": None,
+            "error": None,
+        }
+        if result_extra is not None:
+            extra = result_extra()
+            clash = sorted(set(extra) & set(entry))
+            if clash:
+                raise ValueError(f"result_extra may not set {clash}")
+            entry.update(extra)
+        run.source_results_json = json.dumps([entry])
         if on_filed is not None:
             on_filed(outcomes)
 

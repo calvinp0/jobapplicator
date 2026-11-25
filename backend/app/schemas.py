@@ -7,8 +7,10 @@ from urllib.parse import urlsplit
 from pydantic import (
     BaseModel,
     ConfigDict,
+    Discriminator,
     Field,
     StringConstraints,
+    Tag,
     field_validator,
     model_validator,
 )
@@ -813,6 +815,29 @@ class DiscoverySourceResult(BaseModel):
     error: Optional[str] = None
 
 
+class DiscoveryAlertSourceResult(DiscoverySourceResult):
+    """The source result of an alert check: counts, plus the skipped job links."""
+
+    # Job links with no recoverable title.
+    skipped: int = 0
+
+
+def _source_result_kind(value: Any) -> str:
+    has_skipped = "skipped" in value if isinstance(value, dict) else hasattr(value, "skipped")
+    return "alert" if has_skipped else "board"
+
+
+# A result with a ``skipped`` key is an alert result; board and import results
+# keep exactly the keys of ``DiscoverySourceResult``.
+DiscoveryRunSourceResult = Annotated[
+    Union[
+        Annotated[DiscoveryAlertSourceResult, Tag("alert")],
+        Annotated[DiscoverySourceResult, Tag("board")],
+    ],
+    Discriminator(_source_result_kind),
+]
+
+
 class DiscoveryRunTotals(BaseModel):
     fetched: int = 0
     filtered_out: int = 0
@@ -829,7 +854,7 @@ class DiscoveryRunRead(_ORMModel):
     status: Literal[*DISCOVERY_RUN_STATUSES]
     started_at: datetime
     finished_at: Optional[datetime] = None
-    source_results: list[DiscoverySourceResult] = Field(default_factory=list)
+    source_results: list[DiscoveryRunSourceResult] = Field(default_factory=list)
     totals: DiscoveryRunTotals
 
     @field_validator("started_at", "finished_at")
