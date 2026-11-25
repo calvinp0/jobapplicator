@@ -63,7 +63,8 @@ needed.
 3. Click **This Firefox**.
 4. Click **Load Temporary Add-on**.
 5. Select `extension/dist/firefox/manifest.json`.
-6. Open a LinkedIn job posting page.
+6. Open a job posting page (LinkedIn, or one of the pages listed in
+   [Capturing a non-LinkedIn page](#capturing-a-non-linkedin-page)).
 7. Click the extension's action button.
 8. Click **Capture this job page**.
 
@@ -108,7 +109,8 @@ on open, so most users never need to touch the options page.
 
 1. Start the backend (`uvicorn app.main:app --reload`).
 2. Open the JobApplicator frontend at `http://localhost:5173`.
-3. Open a LinkedIn job posting in the browser.
+3. Open a job posting in the browser (LinkedIn, or a page described in
+   [Capturing a non-LinkedIn page](#capturing-a-non-linkedin-page)).
 4. Click the extension's action button.
 5. The popup shows the configured backend URL and whether it is
    reachable.
@@ -119,6 +121,52 @@ on open, so most users never need to touch the options page.
 9. On success, the popup shows "Captured. Open in JobApplicator." and
    offers a link to the job's workspace.
 10. On failure, the popup shows "Capture failed: \<safe error\>".
+
+## Capturing a non-LinkedIn page
+
+Besides LinkedIn, the extension captures:
+
+- Greenhouse hosted postings: `boards.greenhouse.io/<token>/jobs/<id>`
+  and `job-boards.greenhouse.io/<token>/jobs/<id>`.
+- Lever hosted postings: `jobs.lever.co/<token>/<id>`.
+- Ashby hosted postings: `jobs.ashbyhq.com/<token>/<id>`.
+- Any other `http(s)` page that carries a schema.org `JobPosting`
+  JSON-LD block, such as a company careers page.
+
+To capture one:
+
+1. Open the posting on its own page in the browser.
+2. Click the extension's toolbar button.
+3. Click **Capture this job page** and review the preview (title,
+   company, location, description).
+4. Click **Send to backend**.
+
+The extension reaches these pages only through the `activeTab` grant
+the browser gives when you click the toolbar button, together with
+on-demand script injection. The manifests list no host access beyond
+LinkedIn job pages and the local backend, so the extension cannot read
+any other site until you click.
+
+Captures from Greenhouse, Lever and Ashby carry the same
+`external_job_id` form the discovery run files
+(`<board_token>:<posting id>`, see
+[`docs/contracts/browser_extension_capture.md`](contracts/browser_extension_capture.md)),
+so a posting captured by hand and the same posting found by discovery
+share one `(source_platform, external_job_id)` pair.
+
+Limits:
+
+- A Greenhouse board embedded in an iframe on a company domain is not
+  read, because the extension only reads the top page. Open the hosted
+  `boards.greenhouse.io` page of the posting instead.
+- Board index pages (a company's full list of openings) are refused.
+  Open a single posting.
+- A page with no recognizable job content shows
+  "Capture failed: Not a job page".
+- Browser-internal pages (`chrome://`, `about:`, `file:`) show
+  "This page cannot be captured."
+- Descriptions are converted to plain text. Markup inside the page's
+  JSON-LD is never inserted into a page or the popup as HTML.
 
 ## Privacy and safety
 
@@ -182,7 +230,7 @@ syntax and needs to go back to the MV2 form documented above.
 
 ### Page blocks content-script access
 
-A small number of LinkedIn job pages render behind layouts that prevent
+A small number of job pages render behind layouts that prevent
 the parser from finding the description container. The popup will say
 "Description missing". The page may need to be scrolled or "Show more"
 expanded so LinkedIn fully hydrates the description; click Capture
@@ -210,7 +258,9 @@ and the Review Capture page in the cockpit looks empty:
    parse fine, LinkedIn likely changed the DOM. The selector lists in
    `extension/src/parser.js` (`TITLE_SELECTORS`, `COMPANY_SELECTORS`,
    `LOCATION_SELECTORS`, `DESCRIPTION_SELECTORS`) are the right place
-   to add a new variant.
+   to add a new variant. For Greenhouse, Lever and Ashby pages, the
+   fallback selectors are in `extension/src/site_parsers.js`; the
+   JSON-LD reader is `extension/src/jsonld.js`.
 
 The capture payload includes a `diagnostics` object that records which
 selectors matched and which fallbacks fired. The Capture detail row in
@@ -291,6 +341,8 @@ URL field and exposes the original captured URL behind a small
 - Auto-clicking Easy Apply or external Apply buttons.
 - Background polling or batch scraping of search results.
 - Profile / contact harvesting.
-- Capture providers other than the current-page LinkedIn parser.
+- Capture providers other than the current-page parsers for LinkedIn,
+  Greenhouse, Lever, Ashby and schema.org `JobPosting` pages.
+- Reading any page without a click on the toolbar button, and form filling.
 - URL shortening or any form of link rewriting that changes the identity
   of the linked job.
