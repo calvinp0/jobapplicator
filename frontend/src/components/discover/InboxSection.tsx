@@ -13,6 +13,7 @@ import {
   hasDescription,
   jobLabel,
   postingUrl,
+  sourceLabel,
 } from "./discoverModel";
 
 interface InboxSectionProps {
@@ -159,7 +160,7 @@ export function InboxSection({
     <DiscoverSection
       ref={headingRef}
       title="Jobs to review"
-      description="Postings found on your boards. Nothing becomes a job until you confirm it."
+      description="Postings found on your boards, in job-alert emails or imported. Nothing becomes a job until you confirm it."
     >
       <p role="status" className="discover-status">
         {status.text}
@@ -194,7 +195,7 @@ export function InboxSection({
           <EmptyState
             variant="inline"
             title="Nothing to review yet."
-            description="Add a company board, then choose Find new jobs."
+            description="Add a company board and choose Find new jobs, or choose Check job-alert emails."
           />
         ) : hasSources === null ? (
           <EmptyState variant="inline" title="No new jobs to review." />
@@ -202,7 +203,7 @@ export function InboxSection({
           <EmptyState
             variant="inline"
             title="No new jobs to review."
-            description="Choose Find new jobs to check your boards."
+            description="Choose Find new jobs to check your boards, or Check job-alert emails."
           />
         )
       ) : (
@@ -225,6 +226,11 @@ export function InboxSection({
                     {capture.company?.trim() || "Company not given"} ·{" "}
                     {capture.location?.trim() || "Location not given"}
                   </p>
+                  <p className="discover-row-meta">
+                    <span className="discover-source-tag">
+                      {sourceLabel(capture.capture_method)}
+                    </span>
+                  </p>
                   {foundAt ? (
                     <p className="discover-row-meta">
                       Found{" "}
@@ -236,7 +242,7 @@ export function InboxSection({
                   {url ? (
                     <p className="discover-row-meta">
                       <a href={url} target="_blank" rel="noopener noreferrer">
-                        View posting
+                        {describable ? "View posting" : "Open posting"}
                         <span className="visually-hidden">
                           {" "}
                           for {label} (opens in a new tab)
@@ -248,7 +254,9 @@ export function InboxSection({
                   {describable ? null : (
                     <p className="muted discover-hint">
                       This posting came without a description, so it needs a
-                      description before it can be added to Jobs.
+                      description before it can be added to Jobs. Capture the
+                      posting page with the browser extension to fill it in, or
+                      add a description by hand.
                     </p>
                   )}
                   {rowError ? (

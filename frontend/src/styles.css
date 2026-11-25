@@ -5226,3 +5226,33 @@ fieldset.field legend {
     min-width: 520px;
   }
 }
+
+.discover-source-tag {
+  display: inline-block;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--surface-muted);
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+}
+
+.discover-recent-runs {
+  margin-top: var(--space-4);
+}
+
+.discover-subheading {
+  margin: 0 0 var(--space-1);
+  font-weight: 600;
+}
+
+.discover-run-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.discover-run {
+  padding: var(--space-1) 0;
+  overflow-wrap: anywhere;
+}
