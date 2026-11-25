@@ -203,9 +203,56 @@ Field rules:
   never inserted into a live page or the popup as HTML.
 - `captured_at` is set by the popup (the sender), not by the parser.
 
-The backend treats this payload as untrusted input (ADR-005). The user
-must still confirm the capture via `POST /captures/{id}/confirm` before it
-becomes a `Job`.
+The backend treats this payload as untrusted input (ADR-005). A complete
+capture (title, company, URL and description all non-empty) is confirmed into
+a `Job` by `POST /captures` itself. An incomplete one stays pending until the
+user confirms it via `POST /captures/{id}/confirm`.
+
+## Backend response
+
+`POST /captures` returns `201` with the capture as `GET /captures/{id}` shows
+it plus four fields the popup reads:
+
+| Field | Meaning |
+| --- | --- |
+| `auto_confirmed` | The capture was complete and is now confirmed. |
+| `job_id` | The `Job` created, or the existing one that was reused. |
+| `job_reused` | `job_id` is an existing `Job` found by canonical URL. |
+| `filled_in` | An existing capture was updated instead of a new one being added. Defaults to `false`. |
+
+### A posting that discovery already filed
+
+When the posting exists as an unconfirmed, not dismissed capture filed by
+software (`capture_method` `ats_board_poll`, `operator_import` or
+`gmail_job_alert`), the backend updates that row and returns it with `201`,
+`filled_in: true` and the same `id`. The matching, the merge of fields, the
+`diagnostics.discovery` provenance key and the auto-confirm step are in
+`docs/contracts/job_discovery.md`, "Fill-in rule". The payload shape does not
+change. The popup shows its usual 2xx messages for this response.
+
+### A posting the user dismissed
+
+When the only match is a dismissed software-filed capture, nothing is written
+and the dismissal is not undone. The response is `409`:
+
+```json
+{
+  "detail": "You dismissed this posting in JobApplicator. Nothing was captured.",
+  "reason": "capture_dismissed",
+  "capture": { "id": "...", "dismissed_at": "...", "...": "..." }
+}
+```
+
+`detail` is a plain string, unlike the other `409` responses of the captures
+endpoints, whose `detail` is an object. The popup shows a string `detail` as
+"Capture failed: <detail>", so the user sees that the posting was dismissed
+and is not told that anything was captured. `capture` is the dismissed
+capture, in the shape of `GET /captures/{id}`.
+
+### A posting that already has a `Job` or a confirmed capture
+
+Unchanged: a new capture row is added, and a complete payload reuses the
+existing `Job` when it matches by canonical URL (`job_reused: true`).
 
 ## URL canonicalization
 
