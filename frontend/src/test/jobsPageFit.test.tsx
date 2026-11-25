@@ -348,6 +348,42 @@ describe("JobsPage scoring", () => {
     expect(alert).toHaveTextContent(/could not reach the app server/i);
   });
 
+  it("announces the score result when the sort changes while a score is running", async () => {
+    const gate = deferred<Reply>();
+    const { backend, user } = setup();
+    await ready();
+    backend.on("POST", SCORE_FIT, () => gate.promise);
+
+    await user.click(
+      screen.getByRole("button", { name: /score fit for platform engineer/i }),
+    );
+    await user.click(screen.getByRole("button", { name: "Best fit" }));
+    await waitFor(() =>
+      expect(screen.getByRole("columnheader", { name: "Fit" })).toHaveAttribute(
+        "aria-sort",
+        "descending",
+      ),
+    );
+    expect(screen.getByRole("status")).toHaveTextContent(
+      /scoring fit for platform engineer/i,
+    );
+
+    gate.resolve({
+      status: 200,
+      body: scoredJob(
+        { score: 40, verdict: "skip" },
+        { id: "j-new", title: "Platform Engineer" },
+      ),
+    });
+
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent(
+        /fit scored for platform engineer/i,
+      ),
+    );
+    expect(screen.getByRole("status")).not.toHaveTextContent(/sorted by/i);
+  });
+
   it("does not warn when the page is left while a score is running", async () => {
     const gate = deferred<Reply>();
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});

@@ -72,6 +72,7 @@ export function JobsPage() {
   // A scored row is replaced where it stands, so the row the operator is
   // working on does not jump. The order refreshes on the next load.
   const replaceJob = useCallback((updated: Job) => {
+    setSortNotice("");
     setJobs((rows) =>
       rows ? rows.map((row) => (row.id === updated.id ? updated : row)) : rows,
     );
@@ -218,7 +219,7 @@ export function JobsPage() {
         </>
       )}
       <p role="status" className="jobs-status">
-        {sortNotice || status}
+        {scoring ? status : sortNotice || status}
       </p>
       {scoreError ? (
         <p role="alert" className="error">
