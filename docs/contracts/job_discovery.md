@@ -556,8 +556,9 @@ dismissed, and has `capture_method` `ats_board_poll`, `operator_import` or
 `gmail_job_alert`. The row takes the incoming fields, prefers non-empty
 values and keeps its original `created_at`. Its `capture_method` becomes the
 incoming method (for example `browser_extension_current_page`), so a
-consumer sees the row as an operator capture (to be confirmed by task 201). Then the existing auto-confirm
-rule applies, because the operator started this capture.
+consumer sees the row as a hand capture (to be confirmed by task 201). Then
+the existing auto-confirm rule applies, because the operator started this
+capture.
 
 - A match that is dismissed files nothing and is not un-dismissed. The
   response that tells the extension about it is to be confirmed by task 201.
@@ -567,8 +568,8 @@ rule applies, because the operator started this capture.
   or canonical URL instead of creating a second one. This is to be confirmed
   by task 201.
 
-The Lifecycle section below describes confirm as it is today. It changes
-with task 201.
+The Lifecycle section above ("Lifecycle of a discovered capture") describes
+confirm as it is today. It changes with task 201.
 
 ### Run record for these paths
 
