@@ -63,9 +63,10 @@ APPLICATION_STATUSES = (
 FIT_VERDICTS = ("strong", "possible", "stretch", "skip")
 FIT_IMPORTANCE = ("required", "preferred")
 FIT_MAX_REASONS = 5
-# ``manual`` and ``scheduled`` are board runs; ``import`` is an operator import.
+# ``manual`` and ``scheduled`` are board runs; ``import`` is an operator import
+# and ``alert_check`` a check of the LinkedIn job-alert emails.
 DISCOVERY_BOARD_RUN_TRIGGERS = ("manual", "scheduled")
-DISCOVERY_RUN_TRIGGERS = DISCOVERY_BOARD_RUN_TRIGGERS + ("import",)
+DISCOVERY_RUN_TRIGGERS = DISCOVERY_BOARD_RUN_TRIGGERS + ("import", "alert_check")
 DISCOVERY_RUN_STATUSES = ("running", "completed", "failed")
 EMAIL_CLASSIFIED_STATUSES = (
     "confirmation",
@@ -526,6 +527,21 @@ class DiscoveryRun(Base):
         totals["sources"] = len(results)
         totals["errors"] = sum(1 for item in results if item.get("error_kind"))
         return totals
+
+
+class ProcessedAlertMessage(Base):
+    """A Gmail job-alert message the alert check has finished with.
+
+    Keeps the message id and the time and nothing else (no subject, sender,
+    snippet or body), so a processed message is not fetched again.
+    """
+
+    __tablename__ = "gmail_alert_messages"
+
+    gmail_message_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    processed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_now
+    )
 
 
 class AppSetting(Base):

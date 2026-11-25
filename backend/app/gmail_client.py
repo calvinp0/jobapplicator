@@ -1,4 +1,4 @@
-"""Read-only Gmail OAuth + search helpers (task 082).
+"""Read-only Gmail OAuth, search and message-read helpers (task 082).
 
 This module is the *only* place in the backend that knows how to talk to
 Google. All Google library imports are intentionally lazy (inside the
@@ -22,6 +22,16 @@ are explicitly rejected by :func:`assert_readonly_scope` and are not
 configurable. Adding a write scope requires an ADR per
 ``docs/contracts/gmail_integration.md``.
 
+Message reads
+-------------
+:func:`search_messages` returns metadata only. :func:`list_message_ids` and
+:func:`get_message_content` exist for the LinkedIn job-alert check
+(``app.gmail_job_alerts``) and are the only functions that read a message
+body. Both build their service through :func:`_readonly_service`, which
+asserts the read-only scope first. The content function keeps the ``From``
+header and the first ``text/html`` and ``text/plain`` parts, skips every
+attachment and fetches none.
+
 Token storage
 -------------
 Tokens live in a local JSON file (default
@@ -33,12 +43,15 @@ is out of scope for this task.
 
 from __future__ import annotations
 
+import base64
+import binascii
 import json
 import os
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from email.message import Message
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 
 
 GMAIL_READONLY_SCOPE = "https://www.googleapis.com/auth/gmail.readonly"
@@ -48,6 +61,15 @@ GMAIL_SCOPES: tuple[str, ...] = (GMAIL_READONLY_SCOPE,)
 # can return. The task explicitly limits this surface; the router clamps
 # user input to this value before passing it down.
 MAX_TEST_SEARCH_RESULTS = 10
+
+# Limits for the job-alert check (``gmail_job_alerts``). ``list_message_ids``
+# makes one list call, and Gmail returns at most 500 ids per page.
+MAX_LIST_MESSAGE_IDS = 500
+# A message body part is cut to this many decoded bytes, a MIME tree is walked
+# at most this deep and at most this many parts are looked at.
+MAX_MESSAGE_PART_BYTES = 512 * 1024
+MAX_MIME_DEPTH = 8
+MAX_MIME_PARTS = 100
 
 # Forbidden scopes — never request these and never accept a stored
 # token whose granted scopes include any of them.
@@ -650,3 +672,189 @@ def _metadata_from_message(message: dict[str, Any]) -> dict[str, Any]:
         "date": headers.get("date"),
         "snippet": message.get("snippet"),
     }
+
+
+# ---------------------------------------------------------------------------
+# Message ids and content (job-alert check)
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class GmailMessageContent:
+    """What the job-alert check reads from one message.
+
+    ``from_header`` is the raw ``From`` header, ``html`` and ``text`` the first
+    ``text/html`` and ``text/plain`` parts (decoded, each cut to
+    :data:`MAX_MESSAGE_PART_BYTES`). Each is ``None`` when absent. No other
+    header, no attachment and no snippet is kept.
+    """
+
+    from_header: Optional[str]
+    html: Optional[str]
+    text: Optional[str]
+
+
+def _readonly_service():
+    """Build a Gmail service from the stored token, after the scope checks.
+
+    Raises :class:`GmailNotConnectedError` without a token,
+    :class:`GmailScopeError` when the token or the requested scopes include a
+    write scope, and :class:`GmailDependencyError` without the Google client.
+    """
+    token_blob = load_token()
+    if token_blob is None:
+        raise GmailNotConnectedError("Gmail is not connected")
+    assert_readonly_scope(list(token_blob.get("scopes") or []))
+    assert_readonly_scope(list(GMAIL_SCOPES))
+
+    try:
+        from googleapiclient.discovery import build  # type: ignore
+    except ImportError as exc:  # pragma: no cover
+        raise GmailDependencyError(
+            "google-api-python-client is not installed; install the Gmail "
+            "extras with `pip install -e .[gmail]`"
+        ) from exc
+
+    creds = _credentials_from_token(token_blob)
+    return build("gmail", "v1", credentials=creds, cache_discovery=False)
+
+
+def list_message_ids(query: str, max_results: int) -> list[str]:
+    """Return the ids of the messages matching ``query``, newest first.
+
+    One list call, at most ``max_results`` ids, capped at
+    :data:`MAX_LIST_MESSAGE_IDS`. Nothing but the ids is returned.
+    """
+    capped = max(0, min(int(max_results), MAX_LIST_MESSAGE_IDS))
+    if capped == 0:
+        return []
+    service = _readonly_service()
+    listed = (
+        service.users()
+        .messages()
+        .list(userId="me", q=query, maxResults=capped)
+        .execute()
+    )
+    ids = [
+        msg["id"]
+        for msg in (listed.get("messages") or [])
+        if isinstance(msg, dict) and isinstance(msg.get("id"), str)
+    ]
+    return ids[:capped]
+
+
+def get_message_content(message_id: str) -> GmailMessageContent:
+    """Fetch one message (one ``get`` call, ``format=full``) and keep its bodies."""
+    if not isinstance(message_id, str) or not message_id:
+        raise ValueError("message_id must be a non-empty string")
+    service = _readonly_service()
+    message = (
+        service.users()
+        .messages()
+        .get(userId="me", id=message_id, format="full")
+        .execute()
+    )
+    return _content_from_message(message)
+
+
+def _header_value(headers: Any, name: str) -> Optional[str]:
+    if not isinstance(headers, list):
+        return None
+    for header in headers:
+        if (
+            isinstance(header, dict)
+            and isinstance(header.get("name"), str)
+            and header["name"].lower() == name
+            and isinstance(header.get("value"), str)
+        ):
+            return header["value"]
+    return None
+
+
+def _part_charset(headers: Any) -> str:
+    content_type = _header_value(headers, "content-type")
+    if not content_type:
+        return "utf-8"
+    try:
+        holder = Message()
+        holder["Content-Type"] = content_type
+        return holder.get_content_charset() or "utf-8"
+    except Exception:
+        return "utf-8"
+
+
+def _decode_part(part: dict[str, Any]) -> Optional[str]:
+    """Decode one part's base64url body, or ``None`` when it cannot be read."""
+    body = part.get("body")
+    data = body.get("data") if isinstance(body, dict) else None
+    if not isinstance(data, str) or not data:
+        return None
+    # Cut the encoded text first, to a whole number of 4-character groups, so a
+    # huge part is never decoded in full.
+    limit = (MAX_MESSAGE_PART_BYTES * 4 // 3 + 4) // 4 * 4
+    if len(data) > limit:
+        data = data[:limit]
+    else:
+        data = data + "=" * (-len(data) % 4)
+    try:
+        raw = base64.urlsafe_b64decode(data.encode("ascii", errors="ignore"))
+    except (binascii.Error, ValueError):
+        return None
+    raw = raw[:MAX_MESSAGE_PART_BYTES]
+    charset = _part_charset(part.get("headers"))
+    try:
+        return raw.decode(charset, errors="replace")
+    except (LookupError, UnicodeError, ValueError):
+        # An unknown charset, or a codec that cannot take ``errors="replace"``
+        # (``idna``, ``undefined``).
+        return raw.decode("utf-8", errors="replace")
+
+
+def _is_attachment(part: dict[str, Any]) -> bool:
+    body = part.get("body")
+    if part.get("filename"):
+        return True
+    if isinstance(body, dict) and body.get("attachmentId"):
+        return True
+    disposition = _header_value(part.get("headers"), "content-disposition")
+    return bool(disposition and disposition.strip().lower().startswith("attachment"))
+
+
+def _content_from_message(message: dict[str, Any]) -> GmailMessageContent:
+    """Reduce a Gmail ``format=full`` message to a :class:`GmailMessageContent`.
+
+    Walks the MIME tree depth-first within :data:`MAX_MIME_DEPTH` and
+    :data:`MAX_MIME_PARTS`, takes the first ``text/html`` and ``text/plain``
+    part that is not an attachment, and never raises on malformed input.
+    """
+    payload = message.get("payload") if isinstance(message, dict) else None
+    if not isinstance(payload, dict):
+        payload = {}
+    html: Optional[str] = None
+    text: Optional[str] = None
+    seen = 0
+    stack: list[tuple[dict[str, Any], int]] = [(payload, 0)]
+    while stack and seen < MAX_MIME_PARTS and (html is None or text is None):
+        part, depth = stack.pop()
+        seen += 1
+        children = part.get("parts")
+        if isinstance(children, list) and depth < MAX_MIME_DEPTH:
+            # Reversed so the first child is visited first.
+            stack.extend(
+                (child, depth + 1)
+                for child in reversed(children[:MAX_MIME_PARTS])
+                if isinstance(child, dict)
+            )
+        if _is_attachment(part):
+            continue
+        mime = part.get("mimeType")
+        mime = mime.lower() if isinstance(mime, str) else ""
+        if mime == "text/html" and html is None:
+            html = _decode_part(part)
+        elif mime == "text/plain" and text is None:
+            text = _decode_part(part)
+    return GmailMessageContent(
+        from_header=_header_value(payload.get("headers"), "from"),
+        html=html,
+        text=text,
+    )
