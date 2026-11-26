@@ -594,6 +594,19 @@ def test_prompt_contains_only_allowed_inputs(fit_client, monkeypatch, candidate_
     assert NOTES_SENTINEL not in prompt
 
 
+def test_prompt_tells_the_model_a_higher_degree_covers_a_bachelors(
+    fit_client, monkeypatch
+):
+    job = make_job(fit_client)
+    fake = install(monkeypatch, fit_payload())
+
+    assert fit_client.post(f"/jobs/{job['id']}/score-fit").status_code == 200
+
+    prompt = fake.calls[0]["prompt"]
+    assert "a requirement for a bachelor's degree is met by a higher degree" in prompt
+    assert "mandatory with no equivalent" in prompt
+
+
 def test_prompt_is_bounded_and_marks_truncation(
     fit_client, monkeypatch, candidate_root
 ):
