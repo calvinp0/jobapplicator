@@ -4144,7 +4144,7 @@ tasks:
     file: "agent_tasks/205-server-owned-long-running-work.md"
     branch: "agent/205-server-owned-long-running-work"
     worktree: "agent-205-server-owned-long-running-work"
-    status: "ready"
+    status: "done"
     depends_on:
       - "203-backend-fit-scoring-reads-master-resume"
     verification:
