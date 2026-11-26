@@ -846,7 +846,50 @@ The backend validates outputs at two boundaries:
    silently producing no draft and surfacing the failure later at import time.
 2. **Import.** `/runs/{id}/import` re-validates the same files (and rejects
    any that resolve outside the run directory) before creating a
-   `ResumeVersion` row and transitioning the run to `imported`.
+   `ResumeVersion` row and transitioning the run to `imported`. Importing is
+   idempotent: a run that is already `imported` answers `200` with its
+   existing `ResumeVersion` instead of an error or a second version (a new
+   import answers `201`), and two imports of the same run at once create one
+   version. A successful import clears `error_message`.
+
+### Server-owned run lifecycle
+
+The backend, not a browser page, takes a run from `created` to `imported`.
+`app/run_background.py` holds a small in-process runner.
+
+- `POST /runs/{id}/start` returns at once. It marks the run `running`,
+  registers it as live and starts a worker thread with its own database
+  session. The thread invokes Claude through the worker (which records
+  `status`, `started_at`, `completed_at` and `error_message` as described
+  above) and, when the run reaches `completed`, imports its outputs. Nothing
+  in that chain waits for a client, so leaving the page does not lose the
+  draft.
+- A run that is already `running`, `completed` or `imported`, or that this
+  process is already working on, is returned unchanged. A `failed` run can be
+  started again.
+- One run per job at a time: starting a run while another run of the same job
+  is `running` returns the running run and leaves the new one `created`.
+- If the import fails, the run stays `completed` and `error_message` holds
+  `Import failed: <reason>`. `POST /runs/{id}/import` loads the draft later
+  and clears the message. If the worker raises, the run is marked `failed`
+  with `Background run stopped unexpectedly: <reason>`.
+- Only runs whose `tailoring_method` is `auto` are started and imported
+  unattended. A `word_handoff` run waits for the operator: `start` refuses it
+  with `409`, startup recovery leaves it alone, and the run read model reports
+  `tailoring_method` so a client can tell it from a run that was never
+  started. Revision feedback creates `auto` runs and starts the follow-up run
+  in the same request; while the job has a run `running` the request is
+  refused with `409` (`run_in_progress`) and nothing is created.
+- `POST /runs/{id}/invoke` remains for existing callers. It runs Claude in the
+  request and returns the run as before, without importing. A run the runner
+  is already working on is returned unchanged instead of being run twice.
+- On startup the app settles what a previous process left behind: a run left
+  `running` is marked `failed` (`The server stopped while this run was in
+  progress. Generate the draft again.`), and a run left `completed` with no
+  recorded error is imported. A failed import is recorded as above and not
+  retried at every start. Recovery assumes a single server process.
+- `GET /activity` lists runs that are `running` and jobs being scored as
+  running items that link to their job.
 
 ### Run log
 

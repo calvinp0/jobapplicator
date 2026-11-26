@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getActivity } from "../../api";
 import type { ActivityResponse, ActivitySummary } from "../../api";
+import { usePollWhile } from "../jobs/usePollWhile";
 import { ActivityPopover } from "./ActivityPopover";
 
-// Poll cadence for the activity feed while the app is open. 15s matches the
-// task brief: frequent enough to feel live for a running tailoring job,
-// infrequent enough to stay quiet on a local backend.
-const POLL_INTERVAL_MS = 15_000;
+// Poll cadence for the activity feed while the app is open. While work is
+// running (a tailoring run or a job being scored) it is checked every 5s so
+// the sidebar shows the work finish; otherwise every 15s keeps a local
+// backend quiet.
+const IDLE_POLL_INTERVAL_MS = 15_000;
+const RUNNING_POLL_INTERVAL_MS = 5_000;
 
 const EMPTY_SUMMARY: ActivitySummary = {
   running_count: 0,
@@ -42,25 +45,34 @@ export function SidebarActivityCenter() {
   // Activity is best-effort: a failed fetch keeps the last known state
   // (or the empty summary on first load) instead of surfacing an error in
   // the nav rail.
-  const load = useCallback(() => {
-    return getActivity()
+  // A read that is still pending is shared with later callers, so the mount
+  // read and the poll never put two requests in flight.
+  const pending = useRef<Promise<void> | null>(null);
+  const load = useCallback((): Promise<void> => {
+    if (pending.current) return pending.current;
+    const read = getActivity()
       .then((data) => setActivity(data))
       .catch(() => {
         /* keep previous state — the activity center never blocks the app */
+      })
+      .finally(() => {
+        pending.current = null;
       });
+    pending.current = read;
+    return read;
   }, []);
 
   useEffect(() => {
-    let active = true;
-    load();
-    const id = window.setInterval(() => {
-      if (active) load();
-    }, POLL_INTERVAL_MS);
-    return () => {
-      active = false;
-      window.clearInterval(id);
-    };
+    void load();
   }, [load]);
+
+  const running = (activity?.summary.running_count ?? 0) > 0;
+  usePollWhile({
+    active: true,
+    key: running ? "running" : "idle",
+    intervalMs: running ? RUNNING_POLL_INTERVAL_MS : IDLE_POLL_INTERVAL_MS,
+    tick: load,
+  });
 
   // Dismiss on outside click and Escape, matching common popover semantics.
   useEffect(() => {

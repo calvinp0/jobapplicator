@@ -1,10 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 
 import { JobsPage } from "../pages/JobsPage";
+import { WORK_POLL_INTERVAL_MS } from "../components/jobs";
 import {
+  JOBS_LIST,
   SCORE_FIT,
   candidateMissing422,
   deferred,
@@ -404,5 +406,149 @@ describe("JobsPage scoring", () => {
     await new Promise((r) => setTimeout(r, 20));
     expect(errorSpy).not.toHaveBeenCalled();
     errorSpy.mockRestore();
+  });
+});
+
+describe("JobsPage scoring the server is already doing", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  // Only setTimeout is faked, so the fake backend's real async work still
+  // settles; `settle` waits for it with a real macrotask. Testing Library's
+  // async helpers (findBy, waitFor) wait on a setTimeout, so these tests use
+  // `settle` and synchronous queries.
+  async function settle() {
+    await act(async () => {
+      for (let i = 0; i < 5; i += 1) {
+        await new Promise<void>((resolve) => {
+          const channel = new MessageChannel();
+          channel.port1.onmessage = () => resolve();
+          channel.port2.postMessage(null);
+        });
+      }
+    });
+  }
+
+  async function pollOnce() {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(WORK_POLL_INTERVAL_MS);
+    });
+    await settle();
+  }
+
+  function twoJobs() {
+    return [
+      makeJob({ id: "j-a", title: "Alpha Role", fit_scoring: true }),
+      makeJob({ id: "j-b", title: "Bravo Role" }),
+    ];
+  }
+
+  it("shows Scoring… for a row the server is scoring and disables it", async () => {
+    const { backend, user } = setup(twoJobs());
+    await ready();
+
+    const button = within(rowFor("Alpha Role")).getByRole("button", {
+      name: /scoring fit for alpha role/i,
+    });
+    expect(button).toHaveTextContent("Scoring…");
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    await user.click(button);
+    expect(backend.callsTo("POST", SCORE_FIT)).toHaveLength(0);
+    // Other rows can still be scored.
+    expect(
+      within(rowFor("Bravo Role")).getByRole("button", {
+        name: /score fit for bravo role/i,
+      }),
+    ).not.toHaveAttribute("aria-disabled");
+  });
+
+  it("polls the list until the flag clears and swaps the row in place", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const { backend } = setup(twoJobs());
+    await settle();
+    expect(screen.getByRole("table")).toBeInTheDocument();
+    const listCalls = () => backend.callsTo("GET", JOBS_LIST).length;
+    expect(listCalls()).toBe(1);
+
+    backend.state.jobs = [
+      scoredJob({ score: 71, verdict: "possible" }, { id: "j-a", title: "Alpha Role" }),
+      makeJob({ id: "j-b", title: "Bravo Role" }),
+    ];
+    await pollOnce();
+
+    expect(
+      within(rowFor("Alpha Role")).getByText("71 · Possible fit"),
+    ).toBeInTheDocument();
+    expect(
+      within(rowFor("Alpha Role")).getByRole("button", { name: /re-score fit/i }),
+    ).toBeInTheDocument();
+    const names = within(screen.getByRole("table"))
+      .getAllByRole("link")
+      .map((a) => a.textContent);
+    expect(names).toEqual(["Alpha Role", "Bravo Role"]);
+
+    // Nothing is being scored any more, so polling stops.
+    const after = listCalls();
+    await pollOnce();
+    await pollOnce();
+    expect(listCalls()).toBe(after);
+  });
+
+  it("shows why a scoring that failed while the page was elsewhere did not finish", async () => {
+    setup([
+      makeJob({
+        id: "j-a",
+        title: "Alpha Role",
+        fit_scoring_error: "the model timed out",
+      }),
+      makeJob({ id: "j-b", title: "Bravo Role" }),
+    ]);
+    await ready();
+
+    expect(within(rowFor("Alpha Role")).getByText(/the model timed out/)).toHaveTextContent(
+      "Scoring failed: the model timed out",
+    );
+    expect(within(rowFor("Bravo Role")).queryByText(/scoring failed/i)).toBeNull();
+  });
+
+  it("does not poll when no row is being scored", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const { backend } = setup([makeJob({ id: "j-b", title: "Bravo Role" })]);
+    await settle();
+    expect(screen.getByRole("table")).toBeInTheDocument();
+
+    await pollOnce();
+    await pollOnce();
+
+    expect(backend.callsTo("GET", JOBS_LIST)).toHaveLength(1);
+  });
+
+  it("shows a refused request as already being scored and follows it", async () => {
+    const { backend, user } = setup([makeJob({ id: "j-b", title: "Bravo Role" })]);
+    await ready();
+    backend.on("POST", SCORE_FIT, () => ({
+      status: 409,
+      body: {
+        detail: {
+          error: "fit_scoring_in_progress",
+          message: "This job is already being scored.",
+        },
+      },
+    }));
+
+    await user.click(
+      screen.getByRole("button", { name: /score fit for bravo role/i }),
+    );
+
+    await waitFor(() =>
+      expect(
+        within(rowFor("Bravo Role")).getByRole("button", {
+          name: /scoring fit for bravo role/i,
+        }),
+      ).toHaveTextContent("Scoring…"),
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByRole("status")).toHaveTextContent(/already being scored/i);
   });
 });

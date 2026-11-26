@@ -12,7 +12,7 @@ const {
   listApplicationsMock,
   listRevisionFeedbacksMock,
   createRunMock,
-  invokeRunMock,
+  startRunMock,
   createWordHandoffMock,
   getWordHandoffPromptMock,
   getWordHandoffInstructionsMock,
@@ -39,7 +39,7 @@ const {
     listApplicationsMock: vi.fn(),
     listRevisionFeedbacksMock: vi.fn(),
     createRunMock: vi.fn(),
-    invokeRunMock: vi.fn(),
+    startRunMock: vi.fn(),
     createWordHandoffMock: vi.fn(),
     getWordHandoffPromptMock: vi.fn(),
     getWordHandoffInstructionsMock: vi.fn(),
@@ -58,7 +58,7 @@ vi.mock("../api", () => ({
   listApplications: listApplicationsMock,
   listRevisionFeedbacks: listRevisionFeedbacksMock,
   createRun: createRunMock,
-  invokeRun: invokeRunMock,
+  startRun: startRunMock,
   createApplication: vi.fn(),
   createWordHandoff: createWordHandoffMock,
   getWordHandoffPrompt: getWordHandoffPromptMock,
@@ -197,7 +197,7 @@ describe("JobDetailPage Claude for Word handoff flow", () => {
     listApplicationsMock.mockResolvedValue([]);
     listRevisionFeedbacksMock.mockResolvedValue([]);
     createRunMock.mockResolvedValue(newRun);
-    invokeRunMock.mockResolvedValue({ ...newRun, status: "running" });
+    startRunMock.mockResolvedValue({ ...newRun, status: "running" });
     createWordHandoffMock.mockResolvedValue(metadata);
     getWordHandoffPromptMock.mockResolvedValue({
       run_id: "run-word-1",
@@ -246,7 +246,7 @@ describe("JobDetailPage Claude for Word handoff flow", () => {
     );
     await waitFor(() => expect(createRunMock).toHaveBeenCalledTimes(1));
     await waitFor(() =>
-      expect(invokeRunMock).toHaveBeenCalledWith("run-word-1"),
+      expect(startRunMock).toHaveBeenCalledWith("run-word-1"),
     );
     expect(createWordHandoffMock).not.toHaveBeenCalled();
   });
@@ -269,8 +269,8 @@ describe("JobDetailPage Claude for Word handoff flow", () => {
     await waitFor(() =>
       expect(createWordHandoffMock).toHaveBeenCalledWith("run-word-1"),
     );
-    // Auto path's invokeRun must NOT fire for the Word handoff button.
-    expect(invokeRunMock).not.toHaveBeenCalled();
+    // Auto path's startRun must NOT fire for the Word handoff button.
+    expect(startRunMock).not.toHaveBeenCalled();
 
     const panel = await screen.findByRole("region", {
       name: /claude for word handoff/i,
@@ -284,6 +284,29 @@ describe("JobDetailPage Claude for Word handoff flow", () => {
     expect(
       within(panel).getAllByText(/output\/word_tailored_resume\.docx/i).length,
     ).toBeGreaterThan(0);
+  });
+
+  it("does not show the prepared Word run as a draft that was never started", async () => {
+    const user = userEvent.setup();
+    renderJob("job-1");
+    await waitFor(() =>
+      expect(
+        screen.getByRole("heading", { level: 2, name: /senior engineer/i }),
+      ).toBeInTheDocument(),
+    );
+    await user.selectOptions(
+      screen.getByLabelText(/master resume/i),
+      "resume-1",
+    );
+    await user.click(
+      screen.getByRole("button", { name: /^prepare for claude for word$/i }),
+    );
+    await screen.findByRole("region", { name: /claude for word handoff/i });
+
+    expect(screen.queryByText(/draft not started/i)).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /start tailoring/i }),
+    ).not.toBeInTheDocument();
   });
 
   it("shows the waiting message when import response is not completed", async () => {

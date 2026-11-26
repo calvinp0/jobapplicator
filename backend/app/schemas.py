@@ -207,8 +207,15 @@ class JobRead(_ORMModel):
     fit_verdict: Optional[str] = None
     fit_scored_at: Optional[datetime] = None
     fit: Optional[JobFit] = None
+    # Set while a fit-scoring call is under way; ``fit_scoring`` is false for a
+    # flag older than ``job_fit.FIT_SCORING_STALE_AFTER``.
+    fit_scoring_started_at: Optional[datetime] = None
+    fit_scoring: bool = False
+    # Why the last scoring call failed, while no newer call has started or
+    # succeeded.
+    fit_scoring_error: Optional[str] = None
 
-    @field_validator("fit_scored_at")
+    @field_validator("fit_scored_at", "fit_scoring_started_at")
     @classmethod
     def _fit_scored_at_utc(cls, value: Optional[datetime]) -> Optional[datetime]:
         return _as_utc(value)
@@ -493,6 +500,9 @@ class ClaudeRunRead(_ORMModel):
     # nested ``details`` block; no credentials are ever included.
     provider_summary: Optional[Dict[str, Any]] = None
     provider_trace: list[Dict[str, Any]] = []
+    # ``auto`` or ``word_handoff``, read from ``metadata.json``. Only ``auto``
+    # runs are started and imported by the server without the operator.
+    tailoring_method: Optional[str] = None
 
 
 # ---- LLMProvider ----

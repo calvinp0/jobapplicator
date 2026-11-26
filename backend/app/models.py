@@ -201,6 +201,14 @@ class Job(Base):
     fit_scored_at: Mapped[Optional[datetime]] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    # Set (and committed) before a fit-scoring model call and cleared when the
+    # call ends. NULL means no scoring under way; see ``app.job_fit``.
+    fit_scoring_started_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    # Why the last scoring call failed; cleared when the next one starts or
+    # succeeds. The earlier fit result is kept.
+    fit_scoring_error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_now)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_now, onupdate=_now
@@ -237,6 +245,13 @@ class Job(Base):
     def fit(self) -> Optional[Dict[str, Any]]:
         """Decode ``fit_json`` into a dict, or ``None`` when absent or invalid."""
         return _decode_json_object(self.fit_json)
+
+    @property
+    def fit_scoring(self) -> bool:
+        """True while a scoring call is under way (a stale flag does not count)."""
+        from .job_fit import is_fit_scoring
+
+        return is_fit_scoring(self.fit_scoring_started_at)
 
 
 class MasterResume(Base):

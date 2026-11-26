@@ -4,7 +4,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 
 const {
   getRunMock,
-  invokeRunMock,
+  startRunMock,
   importRunMock,
   listResumeVersionsMock,
   getJobMock,
@@ -24,7 +24,7 @@ const {
   }
   return {
     getRunMock: vi.fn(),
-    invokeRunMock: vi.fn(),
+    startRunMock: vi.fn(),
     importRunMock: vi.fn(),
     listResumeVersionsMock: vi.fn(),
     getJobMock: vi.fn(),
@@ -36,7 +36,7 @@ const {
 
 vi.mock("../api", () => ({
   getRun: getRunMock,
-  invokeRun: invokeRunMock,
+  startRun: startRunMock,
   importRun: importRunMock,
   listResumeVersions: listResumeVersionsMock,
   getJob: getJobMock,

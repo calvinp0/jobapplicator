@@ -287,7 +287,9 @@ export function listJobs(options: { sort?: "fit" } = {}): Promise<Job[]> {
 
 /**
  * Score a job against the candidate files. The server answers only after the
- * model has finished, so this can take a minute or two.
+ * model has finished, so this can take a minute or two. The server finishes
+ * the scoring even if the caller goes away; the job reads `fit_scoring` until
+ * it is done.
  */
 export function scoreJobFit(jobId: string): Promise<Job> {
   return apiRequest(`/jobs/${jobId}/score-fit`, { method: "POST" });
@@ -366,8 +368,13 @@ export function getRun(runId: string): Promise<ClaudeRun> {
   return apiRequest(`/runs/${runId}`);
 }
 
-export function invokeRun(runId: string): Promise<ClaudeRun> {
-  return apiRequest(`/runs/${runId}/invoke`, { method: "POST" });
+/**
+ * Start a run on the server and return at once. The server invokes Claude and
+ * imports the draft without any further call, so the page may be left. The
+ * answer can be a different run of the same job that is already running.
+ */
+export function startRun(runId: string): Promise<ClaudeRun> {
+  return apiRequest(`/runs/${runId}/start`, { method: "POST" });
 }
 
 export function getRunLog(runId: string): Promise<RunLog> {

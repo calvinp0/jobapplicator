@@ -5,6 +5,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
+from .. import job_fit
 from ..db import get_db
 from ..models import ClaudeRun, Job, JobCapture
 from ..schemas import ActivityItemRead, ActivityRead, ActivitySummaryRead
@@ -54,11 +55,13 @@ def _run_subtitle(job: Optional[Job]) -> Optional[str]:
 def get_activity(db: Session = Depends(get_db)) -> ActivityRead:
     """Unified activity feed backing the sidebar activity center.
 
-    Aggregates tailoring-run lifecycle state and pending browser-extension
-    captures into a single, domain-agnostic feed so the bottom-left
-    component never has to know about individual domain models. Grouped
-    into ``running`` (active runs), ``attention`` (failed runs + pending
-    captures), and ``recent`` (lately completed/imported runs).
+    Aggregates tailoring-run lifecycle state, jobs being scored and pending
+    browser-extension captures into a single, domain-agnostic feed so the
+    bottom-left component never has to know about individual domain models.
+    Grouped into ``running`` (active runs and jobs being scored, each linking
+    to its job), ``attention`` (failed runs, runs that finished but could not
+    be imported, and pending captures), and ``recent`` (lately
+    completed/imported runs).
     """
     runs = list(db.query(ClaudeRun).order_by(ClaudeRun.created_at.desc()).all())
 
@@ -90,7 +93,25 @@ def get_activity(db: Session = Depends(get_db)) -> ActivityRead:
                     title="Tailoring resume",
                     subtitle=subtitle,
                     started_at=started,
-                    href=href,
+                    href=f"/jobs/{run.job_id}",
+                )
+            )
+        elif status == "completed" and run.error_message:
+            # Finished, but the server could not import the draft.
+            if failed_seen >= _MAX_ATTENTION_RUNS:
+                continue
+            failed_seen += 1
+            attention_items.append(
+                ActivityItemRead(
+                    id=run.id,
+                    type="tailoring_run",
+                    status="failed",
+                    group="attention",
+                    title="Draft could not be loaded",
+                    subtitle=subtitle,
+                    detail=_short_detail(run.error_message),
+                    started_at=run.completed_at or started,
+                    href=f"/jobs/{run.job_id}",
                 )
             )
         elif status in ATTENTION_STATUSES:
@@ -127,6 +148,28 @@ def get_activity(db: Session = Depends(get_db)) -> ActivityRead:
                     href=href,
                 )
             )
+
+    scoring = [
+        job
+        for job in db.query(Job)
+        .filter(Job.fit_scoring_started_at.is_not(None))
+        .order_by(Job.fit_scoring_started_at.desc())
+        .all()
+        if job_fit.is_fit_scoring(job.fit_scoring_started_at)
+    ]
+    for job in scoring:
+        running_items.append(
+            ActivityItemRead(
+                id=job.id,
+                type="fit_scoring",
+                status="running",
+                group="running",
+                title="Scoring job fit",
+                subtitle=_run_subtitle(job),
+                started_at=job.fit_scoring_started_at,
+                href=f"/jobs/{job.id}",
+            )
+        )
 
     pending = list(
         db.query(JobCapture)

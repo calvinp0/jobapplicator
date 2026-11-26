@@ -71,8 +71,22 @@ Dealbreakers
 
 Storing
     ``fit_json``, ``fit_score``, ``fit_verdict`` and ``fit_scored_at`` are
-    written together in one commit after every check has passed. A failed
-    call leaves any earlier result untouched.
+    written together, with the scoring flag cleared, in one commit after every
+    check has passed. A failed call leaves any earlier result untouched.
+
+Scoring in progress
+    ``Job.fit_scoring_started_at`` is set and committed before the model call
+    and cleared in a ``finally`` block, so a failed or crashed call cannot
+    leave it set (the clear is a conditional update that only matches this
+    call's own value). The dry-run path sets and clears it too. A call that
+    fails after the claim stores its readable reason in
+    ``Job.fit_scoring_error``, which stays until the next call starts or
+    succeeds; pages that were left while it ran show it. While it is
+    set the job reads ``fit_scoring`` true and a second :func:`score_job`
+    raises :class:`JobFitBusy` instead of starting another call. A value older
+    than :data:`FIT_SCORING_STALE_AFTER` (the call timeout, its kill grace and
+    a margin) counts as not scoring, which covers a process that died
+    mid-call. Setting and clearing the flag leaves ``updated_at`` alone.
 
 Dry run
     With ``JOBAPPLY_CLAUDE_DRY_RUN`` set no process starts; a labelled stub
@@ -94,12 +108,12 @@ from __future__ import annotations
 import itertools
 import re
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Optional
 
 from pydantic import ValidationError
-from sqlalchemy import case
+from sqlalchemy import case, or_, update
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.exc import StaleDataError
 
@@ -145,6 +159,19 @@ MAX_ITEM_CHARS = 300
 MAX_REQUIREMENTS = 30
 
 PROVIDER = "claude_code"
+
+# How long a scoring flag is believed: the structured call's timeout, the
+# grace between its SIGTERM and SIGKILL (twice, for the two waits), and a
+# minute of margin for building the prompt and writing the result.
+FIT_SCORING_STALE_AFTER = timedelta(
+    seconds=claude_structured.DEFAULT_TIMEOUT_SECONDS
+    + 2 * claude_structured.KILL_GRACE_SECONDS
+    + 60
+)
+
+
+class JobFitBusy(Exception):
+    """Another scoring call for this job is already under way."""
 
 
 class JobFitNotFound(LookupError):
@@ -589,6 +616,76 @@ def fit_order(job_model: Any) -> list[Any]:
     ]
 
 
+def is_fit_scoring(started_at: Optional[datetime], now: Optional[datetime] = None) -> bool:
+    """True when ``started_at`` is a scoring flag that is still believed."""
+    if started_at is None:
+        return False
+    if started_at.tzinfo is None:
+        started_at = started_at.replace(tzinfo=timezone.utc)
+    current = now or datetime.now(timezone.utc)
+    return current - started_at < FIT_SCORING_STALE_AFTER
+
+
+def _claim_scoring(db: Session, job_id: str) -> datetime:
+    """Set the scoring flag and commit it; raise :class:`JobFitBusy` if one is live.
+
+    One conditional ``UPDATE`` decides, so two concurrent requests cannot both
+    claim the job. Returns the value written, which :func:`_release_scoring`
+    matches on.
+    """
+    now = datetime.now(timezone.utc)
+    result = db.execute(
+        update(Job)
+        .where(
+            Job.id == job_id,
+            or_(
+                Job.fit_scoring_started_at.is_(None),
+                Job.fit_scoring_started_at < now - FIT_SCORING_STALE_AFTER,
+            ),
+        )
+        # ``updated_at`` is named so its ``onupdate`` does not fire: starting
+        # to score is not an edit of the job.
+        .values(
+            fit_scoring_started_at=now,
+            fit_scoring_error=None,
+            updated_at=Job.updated_at,
+        )
+        .execution_options(synchronize_session=False)
+    )
+    db.commit()
+    if result.rowcount == 0:
+        if db.get(Job, job_id, populate_existing=True) is None:
+            raise JobFitNotFound(job_id)
+        raise JobFitBusy(job_id)
+    return now
+
+
+def _release_scoring(
+    db: Session, job_id: str, token: datetime, error: Optional[str] = None
+) -> None:
+    """Clear the flag this call set, from a fresh read of the row.
+
+    Matching on ``token`` leaves alone a flag a later call set after this
+    one's went stale. A no-op when the successful commit already cleared it.
+    ``error`` is stored as the reason the call failed.
+    """
+    try:
+        db.rollback()
+        db.execute(
+            update(Job)
+            .where(Job.id == job_id, Job.fit_scoring_started_at == token)
+            .values(
+                fit_scoring_started_at=None,
+                fit_scoring_error=error,
+                updated_at=Job.updated_at,
+            )
+            .execution_options(synchronize_session=False)
+        )
+        db.commit()
+    except Exception:  # noqa: BLE001 - never mask the call's own outcome
+        db.rollback()
+
+
 def score_job(
     db: Session,
     job_id: str,
@@ -597,13 +694,44 @@ def score_job(
 ) -> JobFit:
     """Score a job, store the result on it and return it.
 
+    The whole call runs to completion on the server: it does not depend on
+    the client that asked still being connected, so a browser that navigates
+    away does not lose the score.
+
     Raises :class:`JobFitNotFound`, :class:`JobFitInputError` (before any
-    call) or :class:`JobFitCallError`. On any failure the job row is unchanged.
+    call), :class:`JobFitBusy` (a scoring call for the job is already under
+    way) or :class:`JobFitCallError`. On any failure the earlier fit result is
+    unchanged and the scoring flag is cleared.
     """
     job = db.get(Job, job_id)
     if job is None:
         raise JobFitNotFound(job_id)
     _require_description(job)
+    token = _claim_scoring(db, job_id)
+    error: Optional[str] = None
+    try:
+        return _score_claimed_job(db, job_id, candidate_root=candidate_root)
+    except (JobFitCallError, JobFitInputError) as exc:
+        error = exc.message
+        raise
+    except JobFitNotFound:
+        raise
+    except Exception:
+        error = "Scoring stopped unexpectedly."
+        raise
+    finally:
+        _release_scoring(db, job_id, token, error)
+
+
+def _score_claimed_job(
+    db: Session,
+    job_id: str,
+    *,
+    candidate_root: Optional[Path],
+) -> JobFit:
+    job = db.get(Job, job_id, populate_existing=True)
+    if job is None:
+        raise JobFitNotFound(job_id)
     dry_run = claude_structured._truthy_env(claude_structured.DRY_RUN_ENV)
     if dry_run:
         resume = ResumeSelection(skipped_reason=REASON_DRY_RUN)
@@ -618,7 +746,11 @@ def score_job(
     prompt = build_prompt(inputs)
 
     result = claude_structured.run_structured(
-        TASK, prompt, FIT_SCHEMA, dry_run_stub=DRY_RUN_STUB
+        TASK,
+        prompt,
+        FIT_SCHEMA,
+        dry_run_stub=DRY_RUN_STUB,
+        timeout=claude_structured.DEFAULT_TIMEOUT_SECONDS,
     )
     if not result.ok or result.data is None:
         raise JobFitCallError(
@@ -663,6 +795,8 @@ def score_job(
         job.fit_score = fit.score
         job.fit_verdict = fit.verdict
         job.fit_scored_at = fit.scored_at
+        job.fit_scoring_started_at = None
+        job.fit_scoring_error = None
         db.commit()
     except StaleDataError:
         # The row was deleted while the model call ran.

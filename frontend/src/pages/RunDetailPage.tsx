@@ -7,8 +7,8 @@ import {
   getRunProgress,
   getRunRecruiterReview,
   importRun,
-  invokeRun,
   listResumeVersions,
+  startRun,
 } from "../api";
 import type {
   ClaudeRun,
@@ -21,13 +21,15 @@ import { extractApiDetail } from "../lib/api-errors";
 import { ResumeDownloadActions } from "../components/ResumeDownloadActions";
 import { ProviderTracePanel } from "../components/ProviderTrace";
 import {
-  parseTimestamp,
-  runIsActive,
-  runNeedsImport,
-  runStatusLabel,
-} from "../lib/workflow";
+  WORK_POLL_INTERVAL_MS,
+  runImportFailed,
+  runInProgress,
+  runNotStarted,
+  usePollWhile,
+} from "../components/jobs";
+import { parseTimestamp, runStatusLabel } from "../lib/workflow";
 
-export const RUN_POLL_INTERVAL_MS = 5000;
+export const RUN_POLL_INTERVAL_MS = WORK_POLL_INTERVAL_MS;
 export const RUN_LOG_POLL_INTERVAL_MS = 2000;
 export const RUN_PROGRESS_POLL_INTERVAL_MS = 2000;
 export const RUN_LOG_DEFAULT_DISPLAY_LINES = 8;
@@ -63,15 +65,6 @@ export function detectLocalLlmFellBack(lines: string[]): string | null {
     return rest.replace(/^:\s*/, "").trim();
   }
   return null;
-}
-
-/**
- * A run is in a terminal state once we should stop live-polling it. The
- * intermediate `completed` state is non-terminal because the frontend
- * still needs to drive the import handshake.
- */
-export function runIsTerminal(status: string): boolean {
-  return status === "imported" || status === "failed";
 }
 
 /**
@@ -123,145 +116,36 @@ export function runStatusBadge(status: string): {
   }
 }
 
-interface RunAutoPollingArgs {
-  runId: string | null;
-  run: ClaudeRun | null;
-  needsImport: boolean;
-  onUpdate: (run: ClaudeRun) => void;
-  onImported: (version: ResumeVersion) => void;
-  onImportError: (message: string) => void;
-  intervalMs?: number;
-}
-
-export interface RunAutoPollingState {
-  isImporting: boolean;
-  importFailed: boolean;
-  retryImport: () => Promise<void>;
-}
-
-/**
- * Poll `getRun(runId)` while the run is in a non-terminal state and fire
- * `importRun(runId)` exactly once when it transitions into `completed`
- * without an existing imported ResumeVersion.
- *
- * Polling stops on terminal states (`imported`, `failed`) and on unmount.
- * The auto-import is single-shot per run: a failure does NOT reset the
- * guard, which is what prevents repeated POST /import spam on every poll
- * tick. The caller can invoke `retryImport()` to re-attempt manually.
- */
-export function useRunAutoPolling({
-  runId,
-  run,
-  needsImport,
-  onUpdate,
-  onImported,
-  onImportError,
-  intervalMs = RUN_POLL_INTERVAL_MS,
-}: RunAutoPollingArgs): RunAutoPollingState {
-  const importTriggered = useRef(false);
-  const [isImporting, setIsImporting] = useState(false);
-  const [importFailed, setImportFailed] = useState(false);
-  const onUpdateRef = useRef(onUpdate);
-  const onImportedRef = useRef(onImported);
-  const onImportErrorRef = useRef(onImportError);
-
-  useEffect(() => {
-    onUpdateRef.current = onUpdate;
-  }, [onUpdate]);
-  useEffect(() => {
-    onImportedRef.current = onImported;
-  }, [onImported]);
-  useEffect(() => {
-    onImportErrorRef.current = onImportError;
-  }, [onImportError]);
-
-  // Reset the per-run guard if the runId changes (different run loaded).
-  useEffect(() => {
-    importTriggered.current = false;
-    setImportFailed(false);
-  }, [runId]);
-
-  const runImport = useCallback(
-    async (id: string) => {
-      setIsImporting(true);
-      try {
-        const version = await importRun(id);
-        setImportFailed(false);
-        onImportedRef.current(version);
-        const refreshed = await getRun(id).catch(() => null);
-        if (refreshed) onUpdateRef.current(refreshed);
-      } catch (err: unknown) {
-        setImportFailed(true);
-        onImportErrorRef.current(extractApiDetail(err));
-      } finally {
-        setIsImporting(false);
-      }
-    },
-    [],
-  );
-
-  useEffect(() => {
-    if (!runId || !run) return;
-    if (!needsImport) return;
-    if (importTriggered.current) return;
-    importTriggered.current = true;
-    void runImport(runId);
-  }, [runId, run, needsImport, runImport]);
-
-  const retryImport = useCallback(async () => {
-    if (!runId) return;
-    if (isImporting) return;
-    importTriggered.current = true;
-    setImportFailed(false);
-    await runImport(runId);
-  }, [runId, isImporting, runImport]);
-
-  const polling =
-    !!runId && !!run && (runIsActive(run.status) || needsImport);
-
-  useEffect(() => {
-    if (!polling || !runId) return;
-    const id = setInterval(() => {
-      getRun(runId)
-        .then((r) => onUpdateRef.current(r))
-        .catch(() => {});
-    }, intervalMs);
-    return () => clearInterval(id);
-  }, [polling, runId, intervalMs]);
-
-  return { isImporting, importFailed, retryImport };
-}
-
-interface RunLogPollingArgs {
+interface RunTailPollingArgs {
   runId: string | null;
   active: boolean;
   intervalMs?: number;
 }
 
-export interface RunLogPollingState {
-  /** Raw lines (post-sanitization order). May be empty until the worker
-   *  writes the first milestone or while a non-existent log returns []. */
+export interface RunTailPollingState {
+  /** Lines in file order. May be empty until the worker writes its first
+   *  entry or while a non-existent file returns []. */
   lines: string[];
-  /** True for one render after the very first response, regardless of
-   *  whether it was empty — lets callers distinguish "loading" from "no
-   *  activity yet". */
+  /** True after the very first response, regardless of whether it was
+   *  empty, so callers can tell "loading" from "no activity yet". */
   hasLoadedOnce: boolean;
   truncated: boolean;
 }
 
+export type RunLogPollingState = RunTailPollingState;
+export type RunProgressPollingState = RunTailPollingState;
+
 /**
- * Poll `GET /runs/{id}/log` while `active`. Polling is cheaper than the
- * run-row poll because the endpoint reads only the file tail, so we tick
- * faster (2s vs 5s) — the user wants the activity feed to feel live.
- *
- * Stops polling on `runIsTerminal(status)` so a final failed/imported
- * panel keeps its last lines without spamming the backend.
+ * Follow one of a run's tail feeds (`fetchTail`): read it when the run
+ * changes, poll it every `intervalMs` while `active`, and read it once more
+ * when `active` turns false so the final lines are shown. All reads go
+ * through one chain, so two requests to the feed are never in flight at once.
+ * A failed read keeps the last lines; the activity panel is best-effort.
  */
-export function useRunLogPolling({
-  runId,
-  active,
-  intervalMs = RUN_LOG_POLL_INTERVAL_MS,
-}: RunLogPollingArgs): RunLogPollingState {
+function useRunTailPolling(
+  fetchTail: (runId: string) => Promise<{ lines: string[]; truncated: boolean }>,
+  { runId, active, intervalMs }: RunTailPollingArgs & { intervalMs: number },
+): RunTailPollingState {
   const [lines, setLines] = useState<string[]>([]);
   const [truncated, setTruncated] = useState(false);
   const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
@@ -273,48 +157,54 @@ export function useRunLogPolling({
     setHasLoadedOnce(false);
   }, [runId]);
 
+  const currentRunId = useRef(runId);
+  currentRunId.current = runId;
+  const chain = useRef<Promise<void>>(Promise.resolve());
+  const load = useCallback((): Promise<void> => {
+    if (!runId) return Promise.resolve();
+    const read = async () => {
+      try {
+        const res = await fetchTail(runId);
+        // A reply for a run the page has since moved off is dropped.
+        if (currentRunId.current !== runId) return;
+        setLines(res.lines);
+        setTruncated(res.truncated);
+        setHasLoadedOnce(true);
+      } catch {
+        // Keep the last lines.
+      }
+    };
+    chain.current = chain.current.then(read);
+    return chain.current;
+  }, [fetchTail, runId]);
+
+  // While active the loop makes the first read itself; otherwise read once
+  // for the run and again when `active` turns false.
   useEffect(() => {
-    if (!runId) return;
-    let cancelled = false;
-    const tick = () => {
-      getRunLog(runId)
-        .then((res) => {
-          if (cancelled) return;
-          setLines(res.lines);
-          setTruncated(res.truncated);
-          setHasLoadedOnce(true);
-        })
-        .catch(() => {
-          // Swallow polling errors — the activity panel is best-effort.
-        });
-    };
-    tick();
-    if (!active) return () => {
-      cancelled = true;
-    };
-    const id = setInterval(tick, intervalMs);
-    return () => {
-      cancelled = true;
-      clearInterval(id);
-    };
-  }, [runId, active, intervalMs]);
+    if (!active) void load();
+  }, [load, active]);
+  usePollWhile({
+    active: !!runId && active,
+    immediate: true,
+    key: runId,
+    intervalMs,
+    tick: load,
+  });
 
   return { lines, hasLoadedOnce, truncated };
 }
 
-interface RunProgressPollingArgs {
-  runId: string | null;
-  active: boolean;
-  intervalMs?: number;
-}
-
-export interface RunProgressPollingState {
-  /** User-facing progress lines from ``progress/progress.log``. Empty until
-   *  the worker writes its first event (or while a non-existent file
-   *  returns []). These are the lines the default UI prefers. */
-  lines: string[];
-  hasLoadedOnce: boolean;
-  truncated: boolean;
+/**
+ * Poll `GET /runs/{id}/log` while `active` (the caller's `runInProgress`).
+ * Polling is cheaper than the run-row poll because the endpoint reads only
+ * the file tail, so we tick faster (2s vs 5s) so the activity feed feels
+ * live. A finished run keeps its last lines without further requests.
+ */
+export function useRunLogPolling({
+  intervalMs = RUN_LOG_POLL_INTERVAL_MS,
+  ...args
+}: RunTailPollingArgs): RunLogPollingState {
+  return useRunTailPolling(getRunLog, { ...args, intervalMs });
 }
 
 /**
@@ -323,48 +213,10 @@ export interface RunProgressPollingState {
  * `Recent activity` panel displays.
  */
 export function useRunProgressPolling({
-  runId,
-  active,
   intervalMs = RUN_PROGRESS_POLL_INTERVAL_MS,
-}: RunProgressPollingArgs): RunProgressPollingState {
-  const [lines, setLines] = useState<string[]>([]);
-  const [truncated, setTruncated] = useState(false);
-  const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
-
-  useEffect(() => {
-    setLines([]);
-    setTruncated(false);
-    setHasLoadedOnce(false);
-  }, [runId]);
-
-  useEffect(() => {
-    if (!runId) return;
-    let cancelled = false;
-    const tick = () => {
-      getRunProgress(runId)
-        .then((res) => {
-          if (cancelled) return;
-          setLines(res.lines);
-          setTruncated(res.truncated);
-          setHasLoadedOnce(true);
-        })
-        .catch(() => {
-          // Best-effort polling: the activity panel falls back to logs if
-          // this endpoint errors or is unreachable.
-        });
-    };
-    tick();
-    if (!active) return () => {
-      cancelled = true;
-    };
-    const id = setInterval(tick, intervalMs);
-    return () => {
-      cancelled = true;
-      clearInterval(id);
-    };
-  }, [runId, active, intervalMs]);
-
-  return { lines, hasLoadedOnce, truncated };
+  ...args
+}: RunTailPollingArgs): RunProgressPollingState {
+  return useRunTailPolling(getRunProgress, { ...args, intervalMs });
 }
 
 interface RunActivityPanelProps {
@@ -482,7 +334,7 @@ export function RunDetailPage() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
-  const [isInvoking, setIsInvoking] = useState(false);
+  const [isStarting, setIsStarting] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
   const [recruiterReview, setRecruiterReview] =
     useState<RecruiterReview | null>(null);
@@ -532,31 +384,46 @@ export function RunDetailPage() {
 
   const resumeVersion =
     resumeVersions?.find((v) => v.claude_run_id === runId) ?? null;
-  const needsImport = run
-    ? runNeedsImport(run, resumeVersions ?? [])
-    : false;
+  const inProgress = run ? runInProgress(run, resumeVersions ?? []) : false;
+  const importFailed = run ? runImportFailed(run, resumeVersions ?? []) : false;
+  const notStarted = run ? runNotStarted(run) : false;
 
-  const { isImporting: isAutoImporting, importFailed, retryImport } =
-    useRunAutoPolling({
-      runId: runId ?? null,
-      run,
-      needsImport,
-      onUpdate: setRun,
-      onImported: (version) => {
-        setResumeVersions((prev) => {
-          if (!prev) return [version];
-          const without = prev.filter((v) => v.id !== version.id);
-          return [...without, version];
-        });
-      },
-      onImportError: setImportError,
-    });
+  // The server starts the run and imports its draft; this page reads the
+  // run's state until that is done.
+  usePollWhile({
+    active: inProgress,
+    key: runId ?? null,
+    intervalMs: RUN_POLL_INTERVAL_MS,
+    tick: async () => {
+      if (!runId) return;
+      setRun(await getRun(runId));
+    },
+  });
+
+  // Once the run is imported, load the draft it produced.
+  const importedWithoutDraft =
+    !!run &&
+    run.status === "imported" &&
+    resumeVersions !== null &&
+    !resumeVersion;
+  useEffect(() => {
+    if (!importedWithoutDraft) return;
+    let cancelled = false;
+    listResumeVersions()
+      .then((rows) => {
+        if (!cancelled) setResumeVersions(rows);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [importedWithoutDraft, runId]);
 
   // Keep streaming the log while the run is still working through the
   // tailoring + import handshake. After it terminates we still load it
   // once on mount (the hook's initial tick) so the panel shows the final
   // recent activity.
-  const logPollingActive = run ? !runIsTerminal(run.status) : false;
+  const logPollingActive = inProgress;
   const {
     lines: logLines,
     hasLoadedOnce: logHasLoadedOnce,
@@ -597,20 +464,30 @@ export function RunDetailPage() {
   );
 
   async function handleStartTailoring() {
-    if (!runId || !run || run.status !== "created") return;
-    setIsInvoking(true);
+    if (!runId || !run || !notStarted) return;
+    setIsStarting(true);
     setActionError(null);
     try {
-      const updated = await invokeRun(runId);
-      setRun(updated);
+      const started = await startRun(runId);
+      if (started.id === runId) {
+        setRun(started);
+      } else {
+        // The job already has a draft being generated; the server returned
+        // that run instead of starting this one.
+        setActionError(
+          "Another draft for this job is already being generated. This one was not started.",
+        );
+      }
     } catch (err: unknown) {
       setActionError(extractApiDetail(err));
     } finally {
-      setIsInvoking(false);
+      setIsStarting(false);
     }
   }
 
-  async function handleRetryImport() {
+  // Load the draft again after the server finished the run but could not
+  // import it. The only import the browser makes, and only on request.
+  async function handleImportAgain() {
     if (!runId || !run || run.status !== "completed") return;
     setIsImporting(true);
     setActionError(null);
@@ -625,7 +502,7 @@ export function RunDetailPage() {
       const refreshed = await getRun(runId);
       setRun(refreshed);
     } catch (err: unknown) {
-      setActionError(extractApiDetail(err));
+      setImportError(extractApiDetail(err));
     } finally {
       setIsImporting(false);
     }
@@ -651,22 +528,27 @@ export function RunDetailPage() {
     );
   }
 
-  const badge = runStatusBadge(run.status);
   const heading = job
     ? `Resume tailoring run — ${job.title} — ${job.company}`
     : "Resume tailoring run";
 
-  const statusDisplay =
-    importFailed && run.status === "completed"
-      ? "Draft could not be loaded"
-      : resumeVersion
-        ? "Draft ready to review"
+  const statusDisplay = importFailed
+    ? "Draft could not be loaded"
+    : resumeVersion
+      ? "Draft ready to review"
+      : notStarted
+        ? "Not started"
         : runStatusLabel(run.status);
 
-  const showSpinner =
-    runIsActive(run.status) ||
-    (run.status === "completed" && !resumeVersion && !importFailed) ||
-    isAutoImporting;
+  // The badge follows the same state as the status row, so it never says
+  // work is going on when it has stopped.
+  const badge = importFailed
+    ? { label: statusDisplay, variant: "failed" }
+    : notStarted
+      ? { label: statusDisplay, variant: "pending" }
+      : runStatusBadge(run.status);
+
+  const showSpinner = inProgress || isImporting;
 
   return (
     <section className="run-detail">
@@ -705,6 +587,26 @@ export function RunDetailPage() {
         </div>
       ) : null}
 
+      {inProgress ? (
+        <p className="tailoring-server-notice" role="note">
+          The new draft is being generated on the server. You can leave this
+          page; it will appear on the job page when it is ready.
+        </p>
+      ) : null}
+
+      {notStarted ? (
+        <div className="tailoring-not-started">
+          <p>This run has not been started.</p>
+          <button
+            type="button"
+            onClick={handleStartTailoring}
+            disabled={isStarting}
+          >
+            {isStarting ? "Starting…" : "Start the draft"}
+          </button>
+        </div>
+      ) : null}
+
       {run.status === "failed" && isMissingOutputsError(run.error_message) ? (
         <p className="tailoring-failure-explanation">
           The tailoring process finished without producing the required
@@ -712,12 +614,14 @@ export function RunDetailPage() {
         </p>
       ) : null}
 
-      <RunActivityPanel
-        progressLines={progressLines}
-        lines={logLines}
-        hasLoadedOnce={activityHasLoadedOnce}
-        truncated={activityTruncated}
-      />
+      {notStarted ? null : (
+        <RunActivityPanel
+          progressLines={progressLines}
+          lines={logLines}
+          hasLoadedOnce={activityHasLoadedOnce}
+          truncated={activityTruncated}
+        />
+      )}
 
       <ProviderTracePanel
         summary={run.provider_summary}
@@ -741,22 +645,19 @@ export function RunDetailPage() {
         ) : null}
       </dl>
 
-      {importError ? (
+      {importFailed || importError ? (
         <div className="import-failure">
           <p role="alert" className="error">
             The tailoring run finished, but the draft could not be loaded.
             <br />
-            {importError}
+            {importError ?? run.error_message}
           </p>
           <button
             type="button"
-            onClick={() => {
-              setImportError(null);
-              void retryImport();
-            }}
-            disabled={isAutoImporting}
+            onClick={() => void handleImportAgain()}
+            disabled={isImporting}
           >
-            {isAutoImporting ? "Loading draft…" : "Retry loading draft"}
+            {isImporting ? "Loading draft…" : "Import again"}
           </button>
         </div>
       ) : null}
@@ -892,13 +793,13 @@ export function RunDetailPage() {
           <button
             type="button"
             onClick={handleStartTailoring}
-            disabled={run.status !== "created" || isInvoking}
+            disabled={!notStarted || isStarting}
           >
-            {isInvoking ? "Starting…" : "Start tailoring"}
+            {isStarting ? "Starting…" : "Start tailoring"}
           </button>
           <button
             type="button"
-            onClick={handleRetryImport}
+            onClick={() => void handleImportAgain()}
             disabled={run.status !== "completed" || isImporting}
           >
             {isImporting ? "Importing…" : "Retry import"}

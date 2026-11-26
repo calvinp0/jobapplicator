@@ -12,7 +12,7 @@ const {
   listApplicationsMock,
   listRevisionFeedbacksMock,
   createRunMock,
-  invokeRunMock,
+  startRunMock,
   createApplicationMock,
   getRunMock,
   importRunMock,
@@ -42,7 +42,7 @@ const {
     listApplicationsMock: vi.fn(),
     listRevisionFeedbacksMock: vi.fn(),
     createRunMock: vi.fn(),
-    invokeRunMock: vi.fn(),
+    startRunMock: vi.fn(),
     createApplicationMock: vi.fn(),
     getRunMock: vi.fn(),
     importRunMock: vi.fn(),
@@ -64,7 +64,7 @@ vi.mock("../api", () => ({
   listApplications: listApplicationsMock,
   listRevisionFeedbacks: listRevisionFeedbacksMock,
   createRun: createRunMock,
-  invokeRun: invokeRunMock,
+  startRun: startRunMock,
   createApplication: createApplicationMock,
   getRun: getRunMock,
   importRun: importRunMock,
@@ -172,7 +172,7 @@ describe("JobDetailPage per-run LLM provider override", () => {
     getRunMock.mockReturnValue(new Promise(() => {}));
     importRunMock.mockReturnValue(new Promise(() => {}));
     createRunMock.mockResolvedValue({ ...baseRun, llm_provider: "codex" });
-    invokeRunMock.mockResolvedValue({
+    startRunMock.mockResolvedValue({
       ...baseRun,
       status: "running",
       started_at: "2026-05-22T12:00:01Z",

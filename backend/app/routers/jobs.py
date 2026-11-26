@@ -72,10 +72,25 @@ def update_job_evidence_selection(
 
 @router.post("/{job_id}/score-fit", response_model=JobRead)
 def score_job_fit(job_id: str, db: Session = Depends(get_db)) -> Job:
+    """Score a job's fit; the request runs to completion on the server.
+
+    The scoring does not depend on the caller staying connected: if the
+    browser navigates away the result is still stored, and the job reads
+    ``fit_scoring`` true until it is. A second request for a job that is being
+    scored answers 409 and makes no model call.
+    """
     try:
         job_fit.score_job(db, job_id)
     except job_fit.JobFitNotFound:
         raise HTTPException(status_code=404, detail="job not found") from None
+    except job_fit.JobFitBusy:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "error": "fit_scoring_in_progress",
+                "message": "This job is already being scored.",
+            },
+        ) from None
     except job_fit.JobFitInputError as exc:
         detail: dict = {"error": exc.kind, "message": exc.message}
         if exc.missing:

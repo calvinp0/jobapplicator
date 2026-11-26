@@ -295,3 +295,103 @@ def test_approval_sets_timestamp_and_is_idempotent(client, tmp_path, monkeypatch
 def test_approve_unknown_id_returns_404(client, tmp_path, monkeypatch):
     resp = client.post("/resume-versions/does-not-exist/approve")
     assert resp.status_code == 404
+
+
+# ---- Import is idempotent ----
+
+
+def _version_count(run_id: str) -> int:
+    from app.db import SessionLocal
+    from app.models import ResumeVersion
+
+    db = SessionLocal()
+    try:
+        return db.query(ResumeVersion).filter(ResumeVersion.claude_run_id == run_id).count()
+    finally:
+        db.close()
+
+
+def test_second_import_returns_existing_version(client, tmp_path, monkeypatch):
+    run = _seed_run(client, tmp_path, monkeypatch)
+    _write_outputs(Path(run["run_dir"]))
+    _mark_completed(run["id"])
+
+    first = client.post(f"/runs/{run['id']}/import")
+    assert first.status_code == 201, first.text
+    second = client.post(f"/runs/{run['id']}/import")
+
+    assert second.status_code == 200, second.text
+    assert second.json()["id"] == first.json()["id"]
+    assert _version_count(run["id"]) == 1
+    assert client.get(f"/runs/{run['id']}").json()["status"] == "imported"
+
+
+def test_concurrent_imports_create_one_version(client, tmp_path, monkeypatch):
+    import threading
+
+    run = _seed_run(client, tmp_path, monkeypatch)
+    _write_outputs(Path(run["run_dir"]))
+    _mark_completed(run["id"])
+
+    from app.db import SessionLocal
+    from app.run_import import import_run_outputs
+
+    barrier = threading.Barrier(4)
+    version_ids: list[str] = []
+    errors: list[BaseException] = []
+
+    def worker() -> None:
+        db = SessionLocal()
+        try:
+            barrier.wait(timeout=10)
+            version_ids.append(import_run_outputs(run["id"], db).resume_version.id)
+        except BaseException as exc:  # noqa: BLE001 - reported below
+            errors.append(exc)
+        finally:
+            db.close()
+
+    threads = [threading.Thread(target=worker) for _ in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=30)
+
+    assert errors == []
+    assert len(set(version_ids)) == 1
+    assert _version_count(run["id"]) == 1
+
+
+def test_import_still_rejects_running_run(client, tmp_path, monkeypatch):
+    run = _seed_run(client, tmp_path, monkeypatch)
+    from app.db import SessionLocal
+    from app.models import ClaudeRun
+
+    db = SessionLocal()
+    try:
+        db.get(ClaudeRun, run["id"]).status = "running"
+        db.commit()
+    finally:
+        db.close()
+
+    resp = client.post(f"/runs/{run['id']}/import")
+
+    assert resp.status_code == 400, resp.text
+    assert _version_count(run["id"]) == 0
+
+
+def test_successful_import_clears_a_recorded_import_error(client, tmp_path, monkeypatch):
+    run = _seed_run(client, tmp_path, monkeypatch)
+    _write_outputs(Path(run["run_dir"]))
+    _mark_completed(run["id"])
+    from app.db import SessionLocal
+    from app.models import ClaudeRun
+
+    db = SessionLocal()
+    try:
+        db.get(ClaudeRun, run["id"]).error_message = "Import failed: earlier problem"
+        db.commit()
+    finally:
+        db.close()
+
+    assert client.post(f"/runs/{run['id']}/import").status_code == 201
+    assert client.get(f"/runs/{run['id']}").json()["error_message"] is None

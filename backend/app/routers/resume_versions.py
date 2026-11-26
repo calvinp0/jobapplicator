@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import json
+import logging
 from pathlib import Path
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
+from .. import run_background
 from ..db import get_db
 from ..evidence_source_discovery import (
     EvidenceSourceDiscoveryError,
@@ -54,6 +56,8 @@ from ..schemas import (
     SuggestionReviseRequest,
 )
 from datetime import datetime, timezone
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/resume-versions", tags=["resume-versions"])
 
@@ -404,6 +408,14 @@ def create_revision_feedback(
     original evidence sources used by the source run, and the current
     tailored draft (markdown and optionally DOCX). Additional evidence
     selected during revision is merged into the staged set.
+
+    The follow-up run is started on the server before the response is sent, so
+    the draft is generated and imported whether or not the caller stays on
+    the page. Revision runs are always ``auto`` (the request has no method
+    field), the only method that runs unattended; a Word handoff run is never
+    started here. When the job already has a run in progress the request is
+    refused with 409 and nothing is created, because the new run could not
+    start and the feedback would sit unprocessed.
     """
     source_version = db.get(ResumeVersion, version_id)
     if source_version is None:
@@ -414,6 +426,25 @@ def create_revision_feedback(
         raise HTTPException(
             status_code=404,
             detail="job not found for source resume version",
+        )
+
+    running = (
+        db.query(ClaudeRun)
+        .filter(ClaudeRun.job_id == job.id, ClaudeRun.status == "running")
+        .order_by(ClaudeRun.created_at.desc())
+        .first()
+    )
+    if running is not None:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "error": "run_in_progress",
+                "message": (
+                    "A draft is already being generated for this job. Wait for "
+                    "it to finish, then submit the revision."
+                ),
+                "run_id": running.id,
+            },
         )
 
     # Resolve the master resume through the DB first, falling back to the
@@ -537,5 +568,11 @@ def create_revision_feedback(
     )
     db.add(feedback)
     db.commit()
+    db.refresh(feedback)
+    try:
+        run_background.start_run(new_run.id, db)
+    except Exception:  # noqa: BLE001 - the feedback is saved; the run can be started again
+        logger.exception("could not start follow-up run %s", new_run.id)
+        db.rollback()
     db.refresh(feedback)
     return feedback

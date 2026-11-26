@@ -63,6 +63,7 @@ def test_activity_returns_running_runs(client):
         run = _add_run(session, job, resume, "running")
         session.commit()
         run_id = run.id
+        job_id = job.id
     finally:
         session.close()
 
@@ -76,7 +77,8 @@ def test_activity_returns_running_runs(client):
     assert item["status"] == "running"
     assert item["title"] == "Tailoring resume"
     assert "Scientific Machine Learning Engineer" in item["subtitle"]
-    assert item["href"] == f"/runs/{run_id}"
+    # A running run links to its job, the page that shows the work continuing.
+    assert item["href"] == f"/jobs/{job_id}"
 
 
 def test_activity_returns_failed_runs_as_attention(client):
@@ -151,9 +153,7 @@ def test_activity_items_carry_valid_hrefs(client):
     body = client.get("/activity").json()
     assert body["items"], "expected at least one activity item"
     for item in body["items"]:
-        assert item["href"].startswith("/runs/") or item["href"].startswith(
-            "/captures/"
-        )
+        assert item["href"].startswith(("/runs/", "/jobs/", "/captures/"))
         # Every href points at a concrete id, never a bare prefix.
         assert item["href"].rsplit("/", 1)[-1]
 
@@ -175,3 +175,105 @@ def test_activity_completed_runs_land_in_recent(client):
     recent = [i for i in body["items"] if i["group"] == "recent"]
     assert len(recent) == 1
     assert recent[0]["title"] == "Tailoring complete"
+
+
+def _score_job(session, job, started_at):
+    job.fit_scoring_started_at = started_at
+    session.add(job)
+    session.flush()
+
+
+def test_activity_lists_jobs_being_scored(client):
+    from app.db import SessionLocal
+
+    session = SessionLocal()
+    try:
+        job, resume = _seed_job_and_resume(session)
+        _score_job(session, job, datetime.now(timezone.utc))
+        session.commit()
+        job_id = job.id
+    finally:
+        session.close()
+
+    body = client.get("/activity").json()
+
+    assert body["summary"]["running_count"] == 1
+    running = [i for i in body["items"] if i["group"] == "running"]
+    assert len(running) == 1
+    item = running[0]
+    assert item["type"] == "fit_scoring"
+    assert item["id"] == job_id
+    assert item["status"] == "running"
+    assert item["title"] == "Scoring job fit"
+    assert "Scientific Machine Learning Engineer" in item["subtitle"]
+    assert item["href"] == f"/jobs/{job_id}"
+
+
+def test_activity_ignores_a_stale_scoring_flag(client):
+    from datetime import timedelta
+
+    from app.db import SessionLocal
+
+    session = SessionLocal()
+    try:
+        job, resume = _seed_job_and_resume(session)
+        _score_job(session, job, datetime.now(timezone.utc) - timedelta(hours=1))
+        session.commit()
+    finally:
+        session.close()
+
+    body = client.get("/activity").json()
+
+    assert body["summary"]["running_count"] == 0
+    assert body["items"] == []
+
+
+def test_activity_counts_runs_and_scoring_together(client):
+    from app.db import SessionLocal
+
+    session = SessionLocal()
+    try:
+        job, resume = _seed_job_and_resume(session)
+        _add_run(session, job, resume, "running")
+        _score_job(session, job, datetime.now(timezone.utc))
+        session.commit()
+    finally:
+        session.close()
+
+    body = client.get("/activity").json()
+
+    assert body["summary"]["running_count"] == 2
+    assert {i["type"] for i in body["items"] if i["group"] == "running"} == {
+        "tailoring_run",
+        "fit_scoring",
+    }
+
+
+def test_activity_flags_a_completed_run_whose_import_failed(client):
+    from app.db import SessionLocal
+
+    session = SessionLocal()
+    try:
+        job, resume = _seed_job_and_resume(session)
+        run = _add_run(
+            session,
+            job,
+            resume,
+            "completed",
+            error_message="Import failed: expected output file missing: output/x",
+        )
+        session.commit()
+        run_id = run.id
+        job_id = job.id
+    finally:
+        session.close()
+
+    body = client.get("/activity").json()
+
+    attention = [i for i in body["items"] if i["group"] == "attention"]
+    assert len(attention) == 1
+    assert attention[0]["id"] == run_id
+    assert attention[0]["title"] == "Draft could not be loaded"
+    assert "Import failed" in attention[0]["detail"]
+    assert attention[0]["href"] == f"/jobs/{job_id}"
+    assert not [i for i in body["items"] if i["group"] == "recent"]

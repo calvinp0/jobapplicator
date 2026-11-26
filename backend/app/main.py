@@ -1,13 +1,15 @@
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Optional
+from typing import AsyncIterator, Optional
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
+from . import run_background
 from .db import Base, engine, ensure_runtime_columns, get_db
 from .models import ClaudeRun
 from .routers import (
@@ -321,8 +323,16 @@ def import_word_result_endpoint(
     )
 
 
+@asynccontextmanager
+async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    # Settle runs a previous process left behind: fail the ones that were
+    # in progress and import the ones that finished but were never imported.
+    run_background.recover_interrupted_runs()
+    yield
+
+
 def create_app() -> FastAPI:
-    app = FastAPI(title="jobapply backend", version="0.1.0")
+    app = FastAPI(title="jobapply backend", version="0.1.0", lifespan=_lifespan)
 
     app.add_middleware(
         CORSMiddleware,

@@ -2189,6 +2189,29 @@ fieldset.field legend {
   background: #fdf2f4;
 }
 
+.tailoring-progress-idle {
+  border-left-color: var(--border-strong, #9aa0a6);
+}
+
+.tailoring-server-notice,
+.revision-feedback-hint {
+  font-size: 13px;
+  color: var(--muted-fg);
+  margin: var(--space-2) 0;
+}
+
+.tailoring-not-started {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin: var(--space-2) 0;
+}
+
+.tailoring-not-started p {
+  margin: 0;
+}
+
 .tailoring-progress-header {
   display: flex;
   align-items: center;
