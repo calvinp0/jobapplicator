@@ -1150,3 +1150,14 @@ Surfaces:
   `JOBAPPLY_EXPORTS_ROOT`.
 
 Exports are **copies** — the internal run artifacts are left untouched.
+
+### Real page count
+
+When LibreOffice is installed (`soffice` or `libreoffice` on `PATH`, or the
+binary named by `JOBAPPLY_SOFFICE`), the gate renders the draft's DOCX to PDF
+and counts its pages. A file longer than two pages is a blocking
+`over_two_pages` finding, and the line-count estimate is not used for the
+limit. The count is cached in `output/<name>.docx.pages.json`, keyed by the
+file's size and modification time. Without LibreOffice, or with
+`JOBAPPLY_MEASURE_PAGES=off`, the gate falls back to the estimate. The report
+carries both numbers: `estimated_pages` and `measured_pages`.

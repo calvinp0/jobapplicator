@@ -134,8 +134,15 @@ def build_resume_export_filename(
     created_at: Union[datetime, str, None],
     run_id: Optional[str],
     ext: str,
+    *,
+    job_ref: Optional[str] = None,
 ) -> str:
     """Build a safe, descriptive download filename for a tailored resume.
+
+    ``job_ref`` is the posting's own id (e.g. a requisition number). When
+    present it follows the company, so two roles at one company with similar
+    titles stay distinguishable:
+    ``Sam_Example__Example_Aero_Labs__JR1234__Engineer__2026-05-27.docx``.
 
     Produces e.g.
     ``Calvin_example__Example_Aero_Labs__Scientific_Machine_Learning_Engineer__2026-05-27.docx``.
@@ -156,6 +163,9 @@ def build_resume_export_filename(
     company_part = _sanitize_component(company or "")
     if company_part:
         parts.append(company_part)
+    ref_part = _sanitize_component(job_ref or "")
+    if ref_part:
+        parts.append(ref_part)
     job_part = _sanitize_component(job_title or "")
     if job_part:
         parts.append(job_part)
@@ -180,6 +190,8 @@ def build_export_dir_name(
     job_title: Optional[str],
     created_at: Union[datetime, str, None],
     run_id: Optional[str],
+    *,
+    job_ref: Optional[str] = None,
 ) -> str:
     """Build the per-run export subfolder name.
 
@@ -195,6 +207,9 @@ def build_export_dir_name(
     company_part = _sanitize_component(company or "")
     if company_part:
         parts.append(company_part)
+    ref_part = _sanitize_component(job_ref or "")
+    if ref_part:
+        parts.append(ref_part)
     job_part = _sanitize_component(job_title or "")
     if job_part:
         parts.append(job_part)
@@ -212,6 +227,8 @@ def download_filename_for(
     job_title: Optional[str],
     created_at: Union[datetime, str, None],
     run_id: Optional[str],
+    *,
+    job_ref: Optional[str] = None,
 ) -> str:
     """Human-readable download name for any allowed artifact.
 
@@ -223,10 +240,12 @@ def download_filename_for(
     ext = Path(artifact_name).suffix
     if artifact_name == RESUME_DOCX_ARTIFACT:
         return build_resume_export_filename(
-            candidate_name, company, job_title, created_at, run_id, ext
+            candidate_name, company, job_title, created_at, run_id, ext,
+            job_ref=job_ref,
         )
     stem = build_resume_export_filename(
-        candidate_name, company, job_title, created_at, run_id, ""
+        candidate_name, company, job_title, created_at, run_id, "",
+        job_ref=job_ref,
     )
     return f"{stem}__{artifact_name}"
 
@@ -363,6 +382,7 @@ def export_run(
     job_title: Optional[str],
     created_at: Union[datetime, str, None],
     run_id: Optional[str],
+    job_ref: Optional[str] = None,
 ) -> ExportResult:
     """Copy a run's final artifacts into a managed export subfolder.
 
@@ -390,7 +410,8 @@ def export_run(
             continue
         if artifact == RESUME_DOCX_ARTIFACT:
             dest_name = build_resume_export_filename(
-                candidate_name, company, job_title, created_at, run_id, ".docx"
+                candidate_name, company, job_title, created_at, run_id, ".docx",
+                job_ref=job_ref,
             )
         else:
             dest_name = artifact
@@ -402,7 +423,9 @@ def export_run(
         )
 
     exports_root.mkdir(parents=True, exist_ok=True)
-    dir_name = build_export_dir_name(company, job_title, created_at, run_id)
+    dir_name = build_export_dir_name(
+        company, job_title, created_at, run_id, job_ref=job_ref
+    )
     export_dir = _unique_export_dir(exports_root, dir_name)
     export_dir.mkdir(parents=True)
 

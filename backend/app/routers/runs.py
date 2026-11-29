@@ -383,8 +383,11 @@ def get_run_recruiter_review(
 
 def _run_naming(
     run: ClaudeRun, db: Session
-) -> tuple[Optional[str], str, str, Optional[datetime]]:
-    """Resolve the (candidate, company, job_title, created_at) used for names.
+) -> tuple[Optional[str], str, str, Optional[datetime], Optional[str]]:
+    """Resolve the (candidate, company, job_title, created_at, job_ref) used for names.
+
+    ``job_ref`` is the posting's own id (``Job.external_job_id``), when the
+    capture recorded one.
 
     Company/title come from the run's job; the candidate name is a
     best-effort read of ``candidate_context/candidate_profile.md`` (None when
@@ -394,8 +397,9 @@ def _run_naming(
     job = db.get(Job, run.job_id)
     company = job.company if job is not None else ""
     job_title = job.title if job is not None else ""
+    job_ref = job.external_job_id if job is not None else None
     candidate = discover_candidate_name(default_candidate_context_root())
-    return candidate, company, job_title, run.created_at
+    return candidate, company, job_title, run.created_at, job_ref
 
 
 def _download_artifact(run_id: str, artifact_name: str, db: Session) -> FileResponse:
@@ -412,9 +416,10 @@ def _download_artifact(run_id: str, artifact_name: str, db: Session) -> FileResp
         raise HTTPException(
             status_code=404, detail=f"artifact not found: {artifact_name}"
         )
-    candidate, company, job_title, created_at = _run_naming(run, db)
+    candidate, company, job_title, created_at, job_ref = _run_naming(run, db)
     download_name = download_filename_for(
-        artifact_name, candidate, company, job_title, created_at, run.id
+        artifact_name, candidate, company, job_title, created_at, run.id,
+        job_ref=job_ref,
     )
     return FileResponse(
         path,
@@ -458,7 +463,7 @@ def export_run_artifacts(
     run = db.get(ClaudeRun, run_id)
     if run is None:
         raise HTTPException(status_code=404, detail="claude run not found")
-    candidate, company, job_title, created_at = _run_naming(run, db)
+    candidate, company, job_title, created_at, job_ref = _run_naming(run, db)
     try:
         result = export_run(
             Path(run.run_dir),
@@ -468,6 +473,7 @@ def export_run_artifacts(
             job_title=job_title,
             created_at=created_at,
             run_id=run.id,
+            job_ref=job_ref,
         )
     except ResumeExportError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

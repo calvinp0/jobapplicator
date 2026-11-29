@@ -259,10 +259,14 @@ def _add_horizontal_separator(document) -> None:
     border on a thin empty paragraph. The border XML is the standard
     OOXML pattern Word itself emits for ``Heading + bottom rule`` styles.
     """
+    _add_bottom_border(document.add_paragraph())
+
+
+def _add_bottom_border(paragraph) -> None:
+    """Draw the separator rule as the bottom border of ``paragraph`` itself."""
     from docx.oxml import OxmlElement  # type: ignore[import-not-found]
     from docx.oxml.ns import qn  # type: ignore[import-not-found]
 
-    paragraph = document.add_paragraph()
     p_pr = paragraph._p.get_or_add_pPr()
     p_bdr = OxmlElement("w:pBdr")
     bottom = OxmlElement("w:bottom")
@@ -279,13 +283,15 @@ def _add_section_heading(document, text: str) -> None:
 
     paragraph = document.add_paragraph(style="Heading 1")
     paragraph.paragraph_format.space_before = Pt(8)
-    paragraph.paragraph_format.space_after = Pt(2)
+    paragraph.paragraph_format.space_after = Pt(3)
     run = paragraph.add_run(text.upper())
     run.bold = True
     run.font.size = Pt(SECTION_HEADING_FONT_PT)
     run.font.name = DEFAULT_FONT_NAME
     run.font.color.rgb = RGBColor.from_string(HEADING_COLOR_HEX)
-    _add_horizontal_separator(document)
+    # The rule sits directly under the heading text. A separate empty
+    # paragraph for it left a blank line between the title and the rule.
+    _add_bottom_border(paragraph)
 
 
 def _add_body_paragraph(document, text: str) -> None:

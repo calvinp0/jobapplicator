@@ -8,6 +8,11 @@ from typing import Iterator
 
 import pytest
 
+# Tests never render a DOCX with LibreOffice to count pages: it is slow and
+# depends on what the machine has installed. Tests of the page counter set
+# this themselves.
+os.environ.setdefault("JOBAPPLY_MEASURE_PAGES", "off")
+
 # Ensure the backend package is importable when pytest is run from any cwd.
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:

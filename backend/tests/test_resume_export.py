@@ -322,3 +322,50 @@ def test_downloadable_artifacts_are_output_relative_names():
     # Guard: the allow-list must never contain a path separator.
     for name in DOWNLOADABLE_ARTIFACTS:
         assert "/" not in name and "\\" not in name
+
+
+# --- Posting id in names ------------------------------------------------------
+
+
+def test_filename_places_job_ref_after_company():
+    name = build_resume_export_filename(
+        "Sam Example",
+        "Example Aero Labs",
+        "Systems Engineer",
+        datetime(2026, 5, 27, tzinfo=timezone.utc),
+        "d6df714b-1234",
+        "docx",
+        job_ref="JR 1234/5",
+    )
+    assert name == (
+        "Sam_Example__Example_Aero_Labs__JR_1234_5__Systems_Engineer__2026-05-27.docx"
+    )
+
+
+def test_filename_without_job_ref_is_unchanged():
+    args = (
+        "Sam Example",
+        "Example Aero Labs",
+        "Systems Engineer",
+        datetime(2026, 5, 27, tzinfo=timezone.utc),
+        "d6df714b-1234",
+        "docx",
+    )
+    assert build_resume_export_filename(*args, job_ref=None) == (
+        build_resume_export_filename(*args)
+    )
+
+
+def test_export_dir_and_artifact_names_carry_job_ref():
+    created = datetime(2026, 5, 27, tzinfo=timezone.utc)
+    dir_name = build_export_dir_name(
+        "Example Aero Labs", "Systems Engineer", created, "d6df714b-1234",
+        job_ref="JR1234",
+    )
+    assert "__Example_Aero_Labs__JR1234__Systems_Engineer__" in dir_name
+    audit = download_filename_for(
+        "claim_audit.md", "Sam Example", "Example Aero Labs", "Systems Engineer",
+        created, "d6df714b-1234", job_ref="JR1234",
+    )
+    assert audit.endswith("__claim_audit.md")
+    assert "__JR1234__" in audit

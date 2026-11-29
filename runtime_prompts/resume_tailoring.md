@@ -240,6 +240,11 @@ resume as well as to text you write:
 - No stacks of adjectives ("reproducible, scalable cloud-based
   execution"). Keep the one the evidence supports.
 - Keep one term for one thing across the resume.
+- No shorthand from inside the candidate's group or project that an
+  outside reader would not know (a dataset's nickname, an internal tool
+  name). Describe the thing in plain words.
+- Follow `input/tailoring_preferences.md` where it states a preference on
+  wording or sections; it overrides the master resume's wording.
 - Changing wording never changes a fact, a number or a scope.
 
 ## Unmet Requirements

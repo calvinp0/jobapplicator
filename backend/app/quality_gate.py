@@ -41,7 +41,8 @@ EXPERIENCE_ENTRIES_MAX = 8
 # margins. An average Calibri character is about half an em wide.
 _BODY_CHARS_PER_LINE = 105
 _BULLET_CHARS_PER_LINE = 100
-_LINES_PER_PAGE = 54.0
+# Calibrated on 2026-11-29 against LibreOffice renders of seven drafts.
+_LINES_PER_PAGE = 50.0
 PAGES_WARN_ABOVE = 2.0
 PAGES_BLOCK_ABOVE = 2.2
 
@@ -80,11 +81,17 @@ class Finding:
     message: str
 
 
+MAX_PAGES = 2
+_PAGE_FINDING_CODES = frozenset({"over_two_pages", "near_two_pages"})
+
+
 @dataclass(frozen=True)
 class QualityReport:
     verdict: Optional[str]
     estimated_pages: Optional[float]
     findings: tuple[Finding, ...]
+    # Page count of the rendered Word file, when LibreOffice could render it.
+    measured_pages: Optional[int] = None
 
     @property
     def blocking(self) -> bool:
@@ -94,6 +101,7 @@ class QualityReport:
         return {
             "verdict": self.verdict,
             "estimated_pages": self.estimated_pages,
+            "measured_pages": self.measured_pages,
             "blocking": self.blocking,
             "findings": [asdict(f) for f in self.findings],
         }
@@ -395,26 +403,59 @@ def evaluate(
     job_description: Optional[str] = None,
     review_markdown: Optional[str] = None,
     run_dir: Optional[Path] = None,
+    measured_pages: Optional[int] = None,
 ) -> QualityReport:
+    """Evaluate a draft.
+
+    ``measured_pages`` is the page count of the rendered Word file. When it
+    is known it replaces the line-count estimate for the two-page limit.
+    """
     findings: list[Finding] = []
     pages: Optional[float] = None
     verdict = parse_recruiter_verdict(review_markdown)
     findings.extend(check_verdict(verdict))
     if isinstance(resume, dict) and resume.get("sections"):
         pages, length_findings = check_length(resume)
+        if measured_pages is not None:
+            length_findings = [
+                f for f in length_findings if f.code not in _PAGE_FINDING_CODES
+            ]
         findings.extend(length_findings)
         findings.extend(check_text_rules(resume))
         findings.extend(check_posting_echo(resume, job_description or ""))
+    if measured_pages is not None and measured_pages > MAX_PAGES:
+        findings.append(
+            Finding(
+                "over_two_pages",
+                SEVERITY_BLOCK,
+                f"The Word file is {measured_pages} pages; the limit is "
+                f"{MAX_PAGES}. Cut the content that matters least for this job.",
+            )
+        )
     if run_dir is not None:
         findings.extend(check_staged_evidence(run_dir))
-    return QualityReport(verdict=verdict, estimated_pages=pages, findings=tuple(findings))
+    return QualityReport(
+        verdict=verdict,
+        estimated_pages=pages,
+        findings=tuple(findings),
+        measured_pages=measured_pages,
+    )
 
 
 def evaluate_run(run_dir: Path, resume: Optional[dict[str, Any]] = None) -> QualityReport:
     """Evaluate a run directory. ``resume`` overrides ``output/tailored_resume.json``."""
     import json
 
+    from .docx_pages import count_docx_pages
+
     run_dir = Path(run_dir)
+    # The applied DOCX is the render of a working resume the caller passes in;
+    # without one, the draft's own DOCX is what would be sent.
+    docx_path = run_dir / "output" / "tailored_resume.docx"
+    applied = run_dir / "output" / "applied_resume.docx"
+    if resume is not None and applied.is_file():
+        docx_path = applied
+    measured_pages = count_docx_pages(docx_path)
     if resume is None:
         raw = _read(run_dir / "output" / "tailored_resume.json")
         try:
@@ -426,6 +467,7 @@ def evaluate_run(run_dir: Path, resume: Optional[dict[str, Any]] = None) -> Qual
         job_description=_read(run_dir / "input" / "job_description.md"),
         review_markdown=_read(run_dir / "output" / "recruiter_review.md"),
         run_dir=run_dir,
+        measured_pages=measured_pages,
     )
 
 

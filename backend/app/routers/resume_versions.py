@@ -110,6 +110,7 @@ def get_quality_gate(version_id: str, db: Session = Depends(get_db)) -> dict:
             "available": False,
             "verdict": None,
             "estimated_pages": None,
+            "measured_pages": None,
             "blocking": False,
             "findings": [],
         }
