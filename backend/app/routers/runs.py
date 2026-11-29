@@ -68,6 +68,8 @@ from ..schemas import (
     ResumeVersionRead,
 )
 
+from ..quality_gate import is_placeholder_text
+
 router = APIRouter(prefix="/runs", tags=["runs"])
 
 
@@ -186,6 +188,28 @@ def create_run(payload: ClaudeRunCreate, db: Session = Depends(get_db)) -> Claud
                     docx_path=None,
                 )
             )
+
+    # An evidence source the user picked that holds nothing would be staged
+    # as an empty file, and the draft would silently go without it. Refuse
+    # before anything is written so the user can fill it or unselect it.
+    empty_sources = [
+        s.name
+        for s in resolved_evidence_sources
+        if s.docx_path is None and is_placeholder_text(s.content)
+    ]
+    if empty_sources:
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "error": "empty_evidence_source",
+                "message": (
+                    "These evidence sources are empty or hold only a TODO: "
+                    + ", ".join(empty_sources)
+                    + ". Fill them in or unselect them, then try again."
+                ),
+                "sources": empty_sources,
+            },
+        )
 
     job_capture: JobCapture | None = None
     if job.created_from_capture_id:

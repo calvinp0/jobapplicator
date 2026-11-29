@@ -52,7 +52,7 @@ TEMPLATE_FIDELITY_AUDIT_FILENAME = "template_fidelity_audit.md"
 NAME_FONT_PT = 22
 SECTION_HEADING_FONT_PT = 12
 SUBTITLE_FONT_PT = 10
-BODY_FONT_PT = 10.5
+BODY_FONT_PT = 10
 HEADING_COLOR_HEX = "1F497D"  # classic Word "blue 1" — readable in print + ATS-safe
 SEPARATOR_COLOR_HEX = "1F497D"
 DEFAULT_FONT_NAME = "Calibri"
@@ -377,19 +377,18 @@ def _add_education_entry(document, entry: dict[str, Any]) -> None:
     )
     primary = institution
     if degree:
-        primary = f"{institution} — {degree}" if institution else degree
+        # En dash, not em dash: the candidate's resume rules forbid the em dash.
+        primary = f"{institution} \u2013 {degree}" if institution else degree
     run = paragraph.add_run(primary)
     run.bold = True
     run.font.size = Pt(BODY_FONT_PT + 0.5)
-    if dates:
-        paragraph.add_run("\t" + dates).italic = True
-
-    if location:
-        sub = document.add_paragraph()
-        sub.paragraph_format.space_after = Pt(2)
-        sub_run = sub.add_run(location)
-        sub_run.italic = True
-        sub_run.font.size = Pt(BODY_FONT_PT)
+    # Dates and location share the right-hand side of the one line, as in the
+    # master resumes. A second line per entry cost four lines of a two-page
+    # budget on a typical resume.
+    trailing = "  |  ".join(bit for bit in (dates, location) if bit)
+    if trailing:
+        paragraph.add_run("\t" + trailing).italic = True
+    paragraph.paragraph_format.space_after = Pt(2)
 
 
 def _add_skills_section(document, groups: list[dict[str, Any]]) -> None:

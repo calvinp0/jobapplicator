@@ -1083,6 +1083,40 @@ that have no DB representation yet (e.g. `waiting_for_word_result`).
 Backwards compatibility: runs created before this field existed have no
 `status` key. Readers must treat a missing or null value as `created`.
 
+## Quality gate and automatic revision
+
+`backend/app/quality_gate.py` checks a draft without a model. It reads
+`output/tailored_resume.json`, `output/recruiter_review.md`,
+`input/job_description.md` and the files under `input/evidence_sources/`,
+and reports findings of two severities.
+
+| Finding | Severity | What it means |
+| --- | --- | --- |
+| `review_verdict` | block | The recruiter review's "Overall Recommendation" is "Needs revision before submit" or "Do not submit yet". |
+| `over_two_pages` | block | Estimated length is above 2.2 pages. |
+| `near_two_pages` | warn | Estimated length is between 2.0 and 2.2 pages. |
+| `summary_too_long`, `too_many_skill_groups`, `too_many_bullets`, `bullet_too_long`, `too_many_entries` | warn | A length budget from the tailoring prompt is exceeded. |
+| `posting_echo` | warn | A summary line or bullet repeats six consecutive words of the job description. |
+| `em_dash` | warn | The resume text contains an em dash. |
+| `empty_evidence` | warn | A staged evidence file was empty or held only a TODO line. |
+
+The page count is an estimate from line counts under the renderer's font
+and margins; the backend cannot lay out a Word document.
+
+Where the gate applies:
+
+- `POST /runs` answers 400 (`empty_evidence_source`) when a selected
+  evidence source is empty or holds only a TODO line. Nothing is written.
+- After the server imports a first draft it asks for one revision when the
+  review's verdict is "Submit after minor edits" or "Needs revision before
+  submit", or when any finding other than `review_verdict` and
+  `empty_evidence` exists. The feedback is the findings plus the review
+  text. A run that is itself a revision is never revised again. Set
+  `JOBAPPLY_AUTO_REVISION` to `0`, `false`, `no` or `off` to disable this.
+- `GET /resume-versions/{id}/quality-gate` returns the report for a draft.
+- `POST /resume-versions/{id}/approve` answers 409 (`quality_gate`) when
+  the report has a `block` finding. `?override=true` approves anyway.
+
 ## Exports and downloads (task 122)
 
 The internal artifact names under `output/` are **stable** — workers,

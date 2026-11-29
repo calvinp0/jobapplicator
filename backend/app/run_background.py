@@ -42,6 +42,7 @@ runner always uses the engine the application is currently configured with.
 from __future__ import annotations
 
 import logging
+import os
 import threading
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -57,6 +58,8 @@ INTERRUPTED_MESSAGE = (
 )
 IMPORT_FAILED_PREFIX = "Import failed: "
 UNEXPECTED_STOP_PREFIX = "Background run stopped unexpectedly: "
+# Set to 0/false/no/off to stop the one automatic revision after a first draft.
+AUTO_REVISION_ENV = "JOBAPPLY_AUTO_REVISION"
 
 _LOCK = threading.Lock()
 _LIVE: dict[str, Optional[threading.Thread]] = {}
@@ -191,7 +194,9 @@ def _import(run_id: str) -> None:
 
     db = SessionLocal()
     try:
-        import_run_outputs(run_id, db)
+        result = import_run_outputs(run_id, db)
+        if result.created:
+            _auto_revise(run_id, result.resume_version.id, db)
     except Exception as exc:  # noqa: BLE001 - recorded on the run below
         db.rollback()
         logger.warning("import of run %s failed: %s", run_id, exc)
@@ -204,6 +209,64 @@ def _import(run_id: str) -> None:
         _record(run_id, apply)
     finally:
         db.close()
+
+
+def auto_revision_enabled() -> bool:
+    """Automatic revision is on unless ``JOBAPPLY_AUTO_REVISION`` turns it off."""
+    flag = os.environ.get(AUTO_REVISION_ENV, "").strip().lower()
+    return flag not in ("0", "false", "no", "off")
+
+
+def _auto_revise(run_id: str, version_id: str, db: Session) -> None:
+    """Ask for one revision of a first draft that its own review faulted.
+
+    The recruiter review is written after the resume in the same worker
+    session, so nothing it says reaches the draft. This feeds the review and
+    the quality gate's findings back as revision feedback, once: a run that
+    is itself a revision is never revised again, so the chain ends after two
+    runs. A failure here is logged and never fails the import.
+    """
+    if not auto_revision_enabled():
+        return
+    try:
+        from .models import ClaudeRun
+        from .quality_gate import (
+            evaluate_run,
+            revision_feedback_markdown,
+            should_auto_revise,
+        )
+        from .run_directory import REVISION_FEEDBACK_FILENAME
+        from .schemas import RevisionFeedbackCreate
+
+        run = db.get(ClaudeRun, run_id)
+        if run is None:
+            return
+        run_dir = Path(run.run_dir)
+        if (run_dir / "input" / REVISION_FEEDBACK_FILENAME).exists():
+            return
+        report = evaluate_run(run_dir)
+        if not should_auto_revise(report):
+            return
+        review_path = run_dir / "output" / "recruiter_review.md"
+        review = (
+            review_path.read_text(encoding="utf-8", errors="replace")
+            if review_path.is_file()
+            else None
+        )
+        # Imported here: the router imports this module.
+        from .routers.resume_versions import create_revision_feedback
+
+        create_revision_feedback(
+            version_id,
+            RevisionFeedbackCreate(
+                feedback_markdown=revision_feedback_markdown(report, review)
+            ),
+            db,
+        )
+        logger.info("run %s: automatic revision requested", run_id)
+    except Exception:  # noqa: BLE001 - the first draft is imported either way
+        db.rollback()
+        logger.exception("could not request the automatic revision of run %s", run_id)
 
 
 def _execute(run_id: str) -> None:

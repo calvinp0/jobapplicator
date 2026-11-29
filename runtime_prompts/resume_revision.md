@@ -62,13 +62,48 @@ relevant content unless the feedback or the contract requires removing
 it. When the structured JSON is present, reuse its section and entry
 `id`s so suggestions stay stable across revisions.
 
+## Feedback Written By The Backend
+
+The feedback may have been written by the backend instead of the user. It
+then says so in its first lines, and carries two things: findings from
+automatic checks (length budgets, phrases copied from the posting, em
+dashes) and the recruiter review of the first draft. Treat both as
+steering under the same rules as user feedback:
+
+- Fix every automatic finding. To meet a length budget, cut the content
+  that matters least for this job and record the cut in
+  `output/change_log.md`. The budgets are: summary about 70 words, at
+  most 6 skill groups, at most 5 bullets per entry, about 25 words per
+  bullet, and two pages overall.
+- Apply each change the review recommends that the evidence supports.
+  Where the review reports a gap in fit that no evidence closes, change
+  nothing for it and say so in `output/claim_audit.md`. Such a gap does
+  not lower the new review's recommendation below "Submit after minor
+  edits": choose a lower one only when the resume can still be improved
+  from the evidence or contains an unsupported claim.
+- Use plain wording: plain verbs (built, wrote, ran), no filler
+  qualifiers ("end-to-end", "at scale", "scalable", "robust"), no bullet
+  ending on an "-ing" benefit clause (", enabling …"), no stacks of
+  adjectives. Changing wording never changes a fact, a number or a scope.
+- Never copy or lightly reword a phrase of four or more words from the
+  job description into the summary or a bullet, and do not end the
+  summary with a "Seeking a role…" sentence.
+- Keep every project, product and employer name exactly as the master
+  resume writes it.
+
 ## Do Not Invent Claims
 
 The ADR-004 evidence rule overrides the feedback. The evidence files
 (`input/master_resume.md`, `input/evidence_bank.md`,
-`input/project_notes.md`, and the staged evidence sources under
-`input/evidence_sources/`) remain the only sources from which concrete
-claims may be drawn.
+`input/project_notes.md`, `input/candidate_profile.md`, and the staged
+evidence sources under `input/evidence_sources/`) remain the only sources
+from which concrete claims may be drawn.
+
+`input/candidate_profile.md` is a factual source: a concrete fact stated
+there may be used on its own. Its "What this profile does not claim"
+section is binding, and when it disagrees with the master resume on a
+number, date or name, the master resume wins. An evidence file that is
+empty or holds only a TODO line supports nothing.
 
 If the feedback asks for a claim that is not supported by those files,
 do not insert it. Either omit it or surface it as a gap in
@@ -128,6 +163,12 @@ applying the revision request, re-review the result as a
 recruiter/hiring manager and update `recruiter_review.md` to reflect
 the revised resume — including a fresh scorecard, recommendation,
 strengths, weaknesses, missing requirements, and suggested rewrites.
+
+The review must contain the heading `## Overall Recommendation`, and the
+first line under it must be exactly one of these four, with nothing else
+on the line: `Strong submit`, `Submit after minor edits`,
+`Needs revision before submit`, `Do not submit yet`. The backend reads
+that line. Put any explanation in the paragraph after it.
 
 The runtime prompt for first-draft tailoring
 (`runtime_prompts/resume_tailoring.md`) describes the structure of each

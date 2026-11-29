@@ -9,6 +9,11 @@ WEB_HOST="${WEB_HOST:-127.0.0.1}"
 WEB_PORT="${WEB_PORT:-5173}"
 VITE_API_BASE="${VITE_API_BASE:-http://${API_HOST}:${API_PORT}}"
 
+# Pin the tailoring model so a change of the Claude Code CLI default does not
+# change resume quality between runs. Set JOBAPPLY_CLAUDE_MODEL to another id
+# to choose a different model, or to an empty string to use the CLI default.
+export JOBAPPLY_CLAUDE_MODEL="${JOBAPPLY_CLAUDE_MODEL-claude-opus-5-5}"
+
 API_PID=""
 WEB_PID=""
 

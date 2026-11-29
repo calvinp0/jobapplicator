@@ -4,6 +4,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import {
   ApiError,
   approveResumeVersion,
+  approveResumeVersionAnyway,
   getJob,
   getResumeVersion,
   getRun,
@@ -21,6 +22,12 @@ import type {
 } from "../api";
 import { draftLabel, draftStatusLabel } from "../lib/workflow";
 import { extractApiDetail } from "../lib/api-errors";
+
+function isQualityGateRefusal(err: unknown): boolean {
+  if (!(err instanceof ApiError) || err.status !== 409) return false;
+  const body = err.body as { detail?: { error?: unknown } } | null;
+  return body?.detail?.error === "quality_gate";
+}
 
 const COMMON_ASK_OPTIONS: { key: string; label: string }[] = [
   { key: "shorten", label: "Shorten" },
@@ -149,7 +156,22 @@ export function ResumeVersionDetailPage() {
       const updated = await approveResumeVersion(versionId);
       setVersion(updated);
     } catch (err: unknown) {
-      setActionError(extractApiDetail(err));
+      // The backend refuses a draft that its own review or the length check
+      // faulted. Show why, and approve only if the user confirms.
+      if (isQualityGateRefusal(err)) {
+        const reason = extractApiDetail(err);
+        if (window.confirm(`${reason}\n\nApprove this draft anyway?`)) {
+          try {
+            setVersion(await approveResumeVersionAnyway(versionId));
+          } catch (retryErr: unknown) {
+            setActionError(extractApiDetail(retryErr));
+          }
+        } else {
+          setActionError(reason);
+        }
+      } else {
+        setActionError(extractApiDetail(err));
+      }
     } finally {
       setIsApproving(false);
     }

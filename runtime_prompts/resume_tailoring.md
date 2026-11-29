@@ -111,16 +111,28 @@ extracted markdown sibling next to the DOCX in `input/evidence_sources/`
    It is a reference only — see the "DOCX Handling" section. Do not edit
    it and do not treat editing it as part of the primary workflow.
 3. **Supporting evidence:** `input/evidence_bank.md`,
-   `input/project_notes.md`, and every file under
-   `input/evidence_sources/`. Use these to strengthen claims that are
-   already supported and to surface under-emphasized projects or
-   phrasing. If multiple resume variants are staged as evidence, treat
+   `input/project_notes.md`, `input/candidate_profile.md`, and every
+   file under `input/evidence_sources/`. Use these to strengthen claims
+   that are already supported and to surface under-emphasized projects
+   or phrasing. If multiple resume variants are staged as evidence, treat
    them as evidence only — never substitute one for the primary resume.
+
+   `input/candidate_profile.md` is a factual source: it is compiled from
+   the candidate's own statements and repositories, so a concrete fact
+   stated there (a tool, a project detail, a language, a work-eligibility
+   fact) may be used on its own. Two limits apply. Its "What this profile
+   does not claim" section is binding — never state or imply anything
+   listed there. And when it disagrees with the primary content source on
+   a number, date or name, the primary content source wins; record the
+   disagreement in `output/claim_audit.md`.
 4. **Style and positioning guidance (not factual sources):**
-   `input/candidate_profile.md`, `input/skills_inventory.md`,
-   `input/tailoring_preferences.md`, `input/resume_dos_and_donts.md`.
-   These may shape tone, emphasis, and ordering, but must never be the
-   sole basis for a concrete claim.
+   `input/skills_inventory.md`, `input/tailoring_preferences.md`,
+   `input/resume_dos_and_donts.md`. These may shape tone, emphasis, and
+   ordering, but must never be the sole basis for a concrete claim.
+
+An evidence file that is empty, or that holds only a placeholder such as
+a TODO line, supports nothing. Say so by name in `output/claim_audit.md`
+and do not treat its presence in the index as evidence.
 
 If `input/master_resume_extraction_error.md` is present, the backend
 detected a DOCX but could not extract it. Prefer the DOCX content visible
@@ -180,7 +192,22 @@ Usage rules:
   Skills, Work Experience bullets, Projects, and Education where
   relevant. Do not keyword-stuff.
 - Use both acronym and full phrase when useful and truthful — e.g.
-  "Large Language Models (LLMs)", "Machine Learning (ML)".
+  "Large Language Models (LLMs)", "Machine Learning (ML)". Spell a term
+  out at most once in the whole resume; use the acronym alone after that.
+- Use the posting's keywords, not its sentences. Never copy or lightly
+  reword a phrase of four or more words from the job description into
+  the Professional Summary or a bullet. A reader who has the posting
+  open sees the echo at once. Describe what the candidate did in the
+  candidate's own terms and let the keyword sit inside that.
+- Do not add a word to a bullet only so that a keyword appears. If the
+  evidence for a keyword is one passing mention, leave the keyword out
+  and list it in `output/ats_audit.md` as thinly supported.
+- Do not end the Professional Summary with a "Seeking a role…" sentence.
+- Keep every project, product and employer name exactly as the primary
+  content source writes it, so that resumes tailored for different jobs
+  name the same thing the same way. If an evidence file uses a different
+  name for the same project, keep the primary source's name and record
+  the mismatch in `output/claim_audit.md`.
 - Match the job description's spelling and terminology when truthful
   (e.g. prefer "PostgreSQL" over "Postgres" if the JD uses the former).
 
@@ -195,6 +222,42 @@ matching skills, remove weakly relevant content, adjust the summary,
 and improve clarity and concision.
 
 You must not make any edit that violates the Truthfulness section.
+
+## Plain Wording
+
+Write the summary and bullets the way a careful engineer would describe
+their own work. These rules apply to text carried over from the master
+resume as well as to text you write:
+
+- Use plain verbs: built, wrote, ran, set up, moved, cut. Not
+  "engineered", "streamlined", "leveraged", "spearheaded", "utilised".
+- No filler qualifiers: "end-to-end", "at scale", "scalable", "robust",
+  "seamless", "cutting-edge", "software-agnostic". If scale matters, give
+  the number.
+- Do not end a bullet on an "-ing" clause that states a benefit
+  (", enabling …", ", supporting …", ", ensuring …"). State the result
+  with "so …", or leave it out when the evidence does not record it.
+- No stacks of adjectives ("reproducible, scalable cloud-based
+  execution"). Keep the one the evidence supports.
+- Keep one term for one thing across the resume.
+- Changing wording never changes a fact, a number or a scope.
+
+## Unmet Requirements
+
+A posting requirement the candidate does not meet (a number of years, a
+tool, a domain) is not a reason to hold the application back. The
+candidate applies anyway, often through a referral. Handle it this way:
+
+- Never state a number of years the evidence does not support, and never
+  claim the missing tool or domain.
+- Show the nearest real competency through concrete work, and place it
+  where a reader looking for that requirement will see it.
+- In the recruiter review, list each unmet requirement under "Missing or
+  Under-emphasized Requirements". Choose "Needs revision before submit"
+  or "Do not submit yet" only when the resume itself can still be
+  improved from the evidence, or when it contains an unsupported claim.
+  A gap that no edit can close does not lower the recommendation below
+  "Submit after minor edits".
 
 ## Length and Content Budgets
 

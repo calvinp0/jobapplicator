@@ -619,7 +619,7 @@ Settings (environment variables):
 | Variable | Default | Effect |
 | --- | --- | --- |
 | `JOBAPPLY_CLAUDE_ISOLATED` | on | `0`, `false`, `no` or `off` (any case) restores `claude --print --permission-mode <mode>` exactly. Any other value keeps isolation on. |
-| `JOBAPPLY_CLAUDE_MODEL` | unset | Adds `--model <value>`. Unset uses the CLI default model. |
+| `JOBAPPLY_CLAUDE_MODEL` | unset | Adds `--model <value>`. Unset uses the CLI default model. `scripts/dev.sh` sets it to `claude-opus-5-5` when the variable is not defined, so the dev server runs a pinned model; export it as an empty string to keep the CLI default. |
 | `JOBAPPLY_CLAUDE_MCP_CONFIG` | unset | Adds `--mcp-config <path>`, for example to re-enable a Word MCP server. |
 
 `JOBAPPLY_CLAUDE_MODEL` and `JOBAPPLY_CLAUDE_MCP_CONFIG` apply only while

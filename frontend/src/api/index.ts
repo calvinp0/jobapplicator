@@ -463,6 +463,19 @@ export function approveResumeVersion(
   return apiRequest(`/resume-versions/${versionId}/approve`, { method: "POST" });
 }
 
+/**
+ * Approve a draft despite a blocking quality-gate finding. The plain
+ * approve call answers 409 with `detail.error === "quality_gate"` for such a
+ * draft; call this only after the user has read the findings and confirmed.
+ */
+export function approveResumeVersionAnyway(
+  versionId: string,
+): Promise<ResumeVersion> {
+  return apiRequest(`/resume-versions/${versionId}/approve?override=true`, {
+    method: "POST",
+  });
+}
+
 export function openResumeVersionFile(versionId: string): Promise<void> {
   return apiRequest(`/files/open`, {
     method: "POST",

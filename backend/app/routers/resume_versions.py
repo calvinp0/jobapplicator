@@ -40,6 +40,7 @@ from ..run_directory import (
     default_runs_root,
     default_runtime_prompts_root,
 )
+from ..quality_gate import QualityReport, evaluate_run
 from ..resume_docx_renderer import RendererError, render_resume, validate_resume_payload
 from ..resume_suggestions import (
     apply_accepted,
@@ -77,8 +78,69 @@ def get_resume_version(version_id: str, db: Session = Depends(get_db)) -> Resume
     return version
 
 
+def _quality_report(version: ResumeVersion, db: Session) -> Optional[QualityReport]:
+    """Quality report for a draft, or ``None`` when its run directory is gone.
+
+    The resume checked is the one the user would send: the working resume
+    when suggestions have been applied, otherwise the draft as generated.
+    """
+    if version.claude_run_id is None:
+        return None
+    run = db.get(ClaudeRun, version.claude_run_id)
+    if run is None or not Path(run.run_dir).is_dir():
+        return None
+    review_state = version.review_state or {}
+    resume = review_state.get("working_resume_json") or review_state.get(
+        "base_resume_json"
+    )
+    return evaluate_run(
+        Path(run.run_dir), resume if isinstance(resume, dict) else None
+    )
+
+
+@router.get("/{version_id}/quality-gate")
+def get_quality_gate(version_id: str, db: Session = Depends(get_db)) -> dict:
+    """Automatic checks on a draft: length, posting echoes, review verdict."""
+    version = db.get(ResumeVersion, version_id)
+    if version is None:
+        raise HTTPException(status_code=404, detail="resume version not found")
+    report = _quality_report(version, db)
+    if report is None:
+        return {
+            "available": False,
+            "verdict": None,
+            "estimated_pages": None,
+            "blocking": False,
+            "findings": [],
+        }
+    return {"available": True, **report.to_dict()}
+
+
 @router.post("/{version_id}/approve", response_model=ResumeVersionRead)
-def approve_version(version_id: str, db: Session = Depends(get_db)) -> ResumeVersion:
+def approve_version(
+    version_id: str, override: bool = False, db: Session = Depends(get_db)
+) -> ResumeVersion:
+    """Approve a draft, unless the quality gate has a blocking finding.
+
+    A draft whose own recruiter review said it was not ready, or that is
+    estimated to run past two pages, answers 409 with the findings. Passing
+    ``override=true`` approves it anyway: the user decides, but not by
+    accident. Re-approving an approved draft is never blocked.
+    """
+    version = db.get(ResumeVersion, version_id)
+    if version is not None and version.approved_at is None and not override:
+        report = _quality_report(version, db)
+        if report is not None and report.blocking:
+            blocking = [f.message for f in report.findings if f.severity == "block"]
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "error": "quality_gate",
+                    "message": "This draft is not ready to approve: "
+                    + " ".join(blocking),
+                    "report": report.to_dict(),
+                },
+            )
     try:
         return approve_resume_version(version_id, db)
     except RunImportError as exc:
