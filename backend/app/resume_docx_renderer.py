@@ -56,6 +56,9 @@ BODY_FONT_PT = 10
 HEADING_COLOR_HEX = "1F497D"  # classic Word "blue 1" — readable in print + ATS-safe
 SEPARATOR_COLOR_HEX = "1F497D"
 DEFAULT_FONT_NAME = "Calibri"
+# Characters of "institution – degree" plus "dates | location" that fit on one
+# education line at the body size with the page margins used here.
+EDUCATION_ONE_LINE_MAX_CHARS = 108
 MARGIN_INCHES = 0.6
 
 
@@ -392,7 +395,12 @@ def _add_education_entry(document, entry: dict[str, Any]) -> None:
     # master resumes. A second line per entry cost four lines of a two-page
     # budget on a typical resume.
     trailing = "  |  ".join(bit for bit in (dates, location) if bit)
-    if trailing:
+    if trailing and len(primary) + len(trailing) > EDUCATION_ONE_LINE_MAX_CHARS:
+        # Too long for one line: Word would wrap in the middle of the dates.
+        # Put the dates and location on their own line instead.
+        run.add_break()
+        paragraph.add_run(trailing).italic = True
+    elif trailing:
         paragraph.add_run("\t" + trailing).italic = True
     paragraph.paragraph_format.space_after = Pt(2)
 

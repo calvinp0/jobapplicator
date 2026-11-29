@@ -387,3 +387,33 @@ def test_run_creation_refuses_an_empty_evidence_source(client, tmp_path, monkeyp
     assert detail["error"] == "empty_evidence_source"
     assert detail["sources"] == ["Stub bank"]
     assert len(_runs_for_job(client, run["job_id"])) == 1
+
+
+def test_long_education_entry_puts_dates_on_their_own_line(tmp_path):
+    from docx import Document
+
+    from app.resume_docx_renderer import _add_education_entry
+
+    document = Document()
+    _add_education_entry(
+        document,
+        {
+            "institution": "Example Institute of Technology",
+            "degree": "PhD Candidate, Chemical Engineering (Machine Learning & Reaction Kinetics)",
+            "dates": "2023 – Present (exp. early 2027)",
+            "location": "Israel",
+        },
+    )
+    _add_education_entry(
+        document,
+        {
+            "institution": "Example University",
+            "degree": "MSc, Chemical Engineering",
+            "dates": "2020 – 2022",
+            "location": "Israel",
+        },
+    )
+    long_entry, short_entry = document.paragraphs[-2:]
+    assert "\n" in long_entry.text and "\t" not in long_entry.text
+    assert long_entry.text.endswith("2023 – Present (exp. early 2027)  |  Israel")
+    assert "\t" in short_entry.text and "\n" not in short_entry.text
