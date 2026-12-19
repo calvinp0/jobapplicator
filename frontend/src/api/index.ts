@@ -295,6 +295,32 @@ export function scoreJobFit(jobId: string): Promise<Job> {
   return apiRequest(`/jobs/${jobId}/score-fit`, { method: "POST" });
 }
 
+/** Ask the job's site whether the posting is still up. */
+export function checkJobPosting(jobId: string): Promise<Job> {
+  return apiRequest(`/jobs/${jobId}/check-posting`, { method: "POST" });
+}
+
+/** The same for every job not yet applied to; answers with all jobs. */
+export function checkAllJobPostings(): Promise<Job[]> {
+  return apiRequest("/jobs/check-postings", { method: "POST" });
+}
+
+/** Record that the applicant saw for themselves that the posting is gone. */
+export function markJobPostingGone(jobId: string): Promise<Job> {
+  return apiRequest(`/jobs/${jobId}/posting-answer`, {
+    method: "POST",
+    body: { status: 404 },
+  });
+}
+
+export function markJobApplied(jobId: string): Promise<Job> {
+  return apiRequest(`/jobs/${jobId}/mark-applied`, { method: "POST" });
+}
+
+export function unmarkJobApplied(jobId: string): Promise<Job> {
+  return apiRequest(`/jobs/${jobId}/unmark-applied`, { method: "POST" });
+}
+
 export function getJob(jobId: string): Promise<Job> {
   return apiRequest(`/jobs/${jobId}`);
 }
@@ -350,7 +376,8 @@ export function resetLocalData(
 
 export interface CreateRunPayload {
   job_id: string;
-  master_resume_id: string;
+  // Omitted: the backend tailors from the resume content file and all evidence.
+  master_resume_id?: string;
   evidence_bank_id?: string | null;
   evidence_source_ids?: string[];
   llm_provider?: string;
@@ -975,4 +1002,31 @@ export function setJobEvidenceSelection(
     method: "PUT",
     body: { evidence_source_ids: ids },
   });
+}
+
+// ---- Filling an application on the employer's site ------------------------
+
+/** How far the browser extension got filling one job's application form. */
+export interface ApplicationFill {
+  external_job_id: string;
+  job_id: string | null;
+  url: string | null;
+  state: "requested" | "filling" | "needs_you" | "ready" | "error";
+  step: string | null;
+  detail: string | null;
+  requested_at: string | null;
+  updated_at: string | null;
+}
+
+/** Ask for a job's application to be filled; the answer has the page to open. */
+export function launchApplicationFill(jobId: string): Promise<ApplicationFill> {
+  return apiRequest("/application-form/launch", {
+    method: "POST",
+    body: { job_id: jobId },
+  });
+}
+
+export function listApplicationFills(jobId?: string): Promise<ApplicationFill[]> {
+  const query = jobId ? `?job_id=${encodeURIComponent(jobId)}` : "";
+  return apiRequest(`/application-form/fills${query}`);
 }

@@ -213,7 +213,7 @@ def test_export_run_creates_subfolder_and_copies_docx(tmp_path):
 
     assert result.export_dir.parent == exports_root
     assert result.export_dir.name.startswith("2026-05-27__Example_Aero_Labs")
-    docx_name = "Maya_Lindqvist__Example_Aero_Labs__ML_Engineer__2026-05-27.docx"
+    docx_name = "Maya_Lindqvist_Resume.docx"
     assert (result.export_dir / docx_name).is_file()
     assert any(f.name == docx_name for f in result.files)
 
@@ -369,3 +369,16 @@ def test_export_dir_and_artifact_names_carry_job_ref():
     )
     assert audit.endswith("__claim_audit.md")
     assert "__JR1234__" in audit
+
+
+def test_the_resume_file_is_named_for_the_candidate_only():
+    from app.resume_export import download_filename_for, resume_file_name
+
+    assert resume_file_name("Maya Lindqvist", ".pdf") == "Maya_Lindqvist_Resume.pdf"
+    assert resume_file_name(None, "docx") == "Resume.docx"
+    for artifact in ("tailored_resume.pdf", "tailored_resume.docx"):
+        name = download_filename_for(artifact, "Maya Lindqvist", "Acme", "Engineer", "2026-05-27", "abcdef12", job_ref="JR1")
+        assert name == "Maya_Lindqvist_Resume" + artifact[artifact.rindex("."):]
+    # Other artifacts keep the descriptive stem, so a pile of downloads stays attributable.
+    audit = download_filename_for("claim_audit.md", "Maya Lindqvist", "Acme", "Engineer", "2026-05-27", "abcdef12", job_ref="JR1")
+    assert audit == "Maya_Lindqvist__Acme__JR1__Engineer__2026-05-27__claim_audit.md"

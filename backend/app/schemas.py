@@ -214,8 +214,14 @@ class JobRead(_ORMModel):
     # Why the last scoring call failed, while no newer call has started or
     # succeeded.
     fit_scoring_error: Optional[str] = None
+    # Whether the posting is still up ("open", "closed", "unknown"; null until
+    # checked), and when this job was applied to (null if it was not).
+    posting_state: Optional[str] = None
+    posting_note: Optional[str] = None
+    posting_checked_at: Optional[datetime] = None
+    applied_at: Optional[datetime] = None
 
-    @field_validator("fit_scored_at", "fit_scoring_started_at")
+    @field_validator("fit_scored_at", "fit_scoring_started_at", "posting_checked_at", "applied_at")
     @classmethod
     def _fit_scored_at_utc(cls, value: Optional[datetime]) -> Optional[datetime]:
         return _as_utc(value)
@@ -457,7 +463,10 @@ class FileOpenRequest(BaseModel):
 
 class ClaudeRunCreate(BaseModel):
     job_id: str
-    master_resume_id: str
+    # Omitted: the run uses the defaults of ``app.tailoring_defaults`` — the
+    # resume content file and, unless evidence is named here, every evidence
+    # file.
+    master_resume_id: Optional[str] = None
     # ``evidence_bank_id`` is the legacy single-source field — preserved
     # so older clients (and the existing tests/demo seed) keep working.
     # When ``evidence_source_ids`` is also supplied, it is merged in as
@@ -772,7 +781,7 @@ REVISION_FEEDBACK_STATUS_SET = set(REVISION_FEEDBACK_STATUSES)
 
 # ---- Discovery ----
 
-DiscoveryProvider = Literal["greenhouse", "lever", "ashby", "comeet"]
+DiscoveryProvider = Literal["greenhouse", "lever", "ashby", "comeet", "workday", "eightfold"]
 
 
 class DiscoverySourceRead(_ORMModel):

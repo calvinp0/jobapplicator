@@ -140,7 +140,7 @@ describe("JobDetailPage fit", () => {
     vi.clearAllMocks();
   });
 
-  it("shows the fit card in step 1 and keeps exactly five step headings", async () => {
+  it("shows the fit card in step 1 and keeps exactly four step headings", async () => {
     getJobMock.mockResolvedValue(scoredJob());
     renderJob();
     await ready();
@@ -159,7 +159,6 @@ describe("JobDetailPage fit", () => {
       screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent),
     ).toEqual([
       "Read the job description",
-      "Choose resume source",
       "Generate a draft",
       "Review and approve drafts",
       "Send your application",
@@ -216,10 +215,6 @@ describe("JobDetailPage fit", () => {
     expect(generate).toHaveAttribute("aria-describedby", "fit-skip-warning");
     expect(word).toHaveAttribute("aria-describedby", "fit-skip-warning");
 
-    await user.selectOptions(
-      screen.getByLabelText(/master resume/i),
-      "resume-1",
-    );
     await user.click(generate);
 
     await waitFor(() => expect(createRunMock).toHaveBeenCalledTimes(1));

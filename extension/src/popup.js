@@ -15,6 +15,8 @@ import {
 } from "./api.js";
 import { getBackendBaseUrl } from "./storage.js";
 import { isCapturableUrl } from "./parser.js";
+import { formPlatform, leverPostingUrl } from "./simple_form.js";
+import { careersJobApiPath, isWorkdayApplication, isWorkdayPosting } from "./workday_form.js";
 
 let lastPayload = null;
 
@@ -198,6 +200,106 @@ async function refreshBackendStatus() {
   }
 }
 
+// Shown only on an application form. The work happens in the page: the
+// content script reports there, so this popup may close straight away.
+async function runFill(all) {
+  hideJobLink();
+  let tab;
+  try {
+    tab = await getActiveTab();
+  } catch (err) {
+    setStatus(`Could not read active tab: ${err.message}`, "error");
+    return;
+  }
+  try {
+    await injectContentScript(tab.id, "application_fill.js");
+    const response = await browserApi.tabs.sendMessage(tab.id, { type: "FILL_APPLICATION_PAGE", all });
+    if (!response || !response.ok) throw new Error((response && response.error) || "No response.");
+    setStatus(
+      all
+        ? "Filling. Progress is shown on the page. Pages are saved as they are finished; nothing is submitted."
+        : "Filling. Progress is shown on the page; nothing is saved or submitted.",
+      "ok"
+    );
+  } catch (err) {
+    setStatus(`Could not start filling: ${err.message}`, "error");
+  }
+}
+
+// New jobs at the Workday companies on the app's watchlist, read by this
+// browser for the same reason. Slow on purpose: a few minutes for ten companies.
+async function runWorkdayScan() {
+  const button = $("scan-workday-btn");
+  button.disabled = true;
+  setStatus("Reading each Workday company's careers site, slowly. Leave this open; it can take several minutes.", "ok");
+  try {
+    const response = await browserApi.runtime.sendMessage({ type: "SCAN_WORKDAY_SOURCES" });
+    if (!response || !response.ok) throw new Error((response && response.error) || "No response.");
+    const { total, created, listed, stopped, errors } = response.data;
+    if (!total) {
+      setStatus("The app's watchlist has no Workday companies. Add one on the Discover page.", "ok");
+    } else {
+      const parts = [`Read ${total} ${total === 1 ? "company" : "companies"}: ${listed} matching jobs listed, ${created} new in the app's Discover page.`];
+      if (stopped.length) parts.push(`Turned away by: ${stopped.join(", ")}. Open one of their job pages, pass its check if shown, and try again later.`);
+      if (errors.length) parts.push(`Failed: ${errors.join("; ")}`);
+      setStatus(parts.join(" "), stopped.length || errors.length ? "error" : "ok");
+    }
+  } catch (err) {
+    setStatus(`Could not scan: ${err && err.message ? err.message : err}`, "error");
+  } finally {
+    button.disabled = false;
+  }
+}
+
+// Workday turns programs away, so the app cannot ask it which postings are
+// still up. This browser can: it asks one posting at a time.
+async function runPostingCheck() {
+  const button = $("check-postings-btn");
+  button.disabled = true;
+  setStatus("Asking Workday about each posting, one at a time. This takes a couple of seconds per job.", "ok");
+  try {
+    const response = await browserApi.runtime.sendMessage({ type: "CHECK_WORKDAY_POSTINGS" });
+    if (!response || !response.ok) throw new Error((response && response.error) || "No response.");
+    const { asked, gone, stopped, total } = response.data;
+    if (!total) {
+      setStatus("The app has no Workday jobs to check.", "ok");
+    } else if (stopped) {
+      setStatus(
+        `Workday stopped answering (HTTP ${stopped}) after ${asked} of ${total}. ` +
+          "Open any Workday job page in this browser, pass its check if it shows one, and try again later.",
+        "error"
+      );
+    } else {
+      setStatus(
+        `Checked ${asked} of ${total}: ${gone} ${gone === 1 ? "posting is" : "postings are"} gone. Reload the Jobs page in the app.`,
+        "ok"
+      );
+    }
+  } catch (err) {
+    setStatus(`Could not check: ${err.message}`, "error");
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function showFillButton() {
+  try {
+    const tab = await getActiveTab();
+    const url = tab.url || "";
+    // From the posting only the whole run makes sense: it presses Apply first.
+    $("fill-btn").hidden = !isWorkdayApplication(url);
+    $("fill-all-btn").hidden =
+      !isWorkdayApplication(url) &&
+      !isWorkdayPosting(url) &&
+      !careersJobApiPath(url) &&
+      !formPlatform(url) &&
+      !leverPostingUrl(url);
+  } catch {
+    $("fill-btn").hidden = true;
+    $("fill-all-btn").hidden = true;
+  }
+}
+
 function openOptionsPage(event) {
   event.preventDefault();
   if (typeof browserApi.runtime.openOptionsPage === "function") {
@@ -212,6 +314,11 @@ function openOptionsPage(event) {
 document.addEventListener("DOMContentLoaded", () => {
   $("capture-btn").addEventListener("click", runCapture);
   $("send-btn").addEventListener("click", sendToBackend);
+  $("fill-btn").addEventListener("click", () => runFill(false));
+  $("fill-all-btn").addEventListener("click", () => runFill(true));
+  $("check-postings-btn").addEventListener("click", runPostingCheck);
+  $("scan-workday-btn").addEventListener("click", runWorkdayScan);
+  showFillButton();
   $("options-link").addEventListener("click", openOptionsPage);
   refreshBackendStatus();
 });

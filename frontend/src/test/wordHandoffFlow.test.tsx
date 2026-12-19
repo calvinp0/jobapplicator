@@ -237,14 +237,11 @@ describe("JobDetailPage Claude for Word handoff flow", () => {
         screen.getByRole("heading", { level: 2, name: /senior engineer/i }),
       ).toBeInTheDocument(),
     );
-    await user.selectOptions(
-      screen.getByLabelText(/master resume/i),
-      "resume-1",
-    );
     await user.click(
       screen.getByRole("button", { name: /^generate automatically$/i }),
     );
     await waitFor(() => expect(createRunMock).toHaveBeenCalledTimes(1));
+    expect(createRunMock).toHaveBeenCalledWith({ job_id: "job-1" });
     await waitFor(() =>
       expect(startRunMock).toHaveBeenCalledWith("run-word-1"),
     );
@@ -259,16 +256,15 @@ describe("JobDetailPage Claude for Word handoff flow", () => {
         screen.getByRole("heading", { level: 2, name: /senior engineer/i }),
       ).toBeInTheDocument(),
     );
-    await user.selectOptions(
-      screen.getByLabelText(/master resume/i),
-      "resume-1",
-    );
     await user.click(
       screen.getByRole("button", { name: /^prepare for claude for word$/i }),
     );
     await waitFor(() =>
       expect(createWordHandoffMock).toHaveBeenCalledWith("run-word-1"),
     );
+    // The Word run is created from the job alone: no resume or evidence ids.
+    expect(createRunMock).toHaveBeenCalledTimes(1);
+    expect(createRunMock).toHaveBeenCalledWith({ job_id: "job-1" });
     // Auto path's startRun must NOT fire for the Word handoff button.
     expect(startRunMock).not.toHaveBeenCalled();
 
@@ -293,10 +289,6 @@ describe("JobDetailPage Claude for Word handoff flow", () => {
       expect(
         screen.getByRole("heading", { level: 2, name: /senior engineer/i }),
       ).toBeInTheDocument(),
-    );
-    await user.selectOptions(
-      screen.getByLabelText(/master resume/i),
-      "resume-1",
     );
     await user.click(
       screen.getByRole("button", { name: /^prepare for claude for word$/i }),
@@ -326,10 +318,6 @@ describe("JobDetailPage Claude for Word handoff flow", () => {
       expect(
         screen.getByRole("heading", { level: 2, name: /senior engineer/i }),
       ).toBeInTheDocument(),
-    );
-    await user.selectOptions(
-      screen.getByLabelText(/master resume/i),
-      "resume-1",
     );
     await user.click(
       screen.getByRole("button", { name: /^prepare for claude for word$/i }),
@@ -361,10 +349,6 @@ describe("JobDetailPage Claude for Word handoff flow", () => {
         screen.getByRole("heading", { level: 2, name: /senior engineer/i }),
       ).toBeInTheDocument(),
     );
-    await user.selectOptions(
-      screen.getByLabelText(/master resume/i),
-      "resume-1",
-    );
     await user.click(
       screen.getByRole("button", { name: /^prepare for claude for word$/i }),
     );
@@ -381,10 +365,6 @@ describe("JobDetailPage Claude for Word handoff flow", () => {
       expect(
         screen.getByRole("heading", { level: 2, name: /senior engineer/i }),
       ).toBeInTheDocument(),
-    );
-    await user.selectOptions(
-      screen.getByLabelText(/master resume/i),
-      "resume-1",
     );
     await user.click(
       screen.getByRole("button", { name: /^prepare for claude for word$/i }),
@@ -416,10 +396,6 @@ describe("JobDetailPage Claude for Word handoff flow", () => {
         screen.getByRole("heading", { level: 2, name: /senior engineer/i }),
       ).toBeInTheDocument(),
     );
-    await user.selectOptions(
-      screen.getByLabelText(/master resume/i),
-      "resume-1",
-    );
     await user.click(
       screen.getByRole("button", { name: /^prepare for claude for word$/i }),
     );
@@ -448,10 +424,6 @@ describe("JobDetailPage Claude for Word handoff flow", () => {
       expect(
         screen.getByRole("heading", { level: 2, name: /senior engineer/i }),
       ).toBeInTheDocument(),
-    );
-    await user.selectOptions(
-      screen.getByLabelText(/master resume/i),
-      "resume-1",
     );
     await user.click(
       screen.getByRole("button", { name: /^prepare for claude for word$/i }),
@@ -484,10 +456,6 @@ describe("JobDetailPage Claude for Word handoff flow", () => {
       expect(
         screen.getByRole("heading", { level: 2, name: /senior engineer/i }),
       ).toBeInTheDocument(),
-    );
-    await user.selectOptions(
-      screen.getByLabelText(/master resume/i),
-      "resume-1",
     );
     await user.click(
       screen.getByRole("button", { name: /^prepare for claude for word$/i }),

@@ -49,6 +49,7 @@ input/current_tailored_resume.docx
 input/master_resume.docx
 input/master_resume_extracted.md
 input/master_resume_extraction_error.md
+input/resume_fixed_facts.json
 ```
 
 Also read the preflight analysis artifacts, if present:
@@ -125,6 +126,24 @@ extracted markdown sibling next to the DOCX in `input/evidence_sources/`
    listed there. And when it disagrees with the primary content source on
    a number, date or name, the primary content source wins; record the
    disagreement in `output/claim_audit.md`.
+   **When the primary content source is a pool.** The candidate may keep
+   one resume content file instead of a finished resume. It says so at its
+   top. It is a pool of approved wording, larger than any one resume:
+
+   - Pick from it; do not use all of it. Choose the roles, bullets and
+     skills this job calls for, within the Length and Content Budgets.
+   - Prefer its wording. Use a bullet as written when it fits, adapt it
+     when the job needs a different emphasis, and write a new bullet from
+     the supporting evidence only when the pool has nothing for a point
+     the job asks about.
+   - Where it marks alternatives ("one of"), they are wordings of the same
+     fact: use at most one.
+   - Tags such as `[Systems]` or `[ML]` are hints about slant. Never copy
+     a tag, a "one of" marker or any other note of the file into the
+     resume.
+   - It has no header and no education section. Take both from
+     `input/resume_fixed_facts.json` (see "Fixed facts").
+
 4. **Style and positioning guidance (not factual sources):**
    `input/skills_inventory.md`, `input/tailoring_preferences.md`,
    `input/resume_dos_and_donts.md`. These may shape tone, emphasis, and
@@ -222,6 +241,17 @@ matching skills, remove weakly relevant content, adjust the summary,
 and improve clarity and concision.
 
 You must not make any edit that violates the Truthfulness section.
+
+### Fixed facts: header and education
+
+The header (name, contact line and the line under it) and the education
+section are the same on every resume. After you finish, the backend writes
+them over whatever you produced, from the candidate's profile. Copy them from
+`input/resume_fixed_facts.json` when it is present, otherwise from the
+primary content source, and spend no effort on them: do not
+reword, reorder, shorten or drop them, and do not propose suggestions that
+change them. Keep an `education` section in `output/tailored_resume.json` so
+its place in the section order is yours to choose.
 
 ## Plain Wording
 
@@ -401,7 +431,7 @@ Rules:
 - Bullets are plain strings, one per array element. Do not bake `•`,
   `-`, or newlines into bullet strings.
 - Dates use the format `YYYY – YYYY` or `YYYY – Present` (spaced en
-  dash). Use `Mon YYYY` granularity only if the master resume does.
+  dash). Use `Mon YYYY` granularity only if the primary content source does.
 - Do not include layout hints (fonts, colors, margins). Layout is owned
   by the renderer, which ignores them.
 - Use the standard ATS-safe headings when the section exists:
@@ -421,6 +451,14 @@ target. Every substantive difference between the master resume and the
 tailored resume must be covered by exactly one suggestion — no silent
 edits, no overlapping suggestions, and no single suggestion that
 rewrites the whole resume.
+
+When the primary content source is a pool, the baseline is its approved
+wording. A bullet, summary or skills line used as written needs no
+suggestion. One you adapted is a `rewrite_bullet` (or
+`replace_section_text`) whose `current_text` is the pool's wording. A
+bullet you wrote from the evidence is an `insert_bullet`. Pool content you
+left out needs no suggestion: do not write `delete_bullet` or
+`remove_skill` for it.
 
 Use this exact shape:
 

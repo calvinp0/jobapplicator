@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import io
+import json
 import math
 import os
 import re
@@ -41,6 +42,8 @@ from .preflight import (
 )
 from . import provider_trace
 from . import run_directory
+from .resume_facts import apply_resume_facts, load_resume_facts
+from .resume_pdf import ensure_resume_pdf, pdf_enabled
 from .resume_docx_renderer import (
     RendererError,
     TAILORED_RESUME_DOCX_FILENAME,
@@ -571,6 +574,26 @@ def _missing_outputs(run_dir: Path) -> list[str]:
     return missing
 
 
+def _apply_fixed_facts(json_path: Path, log_path: Path) -> None:
+    """Write the profile's header and education over the model's.
+
+    They are the same on every resume (``app.resume_facts``). A JSON file
+    that cannot be read is left for the renderer to reject.
+    """
+    facts = load_resume_facts()
+    if not facts:
+        return
+    try:
+        payload = json.loads(json_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    fixed, changes = apply_resume_facts(payload, facts)
+    if not changes:
+        return
+    json_path.write_text(json.dumps(fixed, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    _append_progress(log_path, "fixed facts written from the profile: " + ", ".join(changes))
+
+
 def _render_docx_from_structured_json(
     run_dir: Path,
     log_path: Path,
@@ -602,6 +625,7 @@ def _render_docx_from_structured_json(
         _append_progress(log_path, message)
         raise RendererError(message)
 
+    _apply_fixed_facts(json_path, log_path)
     _append_progress(log_path, "validating structured resume JSON")
     _append_progress(
         log_path,
@@ -634,6 +658,15 @@ def _render_docx_from_structured_json(
         f"deterministic render produced {result.section_count} sections, "
         f"{result.bullet_count} bullets",
     )
+    # The PDF is what gets sent. Best effort: a run does not fail for it.
+    if pdf_enabled():
+        pdf = ensure_resume_pdf(output_dir, refresh=True)
+        _append_progress(
+            log_path,
+            f"rendered {OUTPUT_DIRNAME}/{pdf.name}"
+            if pdf is not None
+            else "no PDF was made (LibreOffice missing or the conversion failed)",
+        )
 
 
 def _validate_resume_suggestions(run_dir: Path, log_path: Path) -> None:

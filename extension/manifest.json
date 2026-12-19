@@ -6,6 +6,10 @@
   "permissions": ["activeTab", "scripting", "storage"],
   "host_permissions": [
     "https://www.linkedin.com/jobs/*",
+    "https://*.myworkdayjobs.com/*",
+    "https://job-boards.greenhouse.io/*",
+    "https://boards.greenhouse.io/*",
+    "https://jobs.lever.co/*",
     "http://127.0.0.1:8000/*",
     "http://localhost:8000/*"
   ],

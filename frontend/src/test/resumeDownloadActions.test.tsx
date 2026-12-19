@@ -77,6 +77,38 @@ describe("ResumeDownloadActions", () => {
     );
   });
 
+  it("offers the PDF first and downloads it from the run's artifacts", async () => {
+    const user = userEvent.setup();
+    downloadRunArtifactMock.mockResolvedValue(undefined);
+
+    render(<ResumeDownloadActions runId="run-7" />);
+    const buttons = screen.getAllByRole("button");
+    expect(buttons[0]).toHaveTextContent(/download pdf/i);
+    await user.click(buttons[0]);
+
+    await waitFor(() =>
+      expect(downloadRunArtifactMock).toHaveBeenCalledWith(
+        "run-7",
+        "tailored_resume.pdf",
+      ),
+    );
+    expect(downloadRunResumeMock).not.toHaveBeenCalled();
+  });
+
+  it("labels the PDF button as asked and shows a failed PDF download", async () => {
+    const user = userEvent.setup();
+    downloadRunArtifactMock.mockRejectedValue(
+      new ApiErrorMock("nope", 404, { detail: "artifact not found" }),
+    );
+
+    render(<ResumeDownloadActions runId="run-1" pdfLabel="Download resume" />);
+    await user.click(screen.getByRole("button", { name: /^download resume$/i }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /artifact not found/i,
+    );
+  });
+
   it("renders a Download Markdown action when enabled", async () => {
     const user = userEvent.setup();
     downloadRunArtifactMock.mockResolvedValue(undefined);

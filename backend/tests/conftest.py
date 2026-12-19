@@ -19,6 +19,13 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 
+# No test may read the operator's real application profile: the fixed resume
+# facts (``app.resume_facts``) are off unless a test turns them on.
+os.environ["JOBAPPLY_RESUME_FACTS"] = "off"
+# Nor does a test start LibreOffice to make a PDF, unless it asks to.
+os.environ["JOBAPPLY_RESUME_PDF"] = "off"
+
+
 @pytest.fixture()
 def client() -> Iterator:
     """Return a fresh TestClient backed by a temporary SQLite file.
@@ -42,6 +49,7 @@ def client() -> Iterator:
         "app.main",
         "app.routers.admin_local_llm",
         "app.routers.activity",
+        "app.routers.application_form",
         "app.routers.applications",
         "app.routers.captures",
         "app.routers.evidence_banks",

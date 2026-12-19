@@ -114,7 +114,7 @@ const resume = {
   updated_at: "2026-05-22T10:00:00Z",
 };
 
-describe("JobDetailPage five-step workspace", () => {
+describe("JobDetailPage four-step workspace", () => {
   beforeEach(() => {
     getJobMock.mockResolvedValue(job);
     listMasterResumesMock.mockResolvedValue([resume]);
@@ -147,7 +147,7 @@ describe("JobDetailPage five-step workspace", () => {
     vi.clearAllMocks();
   });
 
-  it("renders all five step headings in workflow order", async () => {
+  it("renders all four step headings in workflow order", async () => {
     renderJob("job-1");
 
     await waitFor(() =>
@@ -162,14 +162,13 @@ describe("JobDetailPage five-step workspace", () => {
 
     expect(headings).toEqual([
       "Read the job description",
-      "Choose resume source",
       "Generate a draft",
       "Review and approve drafts",
       "Send your application",
     ]);
   });
 
-  it("renders the tailoring setup aside panel with the resume + method fields", async () => {
+  it("renders the tailoring setup aside panel with the fixed resume + evidence lines and the method", async () => {
     renderJob("job-1");
 
     const panel = await screen.findByTestId("tailoring-setup-panel");
@@ -178,28 +177,66 @@ describe("JobDetailPage five-step workspace", () => {
     expect(
       within(panel).getByRole("heading", { level: 4, name: /tailoring setup/i }),
     ).toBeInTheDocument();
-    expect(within(panel).getByText(/primary resume/i)).toBeInTheDocument();
-    expect(within(panel).getByText(/evidence sources/i)).toBeInTheDocument();
+    expect(within(panel).getByText("Resume content")).toBeInTheDocument();
+    expect(
+      within(panel).getByText("Your resume content file"),
+    ).toBeInTheDocument();
+    expect(within(panel).getByText("Evidence")).toBeInTheDocument();
+    expect(within(panel).getByText("All evidence files")).toBeInTheDocument();
     expect(within(panel).getByText(/tailoring method/i)).toBeInTheDocument();
+    // Nothing is chosen per job any more, so the old lines are gone.
+    expect(within(panel).queryByText(/primary resume/i)).not.toBeInTheDocument();
+    expect(
+      within(panel).queryByText(/evidence sources/i),
+    ).not.toBeInTheDocument();
+    expect(within(panel).queryByText("Generalist")).not.toBeInTheDocument();
   });
 
-  it("updates the tailoring setup primary-resume line after the user picks a resume", async () => {
-    const user = userEvent.setup();
+  it("has no step for choosing a resume or evidence", async () => {
     renderJob("job-1");
 
-    const panel = await screen.findByTestId("tailoring-setup-panel");
-    // Initial state: prompts the user to pick a resume.
+    await screen.findByRole("region", { name: /step 2: generate a draft/i });
+    expect(screen.queryByTestId("tailoring-inputs-note")).not.toBeInTheDocument();
+    expect(screen.queryByText(/resume content and evidence/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/master resume/i)).not.toBeInTheDocument();
     expect(
-      within(panel).getByText(/choose one in step 2/i),
-    ).toBeInTheDocument();
+      screen.queryByRole("group", { name: /evidence sources/i }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/no master resumes yet/i),
+    ).not.toBeInTheDocument();
+  });
 
-    await user.selectOptions(
-      screen.getByLabelText(/master resume/i),
-      "resume-1",
-    );
+  it("generates with only the job even when no master resume is listed", async () => {
+    const user = userEvent.setup();
+    listMasterResumesMock.mockResolvedValue([]);
+    const run = {
+      id: "run-new",
+      job_id: "job-1",
+      master_resume_id: "fs:content",
+      evidence_bank_id: null,
+      run_dir: "runs/run-new",
+      status: "created",
+      prompt_hash: null,
+      input_hash: null,
+      output_hash: null,
+      created_at: "2026-05-22T12:00:00Z",
+      started_at: null,
+      completed_at: null,
+      error_message: null,
+    };
+    createRunMock.mockResolvedValue(run);
+    startRunMock.mockResolvedValue({ ...run, status: "running" });
 
-    // After selecting, the resume name surfaces in the aside summary.
-    expect(within(panel).getByText("Generalist")).toBeInTheDocument();
+    renderJob("job-1");
+    const button = await screen.findByRole("button", {
+      name: /^generate automatically$/i,
+    });
+    expect(button).toBeEnabled();
+    await user.click(button);
+
+    await waitFor(() => expect(createRunMock).toHaveBeenCalledTimes(1));
+    expect(createRunMock).toHaveBeenCalledWith({ job_id: "job-1" });
   });
 
   it("exposes the job description as a clickable toggle button", async () => {
@@ -267,10 +304,6 @@ describe("JobDetailPage five-step workspace", () => {
       ).toBeInTheDocument(),
     );
 
-    await user.selectOptions(
-      screen.getByLabelText(/master resume/i),
-      "resume-1",
-    );
     await user.click(
       screen.getByRole("button", { name: /^generate automatically$/i }),
     );
@@ -278,118 +311,11 @@ describe("JobDetailPage five-step workspace", () => {
     await waitFor(() =>
       expect(createRunMock).toHaveBeenCalledTimes(1),
     );
+    expect(createRunMock).toHaveBeenCalledWith({ job_id: "job-1" });
     await waitFor(() => expect(startRunMock).toHaveBeenCalledWith("run-new"));
     expect(startRunMock).toHaveBeenCalledTimes(1);
     // The server owns the rest: the browser neither invokes nor imports.
     expect(importRunMock).not.toHaveBeenCalled();
-  });
-
-  it("shows the source_format as an uppercase badge on filesystem resumes", async () => {
-    listMasterResumesMock.mockResolvedValue([
-      {
-        id: "fs:abcdef0123456789",
-        name: "calvin_resume.docx",
-        source_path: "candidate_context/master_resumes/calvin_resume.docx",
-        content_markdown: "",
-        created_at: "2026-05-22T10:00:00Z",
-        updated_at: "2026-05-22T10:00:00Z",
-        source: "filesystem",
-        source_format: "docx",
-        is_demo: false,
-      },
-      {
-        ...resume,
-        name: "Demo Master Resume",
-        source: "database",
-        is_demo: true,
-      },
-    ]);
-
-    renderJob("job-1");
-
-    await waitFor(() =>
-      expect(
-        screen.getByRole("heading", { level: 2, name: /senior engineer/i }),
-      ).toBeInTheDocument(),
-    );
-
-    const select = screen.getByLabelText(/master resume/i) as HTMLSelectElement;
-    const optionTexts = Array.from(select.options).map((o) => o.text);
-    // Filesystem entry comes first and carries the uppercase format badge.
-    expect(optionTexts[1]).toBe("calvin_resume.docx [DOCX]");
-    // Demo DB entry stays available but without a badge.
-    expect(optionTexts[2]).toBe("Demo Master Resume");
-  });
-
-  it("sends the filesystem resume id when generating a run from a discovered DOCX", async () => {
-    const user = userEvent.setup();
-    listMasterResumesMock.mockResolvedValue([
-      {
-        id: "fs:abcdef0123456789",
-        name: "calvin_resume.docx",
-        source_path: "candidate_context/master_resumes/calvin_resume.docx",
-        content_markdown: "",
-        created_at: "2026-05-22T10:00:00Z",
-        updated_at: "2026-05-22T10:00:00Z",
-        source: "filesystem",
-        source_format: "docx",
-        is_demo: false,
-      },
-    ]);
-    createRunMock.mockResolvedValue({
-      id: "run-fs",
-      job_id: "job-1",
-      master_resume_id: "fs:abcdef0123456789",
-      evidence_bank_id: null,
-      run_dir: "runs/run-fs",
-      status: "created",
-      prompt_hash: null,
-      input_hash: null,
-      output_hash: null,
-      created_at: "2026-05-22T12:00:00Z",
-      started_at: null,
-      completed_at: null,
-      error_message: null,
-    });
-    startRunMock.mockResolvedValue({
-      id: "run-fs",
-      job_id: "job-1",
-      master_resume_id: "fs:abcdef0123456789",
-      evidence_bank_id: null,
-      run_dir: "runs/run-fs",
-      status: "running",
-      prompt_hash: null,
-      input_hash: null,
-      output_hash: null,
-      created_at: "2026-05-22T12:00:00Z",
-      started_at: "2026-05-22T12:00:01Z",
-      completed_at: null,
-      error_message: null,
-    });
-
-    renderJob("job-1");
-
-    await waitFor(() =>
-      expect(
-        screen.getByRole("heading", { level: 2, name: /senior engineer/i }),
-      ).toBeInTheDocument(),
-    );
-
-    await user.selectOptions(
-      screen.getByLabelText(/master resume/i),
-      "fs:abcdef0123456789",
-    );
-    await user.click(
-      screen.getByRole("button", { name: /^generate automatically$/i }),
-    );
-
-    await waitFor(() => expect(createRunMock).toHaveBeenCalledTimes(1));
-    expect(createRunMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        job_id: "job-1",
-        master_resume_id: "fs:abcdef0123456789",
-      }),
-    );
   });
 
   it("renders the needs-import state when a completed run has no matching ResumeVersion", async () => {
@@ -415,7 +341,7 @@ describe("JobDetailPage five-step workspace", () => {
     renderJob("job-1");
 
     const generateStep = await screen.findByRole("region", {
-      name: /step 3: generate a draft/i,
+      name: /step 2: generate a draft/i,
     });
 
     const runLink = within(generateStep).getByRole("link", {
@@ -424,7 +350,7 @@ describe("JobDetailPage five-step workspace", () => {
     expect(runLink).toHaveAttribute("href", "/runs/run-completed");
   });
 
-  it("updates step 3 from `Tailoring in progress` to `Draft ready to review` after the poller observes completed → imported", async () => {
+  it("updates step 2 from `Tailoring in progress` to `Draft ready to review` after the poller observes completed → imported", async () => {
     const runningRun = {
       id: "run-1",
       job_id: "job-1",
@@ -490,7 +416,7 @@ describe("JobDetailPage five-step workspace", () => {
       });
 
       const generateStep = screen.getByRole("region", {
-        name: /step 3: generate a draft/i,
+        name: /step 2: generate a draft/i,
       });
       expect(
         within(generateStep).getByText(/Tailoring in progress/i),
@@ -511,7 +437,7 @@ describe("JobDetailPage five-step workspace", () => {
       expect(importRunMock).not.toHaveBeenCalled();
 
       const step3After = screen.getByRole("region", {
-        name: /step 3: generate a draft/i,
+        name: /step 2: generate a draft/i,
       });
       expect(
         within(step3After).getByText(/Draft ready to review/i),
@@ -520,11 +446,11 @@ describe("JobDetailPage five-step workspace", () => {
         within(step3After).queryByText(/Tailoring in progress/i),
       ).not.toBeInTheDocument();
 
-      // The newly-imported draft must appear in step 4 without the user
+      // The newly-imported draft must appear in step 3 without the user
       // refreshing the page. This is the "show Draft 2, Draft 3
       // automatically" acceptance criterion.
       const step4 = screen.getByRole("region", {
-        name: /step 4: review and approve drafts/i,
+        name: /step 3: review and approve drafts/i,
       });
       expect(within(step4).getByText(/Draft 1/i)).toBeInTheDocument();
     } finally {
@@ -567,7 +493,7 @@ describe("JobDetailPage five-step workspace", () => {
       });
 
       const generateStep = screen.getByRole("region", {
-        name: /step 3: generate a draft/i,
+        name: /step 2: generate a draft/i,
       });
       // Within 5s of start → "just now". Definitely NOT `3h` or any hours value.
       expect(within(generateStep).getByText(/just now/i)).toBeInTheDocument();
@@ -606,7 +532,7 @@ describe("JobDetailPage five-step workspace", () => {
       renderJob("job-1");
 
       const step = await screen.findByRole("region", {
-        name: /step 3: generate a draft/i,
+        name: /step 2: generate a draft/i,
       });
       expect(within(step).getByText(/Tailoring in progress/i)).toBeInTheDocument();
       expect(
@@ -652,7 +578,7 @@ describe("JobDetailPage five-step workspace", () => {
         await flush();
 
         const step = screen.getByRole("region", {
-          name: /step 3: generate a draft/i,
+          name: /step 2: generate a draft/i,
         });
         expect(within(step).getByText(/Draft ready to review/i)).toBeInTheDocument();
         expect(importRunMock).not.toHaveBeenCalled();
@@ -682,7 +608,7 @@ describe("JobDetailPage five-step workspace", () => {
       renderJob("job-1");
 
       const step = await screen.findByRole("region", {
-        name: /step 3: generate a draft/i,
+        name: /step 2: generate a draft/i,
       });
       expect(
         within(step).getByText(/draft could not be loaded/i),
@@ -704,7 +630,7 @@ describe("JobDetailPage five-step workspace", () => {
       renderJob("job-1");
 
       const step = await screen.findByRole("region", {
-        name: /step 3: generate a draft/i,
+        name: /step 2: generate a draft/i,
       });
       expect(within(step).queryByText(/Tailoring in progress/i)).not.toBeInTheDocument();
       expect(within(step).queryByText(/Draft not started/i)).not.toBeInTheDocument();
@@ -724,7 +650,7 @@ describe("JobDetailPage five-step workspace", () => {
       renderJob("job-1");
 
       const step = await screen.findByRole("region", {
-        name: /step 3: generate a draft/i,
+        name: /step 2: generate a draft/i,
       });
       expect(within(step).getByText(/Draft not started/i)).toBeInTheDocument();
       // A run that never started is described as created, not started, and
@@ -754,11 +680,10 @@ describe("JobDetailPage five-step workspace", () => {
 
       renderJob("job-1");
       await screen.findByRole("heading", { level: 2, name: /senior engineer/i });
-      await user.selectOptions(screen.getByLabelText(/master resume/i), "resume-1");
       await user.click(screen.getByRole("button", { name: /^generate automatically$/i }));
 
       await waitFor(() => expect(startRunMock).toHaveBeenCalledWith("run-new"));
-      const step = screen.getByRole("region", { name: /step 3: generate a draft/i });
+      const step = screen.getByRole("region", { name: /step 2: generate a draft/i });
       // The newer run was not started, so the running one is what is shown.
       expect(await within(step).findByText(/Tailoring in progress/i)).toBeInTheDocument();
     });

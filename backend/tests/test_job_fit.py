@@ -795,7 +795,7 @@ def test_long_resume_is_truncated_at_cap(fit_client, monkeypatch, candidate_root
 
     prompt = fake.calls[0]["prompt"]
     cap = job_fit.MAX_MASTER_RESUME_CHARS
-    assert cap == 12_000
+    assert cap == 20_000
     assert "r" * cap in prompt and "r" * (cap + 1) not in prompt
     assert f"[truncated: {50_000 - cap} more characters]" in prompt
     assert "master_resume" in body["fit"]["meta"]["truncated_inputs"]

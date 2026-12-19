@@ -105,6 +105,7 @@ Ordering for ``GET /jobs?sort=fit``
 
 from __future__ import annotations
 
+import dataclasses
 import itertools
 import re
 from dataclasses import dataclass
@@ -117,6 +118,7 @@ from sqlalchemy import case, or_, update
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.exc import StaleDataError
 
+from . import resume_facts
 from . import claude_structured, master_resume_discovery, run_directory
 from .models import (
     FIT_IMPORTANCE,
@@ -137,13 +139,13 @@ DEALBREAKERS_FILE = "dealbreakers.md"
 RESUME_INPUT = "master_resume"
 
 MAX_JOB_DESCRIPTION_CHARS = 12_000
-MAX_MASTER_RESUME_CHARS = 12_000
+MAX_MASTER_RESUME_CHARS = 20_000
 MAX_CANDIDATE_FILE_CHARS = 8_000
 MAX_DEALBREAKERS_CHARS = 3_000
 MAX_HEADER_FIELD_CHARS = 200
-# Caps above sum to 43200; the rest is the fixed instructions, the cut
+# Caps above sum to 51200; the rest is the fixed instructions, the cut
 # markers and the header lines.
-MAX_PROMPT_CHARS = 48_000
+MAX_PROMPT_CHARS = 56_000
 
 # Reasons an input is listed in ``meta.skipped_inputs``.
 REASON_MISSING = "missing"
@@ -472,6 +474,13 @@ def load_inputs(
         else run_directory.default_candidate_context_root()
     )
     resume = resume or ResumeSelection(skipped_reason=REASON_MISSING)
+    if resume.text is not None:
+        # The resume content file has no header or education; they are kept in
+        # the profile (``app.resume_facts``). Put them first so a degree
+        # requirement is judged against the real degrees and survives the cap.
+        fixed = resume_facts.facts_as_text(resume_facts.load_resume_facts())
+        if fixed:
+            resume = dataclasses.replace(resume, text=f"{fixed}\n\n{resume.text}")
     profile, profile_reason = _read_candidate_file(root, PROFILE_FILE)
     skills, skills_reason = _read_candidate_file(root, SKILLS_FILE)
     dealbreakers, dealbreakers_reason = _read_candidate_file(root, DEALBREAKERS_FILE)

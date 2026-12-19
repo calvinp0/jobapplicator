@@ -417,3 +417,42 @@ def test_long_education_entry_puts_dates_on_their_own_line(tmp_path):
     assert "\n" in long_entry.text and "\t" not in long_entry.text
     assert long_entry.text.endswith("2023 – Present (exp. early 2027)  |  Israel")
     assert "\t" in short_entry.text and "\n" not in short_entry.text
+
+
+def test_a_pull_request_count_blocks():
+    from app.quality_gate import _PR_COUNT_RE, check_text_rules
+
+    for text in (
+        "reviewed more than 100 pull requests from other contributors",
+        "with 100+ pull requests reviewed",
+        "106 merged pull requests",
+        "more than 100 reviews of others' pull requests",
+        "reviewed 120 PRs",
+    ):
+        assert _PR_COUNT_RE.search(text), text
+    for text in (
+        "reviewed pull requests from other contributors",
+        "since 2023, and review others' pull requests",
+        "since 2023 and review others' pull requests",
+        "Orchestrated 100,000+ distributed jobs and reviewed others' pull requests",
+    ):
+        assert not _PR_COUNT_RE.search(text), text
+    resume = {"sections": [{"type": "skills", "items": ["reviewed more than 100 pull requests"]}]}
+    assert [f.code for f in check_text_rules(resume)] == ["pull_request_count"]
+
+
+def test_a_bare_score_in_a_bullet_blocks():
+    from app.quality_gate import check_text_rules
+
+    def codes(bullet):
+        resume = {"sections": [{"type": "experience", "entries": [{"title": "T", "bullets": [bullet]}]}]}
+        return [f.code for f in check_text_rules(resume)]
+
+    assert codes("On a blind test set, accepted 52 of 77 with no DFT calculation.") == ["bare_ratio"]
+    assert codes("Passed 52/77 reactions.") == ["bare_ratio"]
+    assert codes("On a set of 77 reactions, accepted 52 with no confirmed failures.") == ["bare_ratio"]
+    assert codes("No failures (failure rate ≤ 6.05% at 95% confidence).") == ["bare_ratio"]
+    assert codes("Cut the work from a median of 16 guesses and 19 DFT jobs to one.") == ["bare_ratio"]
+    assert codes("Cut the work from a typical 16 attempts and 19 expensive calculations to one of each.") == []
+    assert codes("About two thirds of 77 published reactions needed no further calculation.") == []
+    assert codes("Worked there from 02/2017 to 08/2020 on 24/7 systems.") == []

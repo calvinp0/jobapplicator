@@ -209,6 +209,13 @@ class Job(Base):
     # Why the last scoring call failed; cleared when the next one starts or
     # succeeds. The earlier fit result is kept.
     fit_scoring_error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    # Whether the posting is still up on its site (``app.posting_check``):
+    # "open", "closed" or "unknown"; NULL until first checked.
+    posting_state: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
+    posting_note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    posting_checked_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_now)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_now, onupdate=_now
@@ -240,6 +247,12 @@ class Job(Base):
         except (TypeError, ValueError):
             return []
         return decoded if isinstance(decoded, list) else []
+
+    @property
+    def applied_at(self) -> Optional[datetime]:
+        """When this job was applied to: the earliest submitted application."""
+        times = [a.submitted_at for a in self.applications if a.submitted_at is not None]
+        return min(times) if times else None
 
     @property
     def fit(self) -> Optional[Dict[str, Any]]:
@@ -423,6 +436,30 @@ class ApplicationEvent(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_now)
 
     application: Mapped[Application] = relationship(back_populates="events")
+
+
+class ApplicationFill(Base):
+    """How far the browser extension got filling one job's application form.
+
+    One row per job, keyed by the posting's own id. ``state`` is one of
+    ``requested`` (the app asked for a fill and no page has picked it up
+    yet), ``filling``, ``needs_you``, ``ready`` (filled up to the point where
+    the applicant reviews and submits) and ``error``. It records the form
+    being filled, never that anything was submitted: the applicant submits.
+    """
+
+    __tablename__ = "application_fills"
+
+    external_job_id: Mapped[str] = mapped_column(String(255), primary_key=True)
+    job_id: Mapped[Optional[str]] = mapped_column(String(36), ForeignKey("jobs.id"), nullable=True)
+    url: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    state: Mapped[str] = mapped_column(String(32), nullable=False, default="requested")
+    step: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    detail: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    requested_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_now, onupdate=_now
+    )
 
 
 class RevisionFeedback(Base):

@@ -10,12 +10,15 @@ interface ResumeDownloadActionsProps {
   showExport?: boolean;
   /** Show the "Download Markdown" action alongside the DOCX. */
   showMarkdown?: boolean;
-  /** Label for the primary DOCX download (e.g. "Download resume"). */
+  /** Label for the primary download, the PDF (e.g. "Download resume"). */
+  pdfLabel?: string;
+  /** Label for the editable DOCX download. */
   docxLabel?: string;
 }
 
 /**
- * Download/export actions for a tailored resume (task 122). Reused on the run
+ * Download/export actions for a tailored resume (task 122). The PDF is the
+ * file that gets sent; the DOCX is offered beside it for editing. Reused on the run
  * detail page, the resume review workspace, and the application detail page so
  * the download behaviour — human-readable filenames, graceful missing-file
  * errors, and the managed-folder export — stays consistent everywhere.
@@ -24,6 +27,7 @@ export function ResumeDownloadActions({
   runId,
   showExport = false,
   showMarkdown = false,
+  pdfLabel = "Download PDF",
   docxLabel = "Download DOCX",
 }: ResumeDownloadActionsProps) {
   const [isDownloading, setIsDownloading] = useState(false);
@@ -78,9 +82,21 @@ export function ResumeDownloadActions({
           variant="secondary"
           size="sm"
           disabled={isDownloading}
+          onClick={() =>
+            void handleDownload(() =>
+              downloadRunArtifact(runId, "tailored_resume.pdf"),
+            )
+          }
+        >
+          {isDownloading ? "Preparing…" : pdfLabel}
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          disabled={isDownloading}
           onClick={() => void handleDownload(() => downloadRunResume(runId))}
         >
-          {isDownloading ? "Preparing…" : docxLabel}
+          {docxLabel}
         </Button>
         {showMarkdown ? (
           <Button

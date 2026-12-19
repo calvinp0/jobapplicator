@@ -213,33 +213,12 @@ describe("JobDetailPage generate draft flow", () => {
       ).toBeInTheDocument(),
     );
 
-    await user.selectOptions(
-      screen.getByLabelText(/master resume/i),
-      "resume-1",
-    );
-    // Pick a single evidence source via the new multi-select checkbox
-    // picker. The legacy ``evidence_bank_id`` field stays null in the
-    // payload; the chosen source is sent in ``evidence_source_ids``.
-    await waitFor(() =>
-      expect(
-        screen.getByRole("checkbox", { name: /backend evidence/i }),
-      ).toBeInTheDocument(),
-    );
-    await user.click(
-      screen.getByRole("checkbox", { name: /backend evidence/i }),
-    );
-
     await user.click(
       screen.getByRole("button", { name: /^generate automatically$/i }),
     );
 
     await waitFor(() =>
-      expect(createRunMock).toHaveBeenCalledWith({
-        job_id: "job-1",
-        master_resume_id: "resume-1",
-        evidence_bank_id: null,
-        evidence_source_ids: ["bank-1"],
-      }),
+      expect(createRunMock).toHaveBeenCalledWith({ job_id: "job-1" }),
     );
     await waitFor(() =>
       expect(startRunMock).toHaveBeenCalledWith("run-1"),
@@ -264,7 +243,7 @@ describe("JobDetailPage generate draft flow", () => {
     );
   });
 
-  it("supports selecting multiple evidence sources and sends them in the payload", async () => {
+  it("sends no resume or evidence ids and never loads the evidence sources", async () => {
     const user = userEvent.setup();
     createRunMock.mockResolvedValue(newRun);
     startRunMock.mockResolvedValue(invokedRun);
@@ -277,80 +256,9 @@ describe("JobDetailPage generate draft flow", () => {
         screen.getByRole("heading", { level: 2, name: /senior engineer/i }),
       ).toBeInTheDocument(),
     );
-    await user.selectOptions(
-      screen.getByLabelText(/master resume/i),
-      "resume-1",
-    );
-
-    await waitFor(() =>
-      expect(
-        screen.getByRole("checkbox", { name: /quantum chemistry/i }),
-      ).toBeInTheDocument(),
-    );
-    // Multi-select: pick two sources of different types.
-    await user.click(
-      screen.getByRole("checkbox", { name: /quantum chemistry/i }),
-    );
-    await user.click(
-      screen.getByRole("checkbox", { name: /arc project notes/i }),
-    );
-
-    await user.click(
-      screen.getByRole("button", { name: /^generate automatically$/i }),
-    );
-
-    await waitFor(() =>
-      expect(createRunMock).toHaveBeenCalledWith({
-        job_id: "job-1",
-        master_resume_id: "resume-1",
-        evidence_bank_id: null,
-        evidence_source_ids: ["fs:qchemresume", "fs:arcnote"],
-      }),
-    );
-  });
-
-  it("renders format, type, and source badges for evidence sources", async () => {
-    renderJob("job-1");
-
-    await waitFor(() =>
-      expect(
-        screen.getByRole("checkbox", { name: /quantum chemistry/i }),
-      ).toBeInTheDocument(),
-    );
-    const docxItem = screen
-      .getByRole("checkbox", { name: /quantum chemistry/i })
-      .closest("label");
-    expect(docxItem).not.toBeNull();
-    // DOCX file from a filesystem resume_variant — all three badges visible.
-    expect(docxItem!.textContent).toMatch(/DOCX/);
-    expect(docxItem!.textContent).toMatch(/resume variant/);
-    expect(docxItem!.textContent).toMatch(/filesystem/);
-
-    const bankItem = screen
-      .getByRole("checkbox", { name: /backend evidence/i })
-      .closest("label");
-    expect(bankItem!.textContent).toMatch(/MD/);
-    expect(bankItem!.textContent).toMatch(/evidence bank/);
-    expect(bankItem!.textContent).toMatch(/database/);
-  });
-
-  it("omits evidence_source_ids when nothing is selected (legacy default path)", async () => {
-    const user = userEvent.setup();
-    createRunMock.mockResolvedValue(newRun);
-    startRunMock.mockResolvedValue(invokedRun);
-    getRunMock.mockReturnValue(new Promise(() => {}));
-
-    renderJob("job-1");
-
-    await waitFor(() =>
-      expect(
-        screen.getByRole("heading", { level: 2, name: /senior engineer/i }),
-      ).toBeInTheDocument(),
-    );
-    await user.selectOptions(
-      screen.getByLabelText(/master resume/i),
-      "resume-1",
-    );
+    // The backend has evidence sources, but the page offers none of them.
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(screen.queryByText(/quantum chemistry/i)).not.toBeInTheDocument();
 
     await user.click(
       screen.getByRole("button", { name: /^generate automatically$/i }),
@@ -358,32 +266,10 @@ describe("JobDetailPage generate draft flow", () => {
 
     await waitFor(() => expect(createRunMock).toHaveBeenCalledTimes(1));
     const payload = createRunMock.mock.calls[0][0];
-    expect(payload).toMatchObject({
-      job_id: "job-1",
-      master_resume_id: "resume-1",
-      evidence_bank_id: null,
-    });
-    expect(payload.evidence_source_ids).toBeUndefined();
-  });
-
-  it("blocks generate when no master resume is selected", async () => {
-    const user = userEvent.setup();
-    renderJob("job-1");
-
-    await waitFor(() =>
-      expect(
-        screen.getByRole("heading", { level: 2, name: /senior engineer/i }),
-      ).toBeInTheDocument(),
-    );
-
-    await user.click(
-      screen.getByRole("button", { name: /^generate automatically$/i }),
-    );
-
-    expect(
-      await screen.findByText(/pick a master resume/i),
-    ).toBeInTheDocument();
-    expect(createRunMock).not.toHaveBeenCalled();
-    expect(startRunMock).not.toHaveBeenCalled();
+    expect(payload).toEqual({ job_id: "job-1" });
+    expect(payload).not.toHaveProperty("master_resume_id");
+    expect(payload).not.toHaveProperty("evidence_bank_id");
+    expect(payload).not.toHaveProperty("evidence_source_ids");
+    expect(listEvidenceSourcesMock).not.toHaveBeenCalled();
   });
 });

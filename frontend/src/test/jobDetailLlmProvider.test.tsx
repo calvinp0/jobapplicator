@@ -229,10 +229,6 @@ describe("JobDetailPage per-run LLM provider override", () => {
       ).toBeInTheDocument(),
     );
 
-    await user.selectOptions(
-      screen.getByLabelText(/master resume/i),
-      "resume-1",
-    );
     const providerSelect = await screen.findByRole("combobox", {
       name: /llm provider/i,
     });
@@ -245,8 +241,6 @@ describe("JobDetailPage per-run LLM provider override", () => {
     await waitFor(() => expect(createRunMock).toHaveBeenCalledTimes(1));
     expect(createRunMock).toHaveBeenCalledWith({
       job_id: "job-1",
-      master_resume_id: "resume-1",
-      evidence_bank_id: null,
       llm_provider: "gemini",
     });
   });
@@ -261,10 +255,6 @@ describe("JobDetailPage per-run LLM provider override", () => {
       ).toBeInTheDocument(),
     );
 
-    await user.selectOptions(
-      screen.getByLabelText(/master resume/i),
-      "resume-1",
-    );
     // Selector is left at the default (codex).
     await user.click(
       screen.getByRole("button", { name: /^generate automatically$/i }),
@@ -274,8 +264,6 @@ describe("JobDetailPage per-run LLM provider override", () => {
     const payload = createRunMock.mock.calls[0][0];
     expect(payload).toEqual({
       job_id: "job-1",
-      master_resume_id: "resume-1",
-      evidence_bank_id: null,
     });
     expect(payload).not.toHaveProperty("llm_provider");
   });
@@ -290,10 +278,6 @@ describe("JobDetailPage per-run LLM provider override", () => {
       ).toBeInTheDocument(),
     );
 
-    await user.selectOptions(
-      screen.getByLabelText(/master resume/i),
-      "resume-1",
-    );
     // Pick a non-default to prove the Word button still does not forward it.
     const providerSelect = await screen.findByRole("combobox", {
       name: /llm provider/i,
@@ -306,6 +290,7 @@ describe("JobDetailPage per-run LLM provider override", () => {
 
     await waitFor(() => expect(createRunMock).toHaveBeenCalledTimes(1));
     const payload = createRunMock.mock.calls[0][0];
+    expect(payload).toEqual({ job_id: "job-1" });
     expect(payload).not.toHaveProperty("llm_provider");
   });
 });

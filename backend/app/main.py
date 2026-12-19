@@ -15,6 +15,7 @@ from .models import ClaudeRun
 from .routers import (
     activity,
     admin_local_llm,
+    application_form,
     applications,
     captures,
     discovery,
@@ -351,6 +352,9 @@ def create_app() -> FastAPI:
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
+        # A download's file name travels in this header; a page on another
+        # origin (the frontend) may read it only when it is exposed.
+        expose_headers=["Content-Disposition"],
     )
 
     Base.metadata.create_all(bind=engine)
@@ -370,6 +374,7 @@ def create_app() -> FastAPI:
     app.include_router(evidence_banks.router)
     app.include_router(evidence_sources.router)
     app.include_router(applications.router)
+    app.include_router(application_form.router)
     app.include_router(runs.router)
     app.include_router(word_handoff_router)
     app.include_router(resume_versions.router)

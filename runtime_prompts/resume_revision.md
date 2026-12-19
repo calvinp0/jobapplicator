@@ -105,11 +105,25 @@ section is binding, and when it disagrees with the master resume on a
 number, date or name, the master resume wins. An evidence file that is
 empty or holds only a TODO line supports nothing.
 
+`input/master_resume.md` may be a resume content file: a pool of approved
+wording, larger than any one resume (it says so at its top). Then prefer
+its wording when the feedback asks for a bullet to be added or changed,
+use at most one of the wordings it marks as alternatives ("one of"), and
+never copy its tags or notes into the resume.
+
 If the feedback asks for a claim that is not supported by those files,
 do not insert it. Either omit it or surface it as a gap in
 `output/claim_audit.md`. Never silently invent an employer, title,
 date, degree, publication, award, tool, responsibility, metric, or
 outcome because the user asked for it.
+
+## Fixed Facts: Header And Education
+
+The header (name, contact line and the line under it) and the education
+section are the same on every resume. The backend writes them over whatever
+you produce, from the candidate's profile. Leave them as they are in the
+current draft even when the feedback asks for a change to them, and say in
+`output/change_log.md` that such a change is made in the profile, not here.
 
 ## Required Output Files
 

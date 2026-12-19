@@ -286,7 +286,7 @@ describe("JobDetailPage step 4 — Review and approve drafts", () => {
     expect(screen.queryByText(/revises Draft/i)).toBeNull();
   });
 
-  it("shows the latest run's user-facing status inside step 3", async () => {
+  it("shows the latest run's user-facing status inside step 2", async () => {
     renderJob("job-1");
 
     await waitFor(() =>

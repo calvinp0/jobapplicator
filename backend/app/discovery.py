@@ -83,6 +83,7 @@ The lock is per process; one local backend process is the supported setup.
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import logging
 import threading
@@ -304,7 +305,13 @@ class _RunState:
     def is_duplicate(self, posting: NormalizedPosting, external_id: str) -> bool:
         if posting.canonical_url in self.seen_urls:
             return True
-        return bool(external_id) and (posting.provider, external_id) in self.seen_ids
+        if not external_id:
+            return False
+        if (posting.provider, external_id) in self.seen_ids:
+            return True
+        # An Eightfold careers site lists the employer's own requisition ids,
+        # the ones its Workday site uses: the same job captured from there.
+        return posting.provider == "eightfold" and ("workday", external_id) in self.seen_ids
 
     def mark_seen(self, posting: NormalizedPosting, external_id: str) -> None:
         self.seen_urls.add(posting.canonical_url)
@@ -317,21 +324,38 @@ class _RunState:
 # ---------------------------------------------------------------------------
 
 
-def _fetch_source(fetch: FetchFn, source: DiscoverySource):
-    """Return ``(postings, error_kind, error)``; never raises for a bad source."""
+def _fetch_source(fetch: FetchFn, source: DiscoverySource, filters: Optional[DiscoveryFilters] = None):
+    """Return ``(postings, error_kind, error, describe)``; never raises for a bad source.
+
+    ``describe`` is set for a board whose list carries no descriptions
+    (Workday): it reads one posting's description, at one request each.
+    """
     comeet = source.provider == "comeet"
 
     def clean(text: str) -> str:
         # A Comeet request URL carries the token, and an error text may quote it.
         return job_boards.redact_comeet_text(text, source.api_token) if comeet else text
 
+    if source.provider == "workday" and fetch is job_boards.fetch_postings:
+        # Workday answers a program with a security check. Its sites are read
+        # by the browser extension (``/discovery/browser-scan``), so the
+        # backend sends nothing and says where to go.
+        return [], job_boards.ERROR_NEEDS_BROWSER, job_boards.WORKDAY_NEEDS_BROWSER, None
     try:
-        if source.api_token is None:
+        if source.provider in ("workday", "eightfold"):
+            # A large employer's list is narrowed on the site, not here.
+            result = fetch(
+                source.provider,
+                source.board_token,
+                locations=list(filters.locations) if filters else [],
+                keywords=list(filters.include_keywords) if filters else [],
+            )
+        elif source.api_token is None:
             result = fetch(source.provider, source.board_token)
         else:
             result = fetch(source.provider, source.board_token, api_token=source.api_token)
     except ValueError as exc:
-        return [], ERROR_INVALID_SOURCE, clean(str(exc)) or "invalid discovery source"
+        return [], ERROR_INVALID_SOURCE, clean(str(exc)) or "invalid discovery source", None
     except Exception as exc:  # a source failure must not stop the run
         if comeet:
             # No traceback: it would carry the exception text and the request URL.
@@ -340,14 +364,15 @@ def _fetch_source(fetch: FetchFn, source: DiscoverySource):
             )
         else:
             logger.warning("discovery fetch failed for source %s", source.id, exc_info=True)
-        return [], ERROR_UNAVAILABLE, clean(f"{type(exc).__name__}: {exc}")
+        return [], ERROR_UNAVAILABLE, clean(f"{type(exc).__name__}: {exc}"), None
     if not result.ok:
         return (
             [],
             result.error_kind or ERROR_UNAVAILABLE,
             clean(result.error or "board could not be read"),
+            None,
         )
-    return list(result.postings), None, None
+    return list(result.postings), None, None, getattr(result, "describe", None)
 
 
 def _usable(posting: NormalizedPosting) -> bool:
@@ -364,8 +389,12 @@ def _file_postings(
     state: _RunState,
     make_capture: Callable[[IntakePosting, datetime], JobCapture],
     clock: Callable[[], datetime],
+    filters: Optional[DiscoveryFilters] = None,
 ) -> tuple[dict[str, int], list[str]]:
     """Filter, dedupe, cap and file ``items``; the one pipeline every intake uses.
+
+    ``filters`` replaces the run's filters for these items (the cap stays the
+    run's).
 
     Returns the counts (``DISCOVERY_COUNT_KEYS``) and one outcome per item, in
     order: ``filtered_out``, ``duplicate``, ``created`` or ``over_limit``.
@@ -382,7 +411,7 @@ def _file_postings(
     for item in items:
         posting = item.posting
         counts["fetched"] += 1
-        if not passes_filters(posting, state.filters):
+        if not passes_filters(posting, filters or state.filters):
             settle("filtered_out")
             continue
         external_id = _cut(posting.external_job_id, EXTERNAL_ID_MAX) or ""
@@ -411,7 +440,7 @@ def _poll_source(
     # is later aborted and rolled back.
     source.last_polled_at = clock()
     db.commit()
-    postings, error_kind, error = _fetch_source(fetch, source)
+    postings, error_kind, error, describe = _fetch_source(fetch, source, state.filters)
 
     entry = {
         "source_id": source.id,
@@ -426,12 +455,25 @@ def _poll_source(
     if error_kind is not None:
         return entry
 
+    def make_capture(item: IntakePosting, now: datetime) -> JobCapture:
+        posting = item.posting
+        if describe is not None:
+            # Read only now, for a posting that is new and passed the filters.
+            posting = dataclasses.replace(posting, description_text=describe(posting) or "")
+        return capture_from_posting(posting, source, run.id, now)
+
+    # A list without descriptions was searched for the keywords on the site,
+    # so matching them here against the title alone would drop real matches.
+    filters = (
+        state.filters.model_copy(update={"include_keywords": []}) if describe is not None else None
+    )
     counts, _ = _file_postings(
         db,
         (IntakePosting(p) for p in postings if _usable(p)),
         state,
-        lambda item, now: capture_from_posting(item.posting, source, run.id, now),
+        make_capture,
         clock,
+        filters,
     )
     entry.update(counts)
     return entry

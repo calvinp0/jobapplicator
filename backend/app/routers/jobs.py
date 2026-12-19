@@ -1,14 +1,17 @@
 from __future__ import annotations
 
 import json
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
 from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from .. import job_fit
+from .. import job_fit, posting_check
 from ..db import get_db
-from ..models import Job
+from ..models import Application, ApplicationEvent, Job
 from ..schemas import JobCreate, JobEvidenceSelectionRead, JobEvidenceSelectionUpdate, JobRead
 
 router = APIRouter(prefix="/jobs", tags=["jobs"])
@@ -110,5 +113,135 @@ def score_job_fit(job_id: str, db: Session = Depends(get_db)) -> Job:
     job = db.get(Job, job_id)
     if job is None:
         raise HTTPException(status_code=404, detail="job not found")
+    db.refresh(job)
+    return job
+
+
+# ---- Is the posting still open, and was this job applied to ----------------
+
+
+def _checked(job: Job, result: tuple[str, str]) -> None:
+    job.posting_state, job.posting_note = result[0], result[1] or None
+    job.posting_checked_at = datetime.now(timezone.utc)
+
+
+def _target(job: Job) -> tuple[Optional[str], Optional[str], Optional[str]]:
+    return job.external_url, job.external_job_id, job.source_platform
+
+
+def _check(target: tuple[Optional[str], Optional[str], Optional[str]]) -> tuple[str, str]:
+    return posting_check.check(*target)
+
+
+def _needs_browser(job: Job) -> bool:
+    return posting_check.needs_browser(job.external_url, job.source_platform)
+
+
+def _require(db: Session, job_id: str) -> Job:
+    job = db.get(Job, job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="job not found")
+    return job
+
+
+@router.post("/check-postings", response_model=list[JobRead])
+def check_postings(db: Session = Depends(get_db)) -> list[Job]:
+    """Ask each job's site whether the posting is still up.
+
+    Jobs already applied to are skipped: whether their posting is still up no
+    longer matters. Returns every job, newest first.
+    """
+    jobs = list(db.query(Job).order_by(Job.created_at.desc()).all())
+    todo = [job for job in jobs if job.applied_at is None and not _needs_browser(job)]
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        # Plain values go to the worker threads, never the session's objects.
+        results = list(pool.map(_check, [_target(job) for job in todo]))
+    for job, result in zip(todo, results):
+        _checked(job, result)
+    db.commit()
+    return jobs
+
+
+@router.post("/{job_id}/check-posting", response_model=JobRead)
+def check_posting(job_id: str, db: Session = Depends(get_db)) -> Job:
+    job = _require(db, job_id)
+    # What the browser last found for a Workday job is kept, not overwritten.
+    if not _needs_browser(job):
+        _checked(job, _check(_target(job)))
+    db.commit()
+    db.refresh(job)
+    return job
+
+
+@router.post("/{job_id}/mark-applied", response_model=JobRead)
+def mark_applied(job_id: str, db: Session = Depends(get_db)) -> Job:
+    """Record that the applicant applied to this job, here or elsewhere."""
+    job = _require(db, job_id)
+    if job.applied_at is None:
+        now = datetime.now(timezone.utc)
+        # An application already prepared for this job is the one submitted.
+        open_ones = [a for a in job.applications if a.status in ("draft", "generated", "approved")]
+        application = max(open_ones, key=lambda a: a.updated_at) if open_ones else Application(job_id=job.id)
+        application.status = "submitted"
+        application.submitted_at = now
+        db.add(application)
+        db.flush()
+        db.add(
+            ApplicationEvent(
+                application_id=application.id, event_type="submitted", event_time=now, source="user"
+            )
+        )
+        db.commit()
+        db.refresh(job)
+    return job
+
+
+@router.post("/{job_id}/unmark-applied", response_model=JobRead)
+def unmark_applied(job_id: str, db: Session = Depends(get_db)) -> Job:
+    """Undo ``mark-applied`` while nothing has happened to the application since."""
+    job = _require(db, job_id)
+    for application in job.applications:
+        if application.submitted_at is None:
+            continue
+        if application.status != "submitted":
+            raise HTTPException(
+                status_code=409,
+                detail="This application has moved on since it was submitted. Change it on its own page.",
+            )
+        application.status = "approved" if application.resume_version_id else "draft"
+        application.submitted_at = None
+    db.commit()
+    db.refresh(job)
+    return job
+
+
+class PostingAnswer(BaseModel):
+    """What a job's site answered the applicant's browser for its posting."""
+
+    status: int
+    has_posting: bool = False
+    can_apply: Optional[bool] = None
+
+
+@router.get("/browser-check/postings")
+def postings_for_browser(db: Session = Depends(get_db)) -> list[dict]:
+    """The postings only a browser can ask about: where to ask for each."""
+    jobs = db.query(Job).order_by(Job.created_at.desc()).all()
+    return [
+        {
+            "job_id": job.id,
+            "title": job.title,
+            "url": posting_check.api_url(job.external_url, job.external_job_id, job.source_platform),
+        }
+        for job in jobs
+        if job.applied_at is None and _needs_browser(job)
+    ]
+
+
+@router.post("/{job_id}/posting-answer", response_model=JobRead)
+def posting_answer(job_id: str, body: PostingAnswer, db: Session = Depends(get_db)) -> Job:
+    job = _require(db, job_id)
+    _checked(job, posting_check.from_browser(body.status, body.has_posting, body.can_apply))
+    db.commit()
     db.refresh(job)
     return job

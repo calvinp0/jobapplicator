@@ -1,4 +1,4 @@
-"""Fetch public job boards from Greenhouse, Lever, Ashby and Comeet.
+"""Fetch public job boards from Greenhouse, Lever, Ashby, Comeet and Workday.
 
 ``fetch_postings(provider, board_token, *, api_token=None, opener=None,
 timeout=20)`` makes the list request(s) for one company board and returns a
@@ -132,6 +132,40 @@ Comeet
   shown. The uid on the page must equal the requested one, and the token must
   sit next to it.
 
+Workday
+-------
+* Documentation: none is published. The endpoints are the ones a Workday
+  careers page calls itself; the request shape was checked against two
+  open-source readers of them (eosphor/ats-jobs-mcp and amikai/openings-mcp).
+* ``board_token``: ``<tenant>.<wdN>.myworkdayjobs.com/<site>``, for example
+  ``acme.wd5.myworkdayjobs.com/External``.
+* List endpoint: ``POST https://{host}/wday/cxs/{tenant}/{site}/jobs`` with
+  ``{"appliedFacets": {...}, "limit": 20, "offset": n, "searchText": "..."}``.
+  20 is the largest page Workday serves.
+* A large employer lists thousands of postings, so the list is narrowed on
+  the site: ``locations`` are matched (substring, any case) against the
+  labels of the site's location filters and the filter with the most matches
+  is applied; each of ``keywords`` is then one site search. With locations
+  given and none matching a filter, nothing is listed. At most
+  ``WORKDAY_MAX_LIST_REQUESTS`` list requests are made per fetch.
+* One list response carries descriptions: no. ``description_text`` is ``""``
+  and ``BoardFetchResult.describe`` reads one posting's description
+  (``GET .../wday/cxs/{tenant}/{site}{externalPath}``). The caller calls it
+  only for a posting it is about to file. This is the one per-posting request
+  in the module.
+* ``external_job_id``: the requisition id, the first of ``bulletFields`` (for
+  example ``JR2029070``), without a prefix: it is what the posting's own URL
+  ends with and what the application form is matched by.
+* ``title``: ``title``. ``location``: ``locationsText``; when the matched
+  location is not in that text ("2 Locations"), the matched filter labels are
+  added in brackets. ``remote``: GAP, ``None``.
+* ``url``: ``https://{host}/{site}{externalPath}``.
+* ``posted_at``: from the ``postedOn`` label ("Posted Today", "Posted 3 Days
+  Ago"); ``None`` for "Posted 30+ Days Ago" or any other text.
+* Pacing: requests go one at a time with ``WORKDAY_PAUSE_SECONDS`` between
+  them. Workday answers a burst with a security check (HTTP 429), which is
+  ``rate_limited``; no request follows one.
+
 Not handled: other host variants of the vendors' boards (for example a
 regional Lever host or a newer Greenhouse board host). Only the endpoints
 above are used.
@@ -139,7 +173,8 @@ above are used.
 Transport rules
 ===============
 
-* One ``GET`` per board, never a per-posting request. ``User-Agent`` is
+* One ``GET`` per board, never a per-posting request (Workday differs, see
+  its section). ``User-Agent`` is
   ``jobapply-local/1``; no cookies, no ``Authorization`` header, nothing
   personal. The board token is percent-encoded as a single path segment on a
   fixed https host, so a hostile token cannot change the host or the path.
@@ -168,17 +203,19 @@ longer than 256. Items of a jobs list that are not objects are left out.
 
 from __future__ import annotations
 
+import dataclasses
 import html
 import http.client
 import json
 import re
+import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from html.parser import HTMLParser
 from typing import Any, Callable, Optional
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote, urlsplit, urlencode
 
 from .url_canonicalizer import canonicalize_job_url
 
@@ -217,6 +254,9 @@ class BoardFetchResult:
     postings: list[NormalizedPosting] = field(default_factory=list)
     error: Optional[str] = None
     error_kind: Optional[str] = None
+    # Set when the list carries no descriptions (Workday): reads one posting's
+    # description, ``""`` when it cannot. Costs one request per call.
+    describe: Optional[Callable[[NormalizedPosting], str]] = None
 
 
 def _ok(postings: list[NormalizedPosting]) -> BoardFetchResult:
@@ -461,18 +501,27 @@ def _get_bytes(
     accept: str,
     status_failure: Callable[[int], BoardFetchResult] = _status_failure,
     quiet: bool = False,
+    json_body: Any = None,
 ) -> tuple[Optional[bytes], Optional[BoardFetchResult]]:
     """Return ``(body, None)`` on success or ``(None, failure_result)``.
+
+    With ``json_body`` the request is a ``POST`` of that value as JSON.
 
     ``quiet`` is for a URL that carries a credential: no failure text then
     contains an exception message, only its type, and an unexpected exception
     becomes ``unavailable`` instead of propagating.
     """
     try:
+        headers = {"User-Agent": USER_AGENT, "Accept": accept}
+        data = None
+        if json_body is not None:
+            data = json.dumps(json_body).encode("utf-8")
+            headers["Content-Type"] = "application/json"
         request = urllib.request.Request(
             url,
-            method="GET",
-            headers={"User-Agent": USER_AGENT, "Accept": accept},
+            data=data,
+            method="GET" if data is None else "POST",
+            headers=headers,
         )
         with opener.open(request, timeout=timeout) as response:
             status = getattr(response, "status", None)
@@ -873,13 +922,417 @@ def lookup_comeet_company(
     return _read_hosted_page(html.unescape(body.decode("utf-8", errors="replace")), uid)
 
 
+# ---------------------------------------------------------------------------
+# Workday
+# ---------------------------------------------------------------------------
+
+WORKDAY_PAGE_SIZE = 20
+WORKDAY_MAX_LIST_REQUESTS = 40
+WORKDAY_PAUSE_SECONDS = 1.0
+_WORKDAY_TOKEN = re.compile(r"^([a-z0-9-]{1,63})\.(wd\d{1,3})\.myworkdayjobs\.com/([A-Za-z0-9_-]{1,128})$")
+_WORKDAY_PATH = re.compile(r"^/job(/[^/?#\\]+)+$")
+_WORKDAY_POSTED = re.compile(r"^posted\s+(today|yesterday|(\d+)\s+days?\s+ago)$", re.IGNORECASE)
+_WORKDAY_MAX_LABELS = 3
+
+
+def normalize_workday_token(value: Any) -> str:
+    """``<tenant>.<wdN>.myworkdayjobs.com/<site>``, host in lower case."""
+    text = value.strip() if isinstance(value, str) else ""
+    host, _, site = text.partition("/")
+    token = f"{host.lower()}/{site}"
+    if not _WORKDAY_TOKEN.match(token):
+        raise ValueError(
+            "a Workday board is <tenant>.<wdN>.myworkdayjobs.com/<site>, "
+            "for example acme.wd5.myworkdayjobs.com/External"
+        )
+    return token
+
+
+def _workday_bases(token: str) -> tuple[str, str]:
+    """``(public site address, data address)`` for a validated token."""
+    host, _, site = token.partition("/")
+    tenant = host.split(".")[0]
+    return f"https://{host}/{site}", f"https://{host}/wday/cxs/{tenant}/{site}"
+
+
+def _is_place_filter(name: str) -> bool:
+    """True for a site filter that is about where the job is.
+
+    Sites name it differently: ``locations``, ``locationMainGroup``,
+    ``Location_Country``, ``Country``, or a long generated name that ends in
+    ``..._Country_from_Job_Posting_Location_Extended``.
+    """
+    lowered = name.lower()
+    return "location" in lowered or "country" in lowered
+
+
+def _workday_location_facets(facets: Any, wanted: list[str]) -> tuple[Optional[str], list[str], list[str]]:
+    """``(filter name, value ids, labels)`` of the location filter matching most."""
+    hits: dict[str, list[tuple[str, str]]] = {}
+
+    def walk(node: Any, depth: int) -> None:
+        if not isinstance(node, dict) or depth > 4:
+            return
+        name = node.get("facetParameter")
+        for value in node.get("values") or []:
+            if not isinstance(value, dict):
+                continue
+            if isinstance(value.get("values"), list):
+                walk(value, depth + 1)
+                continue
+            label, ident = value.get("descriptor"), value.get("id")
+            if (
+                isinstance(name, str)
+                and _is_place_filter(name)
+                and isinstance(label, str)
+                and isinstance(ident, str)
+                and any(w in label.lower() for w in wanted)
+            ):
+                hits.setdefault(name, []).append((ident, label))
+
+    for facet in facets if isinstance(facets, list) else []:
+        walk(facet, 0)
+    if not hits:
+        return None, [], []
+    name = max(hits, key=lambda key: len(hits[key]))
+    return name, [ident for ident, _ in hits[name]], [label for _, label in hits[name]]
+
+
+def _workday_posted(label: Any, now: datetime) -> Optional[datetime]:
+    match = _WORKDAY_POSTED.match(label.strip()) if isinstance(label, str) else None
+    if match is None:
+        return None
+    word = match.group(1).lower()
+    days = 0 if word == "today" else 1 if word == "yesterday" else int(match.group(2))
+    day = (now - timedelta(days=days)).astimezone(timezone.utc)
+    return day.replace(hour=0, minute=0, second=0, microsecond=0)
+
+
+def _workday_posting(
+    job: dict, site_url: str, wanted: list[str], labels: list[str], now: datetime
+) -> Optional[NormalizedPosting]:
+    path = job.get("externalPath")
+    bullets = job.get("bulletFields")
+    raw_id = _clean_str(bullets[0]) if isinstance(bullets, list) and bullets else None
+    title = _clean_str(job.get("title"))
+    if not isinstance(path, str) or not _WORKDAY_PATH.match(path) or ".." in path:
+        return None
+    url = _usable_url(site_url + path)
+    if raw_id is None or title is None or url is None or len(raw_id) > MAX_EXTERNAL_ID_LENGTH:
+        return None
+    location = _clean_str(job.get("locationsText"))
+    if labels and not any(w in (location or "").lower() for w in wanted):
+        # "2 Locations": say which wanted location the site matched it by.
+        matched = ", ".join(labels[:_WORKDAY_MAX_LABELS])
+        location = f"{location} ({matched})" if location else matched
+    return NormalizedPosting(
+        provider="workday",
+        external_job_id=raw_id,
+        title=title,
+        company_name=None,
+        location=location,
+        remote=None,
+        url=url,
+        canonical_url=canonicalize_job_url(url).canonical_url,
+        description_text="",
+        posted_at=_workday_posted(job.get("postedOn"), now),
+    )
+
+
+def _fetch_workday(
+    token: str,
+    opener,
+    timeout: float,
+    locations: Optional[list[str]],
+    keywords: Optional[list[str]],
+    sleep: Callable[[float], None],
+) -> BoardFetchResult:
+    site_url, api = _workday_bases(token)
+    wanted = [w.strip().lower() for w in locations or [] if isinstance(w, str) and w.strip()]
+    searches = [k.strip() for k in keywords or [] if isinstance(k, str) and k.strip()] or [""]
+    now = datetime.now(timezone.utc)
+    # One budget for the whole fetch, the description requests included only
+    # in the pause: every request after the first waits first.
+    state = {"requests": 0, "stopped": False}
+
+    def ask(url: str, body: Any = None) -> tuple[Any, Optional[BoardFetchResult]]:
+        if state["requests"]:
+            sleep(WORKDAY_PAUSE_SECONDS)
+        state["requests"] += 1
+        payload, failure = _decode_json(
+            *_get_bytes(url, opener, timeout, accept="application/json", json_body=body)
+        )
+        if failure is not None and failure.error_kind == ERROR_RATE_LIMITED:
+            state["stopped"] = True
+        return payload, failure
+
+    def page(applied: dict, text: str, offset: int):
+        return ask(
+            f"{api}/jobs",
+            {"appliedFacets": applied, "limit": WORKDAY_PAGE_SIZE, "offset": offset, "searchText": text},
+        )
+
+    applied: dict[str, list[str]] = {}
+    labels: list[str] = []
+    first: Any = None
+    if wanted:
+        probe, failure = page({}, "", 0)
+        if failure is not None:
+            return failure
+        if not isinstance(probe, dict):
+            return _fail(ERROR_BAD_PAYLOAD, "unexpected workday response shape")
+        name, ids, labels = _workday_location_facets(probe.get("facets"), wanted)
+        if name is None:
+            # None of the wanted places is one this employer lists jobs in.
+            return _ok([])
+        applied = {name: ids}
+    found: dict[str, NormalizedPosting] = {}
+    list_requests = 1 if wanted else 0
+    for text in searches:
+        offset = 0
+        total: Optional[int] = None
+        while list_requests < WORKDAY_MAX_LIST_REQUESTS:
+            payload, failure = page(applied, text, offset)
+            list_requests += 1
+            if failure is not None:
+                # What was already listed is lost with the failure: a partial
+                # list would read as "these are all the jobs".
+                return failure
+            jobs = payload.get("jobPostings") if isinstance(payload, dict) else None
+            if not isinstance(jobs, list):
+                return _fail(ERROR_BAD_PAYLOAD, "unexpected workday response shape")
+            if total is None and isinstance(payload.get("total"), int):
+                total = payload["total"]  # only the first page is sure to carry it
+            for job in jobs:
+                posting = _workday_posting(job, site_url, wanted, labels, now) if isinstance(job, dict) else None
+                if posting is not None:
+                    found.setdefault(posting.external_job_id, posting)
+            offset += WORKDAY_PAGE_SIZE
+            if not jobs or len(jobs) < WORKDAY_PAGE_SIZE or (total is not None and offset >= total):
+                break
+
+    def describe(posting: NormalizedPosting) -> str:
+        path = posting.url[len(site_url):]
+        if state["stopped"] or not posting.url.startswith(site_url) or not _WORKDAY_PATH.match(path):
+            return ""
+        payload, failure = ask(api + quote(path, safe="/"))
+        info = payload.get("jobPostingInfo") if failure is None and isinstance(payload, dict) else None
+        return _html_or_plain(info.get("jobDescription"), None) if isinstance(info, dict) else ""
+
+    result = _ok(list(found.values()))
+    result.describe = describe
+    return result
+
+
+ERROR_NEEDS_BROWSER = "needs_browser"
+WORKDAY_NEEDS_BROWSER = (
+    "Workday turns programs away. Scan Workday companies from the browser "
+    "extension (its popup has the button)."
+)
+
+
+def workday_site(token: str) -> tuple[str, str]:
+    """``(public site address, data address)`` of a Workday source."""
+    return _workday_bases(normalize_workday_token(token))
+
+
+def workday_postings_from_browser(
+    token: str,
+    jobs: Any,
+    *,
+    locations: Optional[list[str]] = None,
+    labels: Optional[list[str]] = None,
+    now: Optional[datetime] = None,
+) -> list[NormalizedPosting]:
+    """Postings a browser read from a Workday site, as this module's own.
+
+    ``jobs`` are the site's list items (``title``, ``externalPath``,
+    ``locationsText``, ``postedOn``, ``bulletFields``), each with the
+    ``description`` the browser read for it. Nothing here is trusted: every
+    item goes through the same checks as one this module fetched itself.
+    """
+    site_url, _ = workday_site(token)
+    wanted = [w.strip().lower() for w in locations or [] if isinstance(w, str) and w.strip()]
+    clean_labels = [l for l in labels or [] if isinstance(l, str)][:50]
+    moment = now or datetime.now(timezone.utc)
+    found: dict[str, NormalizedPosting] = {}
+    for job in jobs if isinstance(jobs, list) else []:
+        if not isinstance(job, dict):
+            continue
+        posting = _workday_posting(job, site_url, wanted, clean_labels, moment)
+        if posting is None:
+            continue
+        description = job.get("description")
+        text = _html_or_plain(description, None) if isinstance(description, str) else ""
+        found.setdefault(posting.external_job_id, dataclasses.replace(posting, description_text=text))
+    return list(found.values())
+
+
+# ---- Eightfold (employer-branded careers sites: Microsoft, NVIDIA, ...) ----
+#
+# The site's own search feed, the one its careers page reads:
+#   GET https://<host>/api/pcsx/search?domain=<domain>&query=&location=&start=
+#   GET https://<host>/api/pcsx/position_details?position_id=<id>&domain=<domain>
+# Ten postings a page, no descriptions in the list. ``board_token`` is
+# ``<host>/<domain>``, for example ``apply.careers.microsoft.com/microsoft.com``.
+
+EIGHTFOLD_PAGE_SIZE = 10
+EIGHTFOLD_MAX_LIST_REQUESTS = 40
+EIGHTFOLD_PAUSE_SECONDS = 1.0
+_EIGHTFOLD_TOKEN = re.compile(
+    r"^((?:[a-z0-9-]{1,63}\.){1,5}[a-z]{2,24})/((?:[a-z0-9-]{1,63}\.){1,4}[a-z]{2,24})$"
+)
+# Careers sites known to be Eightfold, and the ``domain`` each one expects.
+EIGHTFOLD_SITES = {
+    "apply.careers.microsoft.com": "microsoft.com",
+    "jobs.nvidia.com": "nvidia.com",
+}
+
+
+def normalize_eightfold_token(value: Any) -> str:
+    """``<host>/<domain>`` in lower case."""
+    token = value.strip().lower() if isinstance(value, str) else ""
+    if not _EIGHTFOLD_TOKEN.match(token):
+        raise ValueError(
+            "an Eightfold careers site is <host>/<domain>, for example "
+            "apply.careers.microsoft.com/microsoft.com"
+        )
+    return token
+
+
+def _eightfold_posting(job: dict, host: str, domain: str) -> Optional[NormalizedPosting]:
+    position = job.get("id")
+    if isinstance(position, bool) or not isinstance(position, (int, str)) or not re.fullmatch(r"\d{1,24}", str(position)):
+        return None
+    title = _clean_str(job.get("name"))
+    raw_id = _clean_str(job.get("displayJobId")) or _clean_str(job.get("atsJobId")) or str(position)
+    url = _usable_url(f"https://{host}/careers?pid={position}&domain={domain}")
+    if title is None or url is None or len(raw_id) > MAX_EXTERNAL_ID_LENGTH:
+        return None
+    places = job.get("locations")
+    location = "; ".join(p.strip() for p in places if isinstance(p, str) and p.strip()) if isinstance(places, list) else ""
+    stamp = job.get("postedTs")
+    posted = None
+    if isinstance(stamp, (int, float)) and not isinstance(stamp, bool) and 0 < stamp < 4_102_444_800:
+        posted = datetime.fromtimestamp(stamp, tz=timezone.utc)
+    return NormalizedPosting(
+        provider="eightfold",
+        external_job_id=raw_id,
+        title=title,
+        company_name=None,
+        location=location or None,
+        remote=None,
+        url=url,
+        canonical_url=canonicalize_job_url(url).canonical_url,
+        description_text="",
+        posted_at=posted,
+    )
+
+
+def _fetch_eightfold(
+    token: str,
+    opener,
+    timeout: float,
+    locations: Optional[list[str]],
+    keywords: Optional[list[str]],
+    sleep: Callable[[float], None],
+) -> BoardFetchResult:
+    host, _, domain = token.partition("/")
+    base = f"https://{host}/api/pcsx"
+    places = [w.strip() for w in locations or [] if isinstance(w, str) and w.strip()]
+    searches = [k.strip() for k in keywords or [] if isinstance(k, str) and k.strip()] or [""]
+    state = {"requests": 0, "stopped": False}
+
+    def ask(path: str, params: dict) -> tuple[Any, Optional[BoardFetchResult]]:
+        if state["requests"]:
+            sleep(EIGHTFOLD_PAUSE_SECONDS)
+        state["requests"] += 1
+        payload, failure = _decode_json(
+            *_get_bytes(f"{base}/{path}?{urlencode(params)}", opener, timeout, accept="application/json")
+        )
+        if failure is not None and failure.error_kind == ERROR_RATE_LIMITED:
+            state["stopped"] = True
+        if failure is None:
+            payload = payload.get("data") if isinstance(payload, dict) and isinstance(payload.get("data"), dict) else payload
+        return payload, failure
+
+    def page(text: str, place: str, start: int):
+        return ask("search", {"domain": domain, "query": text, "location": place, "start": start})
+
+    def count_of(payload: Any) -> Optional[int]:
+        value = payload.get("count") if isinstance(payload, dict) else None
+        return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+    list_requests = 0
+    place = ""
+    if places:
+        # The wanted place the site lists most jobs under (the country, as a
+        # rule) is the one searched: its results hold the cities' too.
+        best = 0
+        for candidate in places:
+            if list_requests >= EIGHTFOLD_MAX_LIST_REQUESTS // 2:
+                break
+            payload, failure = page("", candidate, 0)
+            list_requests += 1
+            if failure is not None:
+                return failure
+            if not isinstance(payload, dict) or not isinstance(payload.get("positions"), list):
+                return _fail(ERROR_BAD_PAYLOAD, "unexpected eightfold response shape")
+            shown = [p for p in payload["positions"] if isinstance(p, dict)]
+            named = sum(candidate.lower() in " ".join(map(str, p.get("locations") or [])).lower() for p in shown)
+            if named * 2 < len(shown) or not shown:
+                # The site did not know the place ("worldwide") and answered
+                # with jobs from anywhere.
+                continue
+            found_here = count_of(payload) or len(shown)
+            if found_here > best:
+                best, place = found_here, candidate
+        if not best:
+            return _ok([])
+    found: dict[str, NormalizedPosting] = {}
+    position_ids: dict[str, str] = {}
+    for text in searches:
+        start = 0
+        total: Optional[int] = None
+        while list_requests < EIGHTFOLD_MAX_LIST_REQUESTS:
+            payload, failure = page(text, place, start)
+            list_requests += 1
+            if failure is not None:
+                return failure
+            jobs = payload.get("positions") if isinstance(payload, dict) else None
+            if not isinstance(jobs, list):
+                return _fail(ERROR_BAD_PAYLOAD, "unexpected eightfold response shape")
+            if total is None:
+                total = count_of(payload)
+            for job in jobs:
+                posting = _eightfold_posting(job, host, domain) if isinstance(job, dict) else None
+                if posting is not None and posting.external_job_id not in found:
+                    found[posting.external_job_id] = posting
+                    position_ids[posting.external_job_id] = str(job["id"])
+            start += EIGHTFOLD_PAGE_SIZE
+            if len(jobs) < EIGHTFOLD_PAGE_SIZE or (total is not None and start >= total):
+                break
+
+    def describe(posting: NormalizedPosting) -> str:
+        position = position_ids.get(posting.external_job_id)
+        if state["stopped"] or position is None:
+            return ""
+        payload, failure = ask("position_details", {"position_id": position, "domain": domain, "hl": "en"})
+        text = payload.get("jobDescription") if failure is None and isinstance(payload, dict) else None
+        return _html_or_plain(text, None) if isinstance(text, str) else ""
+
+    result = _ok(list(found.values()))
+    result.describe = describe
+    return result
+
+
 # provider -> (list URL builder, jobs extractor, per-job mapper)
 _FETCHERS: dict[str, tuple[Callable, Callable, Callable]] = {
     "greenhouse": (_greenhouse_url, _jobs_key_list, _greenhouse_posting),
     "lever": (_lever_url, _lever_jobs, _lever_posting),
     "ashby": (_ashby_url, _jobs_key_list, _ashby_posting),
 }
-PROVIDERS = (*_FETCHERS, "comeet")
+PROVIDERS = (*_FETCHERS, "comeet", "workday", "eightfold")
 
 
 def fetch_postings(
@@ -889,11 +1342,17 @@ def fetch_postings(
     api_token: Optional[str] = None,
     opener=None,
     timeout: float = 20,
+    locations: Optional[list[str]] = None,
+    keywords: Optional[list[str]] = None,
+    sleep: Callable[[float], None] = time.sleep,
 ) -> BoardFetchResult:
     """Fetch and normalize one company board. See the module docstring.
 
     ``api_token`` is the Comeet token; it is required for ``comeet`` and
-    rejected for every other provider.
+    rejected for every other provider. ``locations`` and ``keywords`` narrow a
+    Workday list on the site and are ignored by the other providers, whose
+    one response is the whole board. ``sleep`` is the pause between Workday
+    requests.
     """
     if not isinstance(provider, str) or provider not in PROVIDERS:
         raise ValueError(f"unsupported provider {provider!r}; expected one of {PROVIDERS}")
@@ -908,6 +1367,16 @@ def fetch_postings(
         return _fetch_comeet(uid, comeet_token, opener, timeout)
     if api_token is not None:
         raise ValueError(f"api_token is not used by the {provider} provider")
+    if provider == "workday":
+        workday_token = normalize_workday_token(token)
+        if opener is None:
+            opener = _default_opener()
+        return _fetch_workday(workday_token, opener, timeout, locations, keywords, sleep)
+    if provider == "eightfold":
+        eightfold_token = normalize_eightfold_token(token)
+        if opener is None:
+            opener = _default_opener()
+        return _fetch_eightfold(eightfold_token, opener, timeout, locations, keywords, sleep)
     build_url, extract_jobs, to_posting = _FETCHERS[provider]
     if opener is None:
         opener = _default_opener()

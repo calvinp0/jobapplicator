@@ -10,6 +10,7 @@ const dist = resolve(root, "dist");
 const SHARED_ENTRIES = [
   "src/background.js",
   "src/content.js",
+  "src/application_fill.js",
   "src/popup.js",
   "src/options.js",
 ];

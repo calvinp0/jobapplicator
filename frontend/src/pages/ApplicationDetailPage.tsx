@@ -354,7 +354,7 @@ export function ApplicationDetailPage() {
       {version && version.claude_run_id && version.docx_path ? (
         <ResumeDownloadActions
           runId={version.claude_run_id}
-          docxLabel="Download resume"
+          pdfLabel="Download resume"
         />
       ) : null}
 

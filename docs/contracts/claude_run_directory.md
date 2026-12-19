@@ -138,9 +138,20 @@ The captured job description and structured job metadata.
 
 ### `master_resume.md`
 
-The baseline resume selected for this application.
+The primary content source for this application.
 
-This is the main source for existing resume content, dates, roles, education, publications, and formatting expectations.
+Normally this is the resume content file (`resume_content.md`, ADR-015): a
+pool of approved wording per role, larger than any one resume, which the
+tailoring picks from. It has no header and no education section. A finished
+master resume named explicitly at run creation is staged here in the same
+way.
+
+### `resume_fixed_facts.json`
+
+Present when the application profile has a `resume` block. The header and
+the education entries every resume carries. The worker writes them over
+`output/tailored_resume.json` before rendering, so the model cannot change
+them.
 
 ### `evidence_bank.md`
 
@@ -401,9 +412,9 @@ input/original_resume.docx
 
 When present, the backend extracts visible text and basic structure to
 `input/master_resume_extracted.md` *before* the Claude Code subprocess
-launches. The runtime prompt instructs Claude to treat the DOCX as the
-formatting/layout source and the extracted markdown as the reliable
-evidence source for claims.
+launches. The runtime prompt treats the extracted markdown as the reliable
+source for claims. The DOCX is a reference only: layout is owned by the
+renderer, which does not read it.
 
 If extraction fails, the backend writes
 `input/master_resume_extraction_error.md` (recording the DOCX path and

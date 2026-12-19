@@ -36,6 +36,7 @@ from .run_directory import default_candidate_context_root
 # ``output/<name>`` inside a run directory; the allow-list is what keeps a
 # user-supplied ``artifact_name`` from being used to read arbitrary files.
 DOWNLOADABLE_ARTIFACTS: tuple[str, ...] = (
+    "tailored_resume.pdf",
     "tailored_resume.docx",
     "tailored_resume.md",
     "claim_audit.md",
@@ -49,6 +50,9 @@ DOWNLOADABLE_ARTIFACTS: tuple[str, ...] = (
 # human-readable filename on export; the rest keep their stable names so a
 # folder of exports stays self-describing.
 RESUME_DOCX_ARTIFACT = "tailored_resume.docx"
+RESUME_PDF_ARTIFACT = "tailored_resume.pdf"
+# The resume itself, in both forms: these get the human-readable file name.
+RESUME_ARTIFACTS = (RESUME_PDF_ARTIFACT, RESUME_DOCX_ARTIFACT)
 
 OUTPUT_DIRNAME = "output"
 
@@ -57,6 +61,7 @@ _DOCX_MEDIA_TYPE = (
 )
 _MEDIA_TYPES = {
     ".docx": _DOCX_MEDIA_TYPE,
+    ".pdf": "application/pdf",
     ".md": "text/markdown; charset=utf-8",
 }
 
@@ -185,6 +190,18 @@ def build_resume_export_filename(
     return f"{stem}{_normalize_ext(ext)}"
 
 
+def resume_file_name(candidate_name: Optional[str], ext: str) -> str:
+    """The name the resume itself carries: ``Sam_Example_Resume.pdf``.
+
+    This is the name an employer sees on an upload, so it says whose resume
+    it is and nothing about the job it was written for. Which job a copy
+    belongs to is said by the export folder it sits in. Without a candidate
+    name it is ``Resume.pdf``.
+    """
+    candidate = _sanitize_component(candidate_name or "")
+    return f"{candidate + '_' if candidate else ''}Resume{_normalize_ext(ext)}"
+
+
 def build_export_dir_name(
     company: Optional[str],
     job_title: Optional[str],
@@ -232,17 +249,15 @@ def download_filename_for(
 ) -> str:
     """Human-readable download name for any allowed artifact.
 
-    The DOCX gets the full resume filename; every other artifact keeps its
+    The resume itself (PDF and DOCX) is ``<Candidate>_Resume``, see
+    :func:`resume_file_name`; every other artifact keeps its
     stable basename but is prefixed with the same descriptive stem so a pile
     of downloads stays attributable, e.g.
     ``Calvin_example__Acme__SDE__2026-05-27__claim_audit.md``.
     """
     ext = Path(artifact_name).suffix
-    if artifact_name == RESUME_DOCX_ARTIFACT:
-        return build_resume_export_filename(
-            candidate_name, company, job_title, created_at, run_id, ext,
-            job_ref=job_ref,
-        )
+    if artifact_name in RESUME_ARTIFACTS:
+        return resume_file_name(candidate_name, ext)
     stem = build_resume_export_filename(
         candidate_name, company, job_title, created_at, run_id, "",
         job_ref=job_ref,
@@ -408,11 +423,8 @@ def export_run(
             continue
         if not source.is_file():
             continue
-        if artifact == RESUME_DOCX_ARTIFACT:
-            dest_name = build_resume_export_filename(
-                candidate_name, company, job_title, created_at, run_id, ".docx",
-                job_ref=job_ref,
-            )
+        if artifact in RESUME_ARTIFACTS:
+            dest_name = resume_file_name(candidate_name, Path(artifact).suffix)
         else:
             dest_name = artifact
         available.append((dest_name, source, project_relative_path(source)))

@@ -85,7 +85,7 @@ def test_download_resume_returns_attachment_with_readable_name(
     assert "attachment" in disposition.lower()
     # Human-readable, not the internal artifact name.
     assert "tailored_resume.docx" not in disposition
-    assert "Maya_Lindqvist__Example_Aero_Labs" in disposition
+    assert 'filename="Maya_Lindqvist_Resume.docx"' in disposition
     assert disposition.endswith('.docx"') or disposition.endswith(".docx")
     assert (
         resp.headers["content-type"]
@@ -137,11 +137,7 @@ def test_export_creates_folder_and_copies_artifacts(client, tmp_path, monkeypatc
     # The export folder is date-led: <YYYY-MM-DD>__Company__Job__<run>.
     assert folder.name.split("__")[0].count("-") == 2
 
-    docx_name = (
-        "Maya_Lindqvist__Example_Aero_Labs__"
-        "Scientific_Machine_Learning_Engineer"
-    )
-    docx = [p for p in folder.iterdir() if p.name.startswith(docx_name)]
+    docx = [p for p in folder.iterdir() if p.name == "Maya_Lindqvist_Resume.docx"]
     assert docx, list(folder.iterdir())
     assert (folder / "tailored_resume.md").is_file()
     assert (folder / "claim_audit.md").is_file()

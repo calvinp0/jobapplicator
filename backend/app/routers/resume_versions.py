@@ -8,6 +8,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
+from .. import tailoring_defaults
 from .. import run_background
 from ..db import get_db
 from ..evidence_source_discovery import (
@@ -521,6 +522,12 @@ def create_revision_feedback(
         master_resume, master_resume_docx_path = _resolve_master_resume(
             source_version.master_resume_id
         )
+    if master_resume is None:
+        # The draft's own source is gone (an archived master resume, say):
+        # revise against the resume content file.
+        default = tailoring_defaults.default_master_resume()
+        if default is not None:
+            master_resume, master_resume_docx_path = _resolve_master_resume(default.id)
     if master_resume is None:
         raise HTTPException(
             status_code=422,

@@ -5,6 +5,7 @@ from typing import Optional
 from urllib.parse import unquote, urlsplit
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Response, status
+from pydantic import BaseModel, Field
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -17,7 +18,7 @@ from ..discovery import (
     run_discovery,
 )
 from ..discovery_settings import get_discovery_filters, set_discovery_filters
-from ..models import DiscoveryRun, DiscoverySource
+from ..models import DiscoveryRun, DiscoverySource, Job, JobCapture
 from ..schemas import (
     DiscoveryFilters,
     DiscoveryImportRequest,
@@ -38,12 +39,16 @@ _BOARD_HOSTS = {
     "jobs.ashbyhq.com": "ashby",
 }
 
+_WORKDAY_LOCALE = re.compile(r"^[a-z]{2}(-[A-Za-z]{2})?$")
+
 _UNSUPPORTED_URL_MESSAGE = (
     "Unsupported board URL; supported providers: greenhouse "
     "(https://boards.greenhouse.io/<board_token>), lever "
     "(https://jobs.lever.co/<board_token>), ashby "
-    "(https://jobs.ashbyhq.com/<board_token>) and comeet "
-    "(https://www.comeet.com/jobs/<slug>/<company_uid>)"
+    "(https://jobs.ashbyhq.com/<board_token>), comeet "
+    "(https://www.comeet.com/jobs/<slug>/<company_uid>) and workday "
+    "(https://<tenant>.<wdN>.myworkdayjobs.com/<site>); also the careers sites "
+    "apply.careers.microsoft.com and jobs.nvidia.com"
 )
 
 # Hosts of Comeet's hosted pages. A bare comeet.com is read as www.comeet.com.
@@ -67,6 +72,19 @@ def parse_board_url(url: str) -> tuple[str, str]:
         host = (parts.hostname or "").lower()
     except ValueError as exc:
         raise ValueError(_UNSUPPORTED_URL_MESSAGE) from exc
+    if parts.scheme.lower() == "https" and host.endswith(".myworkdayjobs.com"):
+        # The site is the first path part after an optional locale ("en-US").
+        names = [unquote(seg) for seg in parts.path.split("/") if seg]
+        if names and _WORKDAY_LOCALE.match(names[0]):
+            names = names[1:]
+        try:
+            return "workday", job_boards.normalize_workday_token(f"{host}/{names[0] if names else ''}")
+        except ValueError as exc:
+            raise ValueError(f"Unsupported Workday URL: {exc}") from exc
+    if parts.scheme.lower() == "https" and host in job_boards.EIGHTFOLD_SITES:
+        return "eightfold", job_boards.normalize_eightfold_token(
+            f"{host}/{job_boards.EIGHTFOLD_SITES[host]}"
+        )
     provider = _BOARD_HOSTS.get(host)
     if parts.scheme.lower() not in ("http", "https") or provider is None:
         raise ValueError(_UNSUPPORTED_URL_MESSAGE)
@@ -247,6 +265,11 @@ def create_source(
                 provider, board_token = parse_board_url(payload.board_url)
             except ValueError as exc:
                 raise _unprocessable(str(exc)) from exc
+            if provider == "workday":
+                # "acme.wd5.myworkdayjobs.com/External" is no company name.
+                company_name = company_name or board_token.split(".")[0].capitalize()
+            elif provider == "eightfold":
+                company_name = company_name or board_token.split("/")[1].split(".")[0].capitalize()
             company_name = company_name or board_token
     else:
         provider = payload.provider
@@ -265,6 +288,16 @@ def create_source(
                 raise _unprocessable(str(exc)) from exc
         elif payload.api_token is not None:
             raise _unprocessable("api_token is only used for comeet sources")
+        elif provider == "workday":
+            try:
+                board_token = job_boards.normalize_workday_token(board_token)
+            except ValueError as exc:
+                raise _unprocessable(str(exc)) from exc
+        elif provider == "eightfold":
+            try:
+                board_token = job_boards.normalize_eightfold_token(board_token)
+            except ValueError as exc:
+                raise _unprocessable(str(exc)) from exc
 
     # The Comeet URL path already checked before its lookup request.
     if not from_comeet_url and _exists(db, provider, board_token):
@@ -315,6 +348,107 @@ def delete_source(source_id: str, db: Session = Depends(get_db)) -> Response:
     db.delete(source)
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+# ---- Workday, read by the browser extension ----
+#
+# Workday answers the backend with a security check, so the extension reads
+# those sites from the user's own browser and hands the result over here.
+
+BROWSER_SCAN_MAX_JOBS = 200
+BROWSER_SCAN_MAX_DESCRIPTION = 200_000
+
+
+class BrowserScanResult(BaseModel):
+    source_id: str
+    jobs: list[dict] = Field(default_factory=list, max_length=BROWSER_SCAN_MAX_JOBS)
+    labels: list[str] = Field(default_factory=list, max_length=50)
+    # The HTTP status that stopped the browser, when the site turned it away.
+    stopped: Optional[int] = None
+
+
+@router.get("/browser-scan/plan")
+def browser_scan_plan(db: Session = Depends(get_db)) -> dict:
+    """What the extension should read: the enabled Workday sources and the filter.
+
+    ``known_ids`` are postings the app already holds, so the browser does not
+    read their descriptions again.
+    """
+    filters = get_discovery_filters()
+    known = {
+        row[0]
+        for model in (Job, JobCapture)
+        for row in db.query(model.external_job_id)
+        .filter(model.source_platform == "workday", model.external_job_id.isnot(None))
+        .all()
+    }
+    sources = []
+    for source in (
+        db.query(DiscoverySource)
+        .filter(DiscoverySource.provider == "workday", DiscoverySource.enabled.is_(True))
+        .order_by(DiscoverySource.created_at)
+    ):
+        try:
+            site_url, api_url = job_boards.workday_site(source.board_token)
+        except ValueError:
+            continue
+        sources.append(
+            {
+                "id": source.id,
+                "company_name": source.company_name,
+                "site_url": site_url,
+                "api_url": api_url,
+            }
+        )
+    return {
+        "locations": list(filters.locations),
+        "keywords": list(filters.include_keywords),
+        "known_ids": sorted(known),
+        "max_new": filters.max_new_per_run,
+        "sources": sources,
+    }
+
+
+@router.post("/browser-scan/results")
+def browser_scan_results(payload: BrowserScanResult, db: Session = Depends(get_db)) -> dict:
+    """File what the extension read for one Workday source.
+
+    The postings go through the same filter, duplicate check and limit as a
+    scan the backend made itself; they arrive as pending captures.
+    """
+    source = db.get(DiscoverySource, payload.source_id)
+    if source is None or source.provider != "workday":
+        raise HTTPException(status_code=404, detail="workday source not found")
+    filters = get_discovery_filters()
+    jobs = [
+        {**job, "description": str(job.get("description") or "")[:BROWSER_SCAN_MAX_DESCRIPTION]}
+        for job in payload.jobs
+        if isinstance(job, dict)
+    ]
+
+    def canned(provider: str, board_token: str, **_: object):
+        if payload.stopped:
+            return job_boards.BoardFetchResult(
+                ok=False,
+                postings=[],
+                error=f"the site turned the browser away (HTTP {payload.stopped})",
+                error_kind=job_boards.ERROR_RATE_LIMITED,
+            )
+        return job_boards.BoardFetchResult(
+            ok=True,
+            postings=job_boards.workday_postings_from_browser(
+                board_token, jobs, locations=list(filters.locations), labels=payload.labels
+            ),
+            error=None,
+            error_kind=None,
+        )
+
+    try:
+        run = run_discovery(db, source_ids=[source.id], trigger="manual", fetch=canned)
+    except DiscoveryRunInProgress as exc:
+        raise HTTPException(status_code=409, detail="A scan is already running. Try again when it finishes.") from exc
+    results = run.source_results if isinstance(getattr(run, "source_results", None), list) else []
+    return {"run_id": run.id, "status": run.status, "result": results[0] if results else None}
 
 
 @router.get("/filters", response_model=DiscoveryFilters)

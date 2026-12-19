@@ -1280,3 +1280,87 @@ def test_discovered_capture_listed_and_only_confirm_creates_job(
     assert confirm.status_code == 201, confirm.text
     assert count("Job") == 1
     assert confirm.json()["created_from_capture_id"] == cap["id"]
+
+
+# ---------------------------------------------------------------------------
+# Workday: narrowed on the site, described only when filed
+# ---------------------------------------------------------------------------
+
+WORKDAY_TOKEN = "acme.wd5.myworkdayjobs.com/External"
+
+
+def workday_posting(n: int, **overrides) -> NormalizedPosting:
+    url = f"https://acme.wd5.myworkdayjobs.com/External/job/Israel-Yokneam/Engineer-{n}_JR{n:04d}"
+    fields = dict(
+        provider="workday",
+        external_job_id=f"JR{n:04d}",
+        location="Israel, Yokneam",
+        url=url,
+        canonical_url=url,
+        description_text="",
+    )
+    fields.update(overrides)
+    return posting(n, **fields)
+
+
+def test_workday_source_is_narrowed_by_the_filters_and_described_when_filed(discovery_client):
+    set_filters(
+        discovery_client,
+        include_keywords=["python"],
+        exclude_keywords=["manager"],
+        locations=["israel"],
+        max_new_per_run=2,
+    )
+    add_source(provider="workday", token=WORKDAY_TOKEN, name="Acme")
+    # Already a job, the way the extension files it: same site, same requisition id.
+    add_capture(source_platform="workday", external_job_id="JR0001", canonical_url=None)
+    described: list[str] = []
+    asked: list[dict] = []
+
+    def describe(item: NormalizedPosting) -> str:
+        described.append(item.external_job_id)
+        return f"Full text of {item.external_job_id}."
+
+    def fetch(provider, board_token, **kwargs):
+        asked.append(kwargs)
+        return BoardFetchResult(
+            ok=True,
+            postings=[
+                workday_posting(1),
+                workday_posting(2, title="Kernel Engineer"),  # "python" is only in its description
+                workday_posting(3, title="Engineering Manager"),
+                workday_posting(4, location="US, CA, Santa Clara"),
+                workday_posting(5),
+                workday_posting(6),
+            ],
+            describe=describe,
+        )
+
+    result = run(fetch)
+    # The site searched by the keywords and places; they are passed on to it.
+    assert asked == [{"locations": ["israel"], "keywords": ["python"]}]
+    entry = result["results"][0]
+    assert (entry["fetched"], entry["duplicate"], entry["filtered_out"], entry["created"], entry["over_limit"]) == (
+        6, 1, 2, 2, 1,
+    )
+    # One description request per posting filed, none for the rest.
+    assert described == ["JR0002", "JR0005"]
+    filed = captures(source_platform="workday", capture_method="ats_board_poll")
+    assert [(c.external_job_id, c.title, c.company, c.description_text) for c in filed] == [
+        ("JR0002", "Kernel Engineer", "Acme", "Full text of JR0002."),
+        ("JR0005", "Engineer 5", "Acme", "Full text of JR0005."),
+    ]
+
+
+def test_workday_security_check_is_the_sources_error_and_other_sources_go_on(discovery_client):
+    add_source(provider="workday", token=WORKDAY_TOKEN, name="Acme")
+    add_source(token="example-co")
+    fetch = FakeFetch({
+        WORKDAY_TOKEN: failure("rate_limited", "rate limited by the vendor (HTTP 429)"),
+        "example-co": board(posting(1)),
+    })
+    result = run(fetch)
+    assert [(r["provider"], r["error_kind"], r["created"]) for r in result["results"]] == [
+        ("workday", "rate_limited", 0),
+        ("greenhouse", None, 1),
+    ]

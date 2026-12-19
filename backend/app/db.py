@@ -168,6 +168,9 @@ def ensure_runtime_columns() -> None:
         # NULL on pre-existing rows; the model property normalizes to [].
         for col_name, ddl in (
             ("source_url", "ALTER TABLE jobs ADD COLUMN source_url VARCHAR(2048)"),
+            ("posting_state", "ALTER TABLE jobs ADD COLUMN posting_state VARCHAR(16)"),
+            ("posting_note", "ALTER TABLE jobs ADD COLUMN posting_note TEXT"),
+            ("posting_checked_at", "ALTER TABLE jobs ADD COLUMN posting_checked_at DATETIME"),
             (
                 "canonical_url",
                 "ALTER TABLE jobs ADD COLUMN canonical_url VARCHAR(2048)",

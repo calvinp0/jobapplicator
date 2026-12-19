@@ -331,3 +331,41 @@ def test_filters_corrupt_stored_value_falls_back_to_defaults(discovery_client):
         session.add(AppSetting(key="discovery_filters", value="not json"))
         session.commit()
     assert discovery_client.get("/discovery/filters").json() == DEFAULT_FILTERS
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://acme.wd5.myworkdayjobs.com/External",
+        "https://ACME.wd5.myworkdayjobs.com/en-US/External",
+        "https://acme.wd5.myworkdayjobs.com/en-US/External/job/City/Engineer_JR0001?source=x",
+        "https://acme.wd5.myworkdayjobs.com/External?locationHierarchy1=abc",
+    ],
+)
+def test_create_workday_source_from_any_page_of_the_site(discovery_client, url):
+    r = discovery_client.post("/discovery/sources", json={"board_url": url})
+    assert r.status_code == 201, r.text
+    body = r.json()
+    assert (body["provider"], body["board_token"], body["company_name"]) == (
+        "workday",
+        "acme.wd5.myworkdayjobs.com/External",
+        "Acme",
+    )
+
+
+def test_workday_source_by_fields_is_checked_and_a_bad_site_is_refused(discovery_client):
+    ok = discovery_client.post(
+        "/discovery/sources",
+        json={"provider": "workday", "board_token": "Acme.wd5.myworkdayjobs.com/External", "company_name": "Acme"},
+    )
+    assert ok.status_code == 201 and ok.json()["board_token"] == "acme.wd5.myworkdayjobs.com/External"
+    again = discovery_client.post(
+        "/discovery/sources", json={"board_url": "https://acme.wd5.myworkdayjobs.com/External"}
+    )
+    assert again.status_code == 409
+    for payload in (
+        {"board_url": "https://acme.wd5.myworkdayjobs.com/"},
+        {"board_url": "http://acme.wd5.myworkdayjobs.com/External"},
+        {"provider": "workday", "board_token": "evil.com/External", "company_name": "Evil"},
+    ):
+        assert discovery_client.post("/discovery/sources", json=payload).status_code == 422, payload

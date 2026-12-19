@@ -24,7 +24,7 @@ Examples use neutral placeholders (`Example Corp`, `example-co`,
 ## Rules in force
 
 - A board run reads only public, unauthenticated job-board endpoints of
-  Greenhouse, Lever, Ashby and Comeet, for boards on the user's watchlist.
+  Greenhouse, Lever, Ashby, Comeet and Workday, for boards on the user's watchlist.
 - The app never reads LinkedIn: no request from the backend, the frontend
   or the extension, and no stored LinkedIn session (ADR-014). LinkedIn
   postings arrive only through a job-alert email or an operator import.
@@ -80,7 +80,7 @@ One row per watched company board.
 | Field | Type | Rules |
 | --- | --- | --- |
 | `id` | string (36-char uuid) | Server-assigned. |
-| `provider` | string | One of `greenhouse`, `lever`, `ashby`, `comeet`. |
+| `provider` | string | One of `greenhouse`, `lever`, `ashby`, `comeet`, `workday`. |
 | `board_token` | string | The vendor's identifier for the company board. Trimmed, non-empty. Unique together with `provider`. For `comeet` it is the company uid, upper case, such as `E6.001`. |
 | `company_name` | string | Display name. Required. When a source is created from a board URL without a name, it defaults to `board_token`. |
 | `enabled` | boolean | Default `true`. A disabled source is skipped by runs. |
@@ -125,7 +125,7 @@ Errors:
 | Case | Status |
 | --- | --- |
 | Same `provider` and `board_token` already exists | `409` |
-| Board URL has an unsupported host or no token | `422`, with a message that names the supported providers (`greenhouse`, `lever`, `ashby`, `comeet`) |
+| Board URL has an unsupported host or no token | `422`, with a message that names the supported providers (`greenhouse`, `lever`, `ashby`, `comeet`, `workday`) |
 | `provider` is not a supported value, or a required field is missing | `422` |
 | Comeet uid is not of the form `E6.001`, or the Comeet token is missing or not 16 to 64 hex characters | `422`. The message never contains the token. |
 | `api_token` is given for a provider other than `comeet` | `422` |
@@ -184,7 +184,7 @@ Nothing in it depends on the database.
 
 | Field | Type | Rules |
 | --- | --- | --- |
-| `provider` | string | `greenhouse`, `lever`, `ashby` or `comeet`. |
+| `provider` | string | `greenhouse`, `lever`, `ashby`, `comeet` or `workday`. |
 | `external_job_id` | string | The vendor's id for the posting, as a string. See below. |
 | `title` | string | Non-empty. |
 | `company_name` | string or null | The company name when the vendor supplies one; otherwise null. |
@@ -214,6 +214,22 @@ Rules for fetchers:
   per-posting request. If a vendor's list response does not carry
   descriptions, the posting is filed with `description_text = ""` and the
   user supplies one at confirm time (the confirm endpoint requires it).
+- Workday is the exception. An employer's Workday site can list thousands of
+  postings and its list carries no descriptions, so:
+  - the list is narrowed on the site: the run passes the filters' `locations`
+    and `include_keywords` to the fetcher (`locations=`, `keywords=`), which
+    applies the site's own location filter and makes one site search per
+    keyword. Because the site searched the descriptions, the run does not
+    apply `include_keywords` again to a Workday posting (it has only the
+    title to go by); `exclude_keywords` and `locations` still apply.
+  - `BoardFetchResult.describe` reads one posting's description. The run
+    calls it only for a posting it files (new, passing the filters, within
+    `max_new_per_run`), so a run costs at most that many description
+    requests.
+  - requests go one at a time with a pause; a `rate_limited` answer ends the
+    fetch and no request follows it.
+  - `board_token` is `<tenant>.<wdN>.myworkdayjobs.com/<site>` and
+    `external_job_id` is the requisition id with no prefix.
 
 ### Fetch result: `BoardFetchResult`
 
@@ -862,8 +878,27 @@ manual run in that state returns `409`.
 - Fit scoring of discovered postings (task 177).
 - The Discover page and its client code (task 175).
 - Form prefill or any submission assistance.
-- Board polling for providers other than `greenhouse`, `lever`, `ashby` and `comeet`.
+- Board polling for providers other than `greenhouse`, `lever`, `ashby`, `comeet` and `workday`.
 - Indeed, and alert emails from senders other than LinkedIn.
 - Scheduling of alert checks (task 189).
 - Fetching a LinkedIn page to fill in a description. The extension capture
   does that.
+
+## Workday and careers-site sources (added 2026-12-16)
+
+- **Workday (`workday`)** is never read by the backend: Workday answers a
+  program with a security check (HTTP 429). A backend scan records
+  `error_kind = "needs_browser"` for such a source. The browser extension
+  reads them instead: `GET /discovery/browser-scan/plan` gives it the enabled
+  Workday sources, the filter and the posting ids already held;
+  `POST /discovery/browser-scan/results` takes one source's postings
+  (`{source_id, jobs, labels, stopped}`) and files them through the same
+  filter, duplicate check and per-run limit as any scan. `stopped` is the HTTP
+  status that turned the browser away, recorded as `rate_limited`.
+- **Careers sites (`eightfold`)**: `board_token` is `<host>/<domain>`
+  (`jobs.nvidia.com/nvidia.com`). The backend reads the site's search feed,
+  one request a second, searching each filter keyword in the wanted place the
+  site lists most jobs under; a place the site does not recognise is skipped.
+  Descriptions are read only for postings that are filed. A posting whose id
+  is already held from Workday is a duplicate. These sites also limit request
+  volume: a second scan soon after the first is refused.

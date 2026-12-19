@@ -1,7 +1,13 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { ApiError, listJobs } from "../api";
-import type { Job } from "../api";
+import { ApiError, checkAllJobPostings, listApplicationFills, listJobs } from "../api";
+import type { ApplicationFill, Job } from "../api";
+import {
+  checkedFromBrowser,
+  fillStateLabel,
+  jobIsDone,
+  jobStandingLabel,
+} from "../lib/applicationFill";
 import {
   FitBadge,
   NETWORK_ERROR_MESSAGE,
@@ -70,6 +76,59 @@ export function JobsPage() {
       cancelled = true;
     };
   }, [sort]);
+
+  // How far each job's application form has been filled, by job. Extra to
+  // the list: when it cannot be read the rows simply show no state.
+  const [fills, setFills] = useState<Map<string, ApplicationFill>>(new Map());
+  useEffect(() => {
+    let cancelled = false;
+    listApplicationFills()
+      .then((rows) => {
+        if (cancelled || !Array.isArray(rows)) return;
+        const byJob = new Map<string, ApplicationFill>();
+        // Newest first: keep the first seen for each job.
+        for (const row of rows) if (row.job_id && !byJob.has(row.job_id)) byJob.set(row.job_id, row);
+        setFills(byJob);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Jobs applied to, and jobs whose posting is gone, are out of the way
+  // unless asked for. "Closed" is only known after a check of the sites.
+  const [showDone, setShowDone] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const [checkNotice, setCheckNotice] = useState("");
+  const checkPostings = async () => {
+    if (checking) return;
+    setChecking(true);
+    setCheckNotice("Asking each site whether its posting is still up…");
+    try {
+      const rows = await checkAllJobPostings();
+      const byId = new Map(rows.map((row) => [row.id, row]));
+      // Swapped in place: the order on screen stays.
+      setJobs((shown) => (shown ? shown.map((row) => byId.get(row.id) ?? row) : shown));
+      const open = rows.filter((row) => !row.applied_at);
+      const here = open.filter((row) => !checkedFromBrowser(row.external_url));
+      const workday = open.length - here.length;
+      const closed = here.filter((row) => row.posting_state === "closed").length;
+      const unknown = here.filter((row) => row.posting_state === "unknown").length;
+      setCheckNotice(
+        `${closed} posting${closed === 1 ? " is" : "s are"} gone.` +
+          (unknown ? ` ${unknown} could not be checked.` : "") +
+          (workday
+            ? ` The ${workday} Workday job${workday === 1 ? " is" : "s are"} checked from the browser extension:` +
+              ' click its icon, then "Check which Workday postings are still open", and reload this page.'
+            : ""),
+      );
+    } catch {
+      setCheckNotice("The postings could not be checked.");
+    } finally {
+      setChecking(false);
+    }
+  };
 
   // A scored row is replaced where it stands, so the row the operator is
   // working on does not jump. The order refreshes on the next load.
@@ -154,6 +213,8 @@ export function JobsPage() {
     );
   }
 
+  const doneCount = jobs.filter(jobIsDone).length;
+  const visibleJobs = showDone ? jobs : jobs.filter((job) => !jobIsDone(job));
   const scoring = scoringId !== null;
   const reloading = loadedSort !== sort && !error;
 
@@ -177,6 +238,24 @@ export function JobsPage() {
                 onChange={changeSort}
                 ariaLabel="Sort jobs by"
               />
+            </ToolbarGroup>
+            <ToolbarGroup>
+              <Button
+                size="sm"
+                variant="secondary"
+                aria-disabled={checking ? "true" : undefined}
+                onClick={checkPostings}
+              >
+                {checking ? "Checking…" : "Check which postings are still open"}
+              </Button>
+              <label className="jobs-show-done">
+                <input
+                  type="checkbox"
+                  checked={showDone}
+                  onChange={(event) => setShowDone(event.target.checked)}
+                />
+                {` Show applied and closed (${doneCount})`}
+              </label>
             </ToolbarGroup>
           </Toolbar>
 
@@ -203,7 +282,7 @@ export function JobsPage() {
                 </tr>
               </thead>
               <tbody>
-                {jobs.map((job) => {
+                {visibleJobs.map((job) => {
                   const busy = scoringId === job.id || job.fit_scoring === true;
                   const blocked = scoring && !busy;
                   const scored = fitView(job).kind !== "unscored";
@@ -213,6 +292,16 @@ export function JobsPage() {
                       <th scope="row">
                         <Link to={`/jobs/${job.id}`}>{job.title}</Link>
                         <span className="jobs-row-meta">{job.company}</span>
+                        {jobStandingLabel(job) ? (
+                          <span className="jobs-row-meta jobs-row-standing">
+                            {jobStandingLabel(job)}
+                          </span>
+                        ) : null}
+                        {fills.get(job.id) && !jobIsDone(job) ? (
+                          <span className="jobs-row-meta" data-testid="job-fill-state">
+                            {`Application: ${fillStateLabel(fills.get(job.id) as ApplicationFill)}`}
+                          </span>
+                        ) : null}
                       </th>
                       <td>{job.location ?? "—"}</td>
                       <td>
@@ -254,6 +343,11 @@ export function JobsPage() {
           ) : null}
         </>
       )}
+      {checkNotice ? (
+        <p role="status" className="jobs-status">
+          {checkNotice}
+        </p>
+      ) : null}
       <p role="status" className="jobs-status">
         {scoring ? status : sortNotice || status}
       </p>

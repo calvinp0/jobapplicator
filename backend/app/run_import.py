@@ -214,6 +214,11 @@ def _import_run_outputs_locked(run_id: str, db: Session) -> RunImportResult:
         version_number=next_version,
         content_markdown=content_markdown,
         docx_path=str(output_paths["tailored_resume.docx"]),
+        pdf_path=(
+            str(output_paths["tailored_resume.docx"].with_suffix(".pdf"))
+            if output_paths["tailored_resume.docx"].with_suffix(".pdf").is_file()
+            else None
+        ),
         content_hash=file_hashes["tailored_resume.md"],
         prompt_hash=run.prompt_hash,
         source="claude_run",

@@ -66,7 +66,9 @@ const PROVIDER_LABELS: Record<DiscoveryProvider, string> = {
   greenhouse: "Greenhouse",
   lever: "Lever",
   ashby: "Ashby",
+  workday: "Workday",
   comeet: "Comeet",
+  eightfold: "Careers site",
 };
 
 /** Board providers by name; the two capture-method providers by their source. */
@@ -133,6 +135,7 @@ export function resultSourceMeta(result: DiscoverySourceResult): string {
 const ERROR_KIND_LABELS: Record<string, string> = {
   not_found: "Board not found",
   rate_limited: "Rate limited, try again later",
+  needs_browser: "Scanned from the browser extension",
   unavailable: "Board unavailable",
   bad_payload: "Unexpected response",
   invalid_source: "Invalid board",

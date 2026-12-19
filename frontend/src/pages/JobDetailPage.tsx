@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
+import { ApplyOnSite } from "../components/jobs/ApplyOnSite";
 import {
   createApplication,
   createRun,
   createWordHandoff,
   getJob,
-  getJobEvidenceSelection,
   getRun,
   getLlmProviderSetting,
   getWordHandoffInstructions,
@@ -16,19 +16,16 @@ import {
   importWordResult,
   listApplications,
   listEvidenceBanks,
-  listEvidenceSources,
   listMasterResumes,
   listResumeVersions,
   listRevisionFeedbacks,
   listRuns,
-  setJobEvidenceSelection,
   startRun,
 } from "../api";
 import type {
   Application,
   ClaudeRun,
   EvidenceBank,
-  EvidenceSource,
   Job,
   LlmProvider,
   MasterResume,
@@ -67,7 +64,6 @@ import { PageHeader } from "../components/ui";
 
 const STEP_TITLES = [
   "Read the job description",
-  "Choose resume source",
   "Generate a draft",
   "Review and approve drafts",
   "Send your application",
@@ -323,12 +319,6 @@ export function JobDetailPage() {
   const [evidenceBanks, setEvidenceBanks] = useState<EvidenceBank[] | null>(
     null,
   );
-  const [evidenceSources, setEvidenceSources] = useState<
-    EvidenceSource[] | null
-  >(null);
-  const [selectedEvidenceSourceIds, setSelectedEvidenceSourceIds] = useState<
-    string[]
-  >([]);
   const [resumeVersions, setResumeVersions] = useState<ResumeVersion[] | null>(
     null,
   );
@@ -337,13 +327,6 @@ export function JobDetailPage() {
   const [revisionFeedbacks, setRevisionFeedbacks] = useState<
     RevisionFeedback[]
   >([]);
-  const [selectedResumeId, setSelectedResumeId] = useState<string>("");
-  // ``selectedBankId`` is preserved as state so older test fixtures (and
-  // any callers that still funnel a single bank id through this page)
-  // continue to send ``evidence_bank_id`` in the create-run payload. The
-  // new multi-select UI populates ``evidence_source_ids`` instead, so
-  // ``selectedBankId`` stays an empty string in normal use.
-  const [selectedBankId] = useState<string>("");
   const [loadError, setLoadError] = useState<string | null>(null);
   const [generateError, setGenerateError] = useState<string | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
@@ -399,22 +382,6 @@ export function JobDetailPage() {
         if (cancelled) return;
         setLoadError(extractApiDetail(err));
       });
-    // listEvidenceSources is fetched separately so older test mocks that
-    // omit the export still allow the page to render (mirrors the
-    // existing pattern for getLlmProviderSetting).
-    try {
-      listEvidenceSources()
-        .then((sources) => {
-          if (cancelled) return;
-          setEvidenceSources(sources);
-        })
-        .catch(() => {
-          if (cancelled) return;
-          setEvidenceSources([]);
-        });
-    } catch {
-      setEvidenceSources([]);
-    }
     listRevisionFeedbacks()
       .then((rows) => {
         if (cancelled) return;
@@ -424,21 +391,6 @@ export function JobDetailPage() {
         if (cancelled) return;
         setRevisionFeedbacks([]);
       });
-    // Wrapped in try/catch so older test mocks that omit this export still
-    // render the page. A failed fetch leaves the selection empty, which is
-    // the pre-task-159 default.
-    try {
-      getJobEvidenceSelection(jobId)
-        .then((sel) => {
-          if (cancelled) return;
-          setSelectedEvidenceSourceIds(sel.evidence_source_ids);
-        })
-        .catch(() => {
-          // Leave selection empty on error.
-        });
-    } catch {
-      // getJobEvidenceSelection not available in this test environment.
-    }
     // Wrapped in try/catch because some legacy JobDetailPage test mocks omit
     // this export from `../api`; vitest throws at call-time in that case.
     // A failure here just disables the selector — generation still works
@@ -491,22 +443,15 @@ export function JobDetailPage() {
 
   async function handleGenerate() {
     if (!jobId) return;
-    if (!selectedResumeId) {
-      setGenerateError("Pick a master resume before generating a draft.");
-      return;
-    }
     setIsGenerating(true);
     setGenerateError(null);
     setImportError(null);
     try {
       const payload: Parameters<typeof createRun>[0] = {
+        // Only the job: the backend tailors from the resume content file and
+        // every evidence file.
         job_id: jobId,
-        master_resume_id: selectedResumeId,
-        evidence_bank_id: selectedBankId || null,
       };
-      if (selectedEvidenceSourceIds.length > 0) {
-        payload.evidence_source_ids = selectedEvidenceSourceIds;
-      }
       if (
         selectedProviderId &&
         selectedProviderId !== defaultProviderId
@@ -581,12 +526,6 @@ export function JobDetailPage() {
 
   async function handlePrepareWordHandoff() {
     if (!jobId) return;
-    if (!selectedResumeId) {
-      setWordHandoffError(
-        "Pick a master resume before preparing the Word handoff.",
-      );
-      return;
-    }
     setIsPreparingWordHandoff(true);
     setWordHandoffError(null);
     setWordImportError(null);
@@ -594,12 +533,7 @@ export function JobDetailPage() {
     try {
       const wordPayload: Parameters<typeof createRun>[0] = {
         job_id: jobId,
-        master_resume_id: selectedResumeId,
-        evidence_bank_id: selectedBankId || null,
       };
-      if (selectedEvidenceSourceIds.length > 0) {
-        wordPayload.evidence_source_ids = selectedEvidenceSourceIds;
-      }
       const run = await createRun(wordPayload);
       setRuns((prev) => (prev ? [...prev, run] : [run]));
       const metadata = await createWordHandoff(run.id);
@@ -955,6 +889,7 @@ export function JobDetailPage() {
           </a>
         </p>
       ) : null}
+      <ApplyOnSite job={job} onJobChange={setJob} />
       {job.source_url &&
       job.canonical_url &&
       job.source_url !== job.canonical_url ? (
@@ -966,10 +901,6 @@ export function JobDetailPage() {
     </>
   );
 
-  const selectedResume = selectedResumeId
-    ? resumes.find((r) => r.id === selectedResumeId) ?? null
-    : null;
-  const selectedEvidenceCount = selectedEvidenceSourceIds.length;
   const tailoringMethodLabel =
     selectedProviderId && llmProviders
       ? llmProviders.find((p) => p.id === selectedProviderId)?.display_name ?? "Auto"
@@ -991,24 +922,14 @@ export function JobDetailPage() {
         </header>
         <div className="section-card-body">
           <div className="tailoring-setup-field">
-            <span className="tailoring-setup-label">Primary resume</span>
+            <span className="tailoring-setup-label">Resume content</span>
             <span className="tailoring-setup-value">
-              {selectedResume
-                ? selectedResume.name
-                : "Not selected — choose one in step 2."}
+              Your resume content file
             </span>
           </div>
           <div className="tailoring-setup-field">
-            <span className="tailoring-setup-label">Evidence sources</span>
-            <span className="tailoring-setup-value">
-              {evidenceSources === null
-                ? "Loading…"
-                : evidenceSources.length === 0
-                  ? "None available."
-                  : selectedEvidenceCount === 0
-                    ? "None selected (optional)"
-                    : `${selectedEvidenceCount} selected`}
-            </span>
+            <span className="tailoring-setup-label">Evidence</span>
+            <span className="tailoring-setup-value">All evidence files</span>
           </div>
           <div className="tailoring-setup-field">
             <span className="tailoring-setup-label">Tailoring method</span>
@@ -1026,7 +947,7 @@ export function JobDetailPage() {
             </div>
           ) : null}
           <p className="tailoring-setup-hint">
-            Use step 3 below to generate a draft, or hand off to Claude for
+            Use step 2 below to generate a draft, or hand off to Claude for
             Word for ATS-preserving edits.
           </p>
         </div>
@@ -1102,116 +1023,8 @@ export function JobDetailPage() {
 
         <li>
           <WorkspaceStep index={2} title={STEP_TITLES[1]}>
-            {resumes.length === 0 ? (
-              <p className="settings-empty">
-                No master resumes yet —{" "}
-                <Link to="/settings">add one in Settings</Link> to enable
-                tailoring.
-              </p>
-            ) : (
-              <label className="field">
-                <span>Master resume</span>
-                <select
-                  value={selectedResumeId}
-                  onChange={(e) => setSelectedResumeId(e.target.value)}
-                >
-                  <option value="">Select a master resume…</option>
-                  {resumes.map((r) => {
-                    const badge = r.source_format
-                      ? r.source_format.toUpperCase()
-                      : null;
-                    const label = badge ? `${r.name} [${badge}]` : r.name;
-                    return (
-                      <option key={r.id} value={r.id}>
-                        {label}
-                      </option>
-                    );
-                  })}
-                </select>
-              </label>
-            )}
-            {evidenceSources === null ? null : evidenceSources.length === 0 ? (
-              <p className="workspace-step-help">
-                No evidence sources yet — optional, but useful for grounded
-                tailoring. Add files under{" "}
-                <code>candidate_context/evidence_banks/</code>,{" "}
-                <code>candidate_context/project_notes/</code>, or{" "}
-                <code>candidate_context/resume_variants/</code>, or{" "}
-                <Link to="/settings">add an evidence bank in Settings.</Link>
-              </p>
-            ) : (
-              <fieldset
-                className="field evidence-source-fieldset"
-                aria-label="Evidence sources"
-              >
-                <legend>Evidence sources (optional)</legend>
-                <ul className="evidence-source-list">
-                  {evidenceSources.map((src) => {
-                    const checked = selectedEvidenceSourceIds.includes(src.id);
-                    const formatBadge = (
-                      src.source_format ?? "md"
-                    ).toUpperCase();
-                    const typeLabel = src.source_type.replace(/_/g, " ");
-                    return (
-                      <li
-                        key={src.id}
-                        className="evidence-source-item"
-                      >
-                        <label className="evidence-source-label">
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            onChange={(e) => {
-                              const next = e.target.checked
-                                ? [...selectedEvidenceSourceIds, src.id]
-                                : selectedEvidenceSourceIds.filter(
-                                    (id) => id !== src.id,
-                                  );
-                              setSelectedEvidenceSourceIds(next);
-                              if (jobId) {
-                                try {
-                                  setJobEvidenceSelection(jobId, next).catch(
-                                    () => {},
-                                  );
-                                } catch {
-                                  // setJobEvidenceSelection not in this environment.
-                                }
-                              }
-                            }}
-                          />
-                          <span className="evidence-source-name">
-                            {src.name}
-                          </span>
-                          <span className="evidence-source-badges">
-                            <span className="evidence-source-badge evidence-source-badge-format">
-                              {formatBadge}
-                            </span>
-                            <span className="evidence-source-badge evidence-source-badge-type">
-                              {typeLabel}
-                            </span>
-                            <span className="evidence-source-badge evidence-source-badge-source">
-                              {src.source}
-                            </span>
-                            {src.is_demo ? (
-                              <span className="evidence-source-badge evidence-source-badge-demo">
-                                demo
-                              </span>
-                            ) : null}
-                          </span>
-                        </label>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </fieldset>
-            )}
-          </WorkspaceStep>
-        </li>
-
-        <li>
-          <WorkspaceStep index={3} title={STEP_TITLES[2]}>
             <p className="workspace-step-help">
-              Generate a tailored draft from the resume source above.
+              Generate a draft tailored to this job.
             </p>
             {latestRun && progressCopy && progressTone ? (
               <div
@@ -1305,7 +1118,7 @@ export function JobDetailPage() {
                 aria-describedby={skipWarning ? SKIP_WARNING_ID : undefined}
                 onClick={handleGenerate}
                 disabled={
-                  isGenerating || latestRunInProgress || resumes.length === 0
+                  isGenerating || latestRunInProgress
                 }
               >
                 {isGenerating || latestRunInProgress
@@ -1342,7 +1155,7 @@ export function JobDetailPage() {
                 aria-describedby={skipWarning ? SKIP_WARNING_ID : undefined}
                 onClick={handlePrepareWordHandoff}
                 disabled={
-                  isPreparingWordHandoff || resumes.length === 0
+                  isPreparingWordHandoff
                 }
               >
                 {isPreparingWordHandoff
@@ -1389,10 +1202,10 @@ export function JobDetailPage() {
         </li>
 
         <li>
-          <WorkspaceStep index={4} title={STEP_TITLES[3]}>
+          <WorkspaceStep index={3} title={STEP_TITLES[2]}>
             {orderedDrafts.length === 0 ? (
               <p className="settings-empty">
-                No drafts yet — generate one in step 3.
+                No drafts yet — generate one in step 2.
               </p>
             ) : (
               <ul className="resume-version-list">
@@ -1422,7 +1235,7 @@ export function JobDetailPage() {
         </li>
 
         <li>
-          <WorkspaceStep index={5} title={STEP_TITLES[4]}>
+          <WorkspaceStep index={4} title={STEP_TITLES[3]}>
             {hasSubmittedApplication ? (
               <p className="workspace-step-status">
                 Sent

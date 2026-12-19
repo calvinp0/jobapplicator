@@ -5280,3 +5280,28 @@ fieldset.field legend {
   padding: var(--space-1) 0;
   overflow-wrap: anywhere;
 }
+
+/* "Apply" on a job: the button and one line saying how far the fill got. */
+.apply-on-site {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  margin: 0.5rem 0;
+}
+
+.apply-on-site .job-meta {
+  margin: 0;
+}
+
+.apply-standing,
+.jobs-row-standing {
+  font-weight: 600;
+}
+
+.jobs-show-done {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.875rem;
+}

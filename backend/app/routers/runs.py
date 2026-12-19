@@ -68,6 +68,9 @@ from ..schemas import (
     ResumeVersionRead,
 )
 
+from .. import tailoring_defaults
+from ..resume_facts import load_resume_facts
+from ..resume_pdf import RESUME_PDF_NAME, ensure_resume_pdf
 from ..quality_gate import is_placeholder_text
 
 router = APIRouter(prefix="/runs", tags=["runs"])
@@ -80,6 +83,31 @@ def create_run(payload: ClaudeRunCreate, db: Session = Depends(get_db)) -> Claud
         raise HTTPException(status_code=404, detail="job not found")
 
     master_resume_docx_path = None
+    if payload.master_resume_id is None:
+        default = tailoring_defaults.default_master_resume()
+        if default is None:
+            raise HTTPException(
+                status_code=400,
+                detail={
+                    "error": "no_resume_content",
+                    "message": (
+                        "There is no resume content file to tailor from. Put "
+                        f"{tailoring_defaults.CONTENT_FILE_STEM}.md in the master "
+                        "resumes folder."
+                    ),
+                },
+            )
+        payload = payload.model_copy(
+            update={
+                "master_resume_id": default.id,
+                "evidence_source_ids": (
+                    payload.evidence_source_ids
+                    if payload.evidence_source_ids is not None
+                    or payload.evidence_bank_id is not None
+                    else tailoring_defaults.default_evidence_source_ids()
+                ),
+            }
+        )
     if is_filesystem_id(payload.master_resume_id):
         fs_record = resolve_filesystem_master_resume(payload.master_resume_id)
         if fs_record is None:
@@ -399,6 +427,10 @@ def _run_naming(
     job_title = job.title if job is not None else ""
     job_ref = job.external_job_id if job is not None else None
     candidate = discover_candidate_name(default_candidate_context_root())
+    if not candidate:
+        # The profile file names no one: the name every resume's header
+        # carries (``app.resume_facts``) is the same person.
+        candidate = (load_resume_facts().get("header") or {}).get("name") or None
     return candidate, company, job_title, run.created_at, job_ref
 
 
@@ -412,9 +444,17 @@ def _download_artifact(run_id: str, artifact_name: str, db: Session) -> FileResp
         # Unknown artifact name or a traversal attempt — never a 404, so a
         # probing client cannot distinguish "missing" from "not allowed".
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if artifact_name == RESUME_PDF_NAME:
+        # A draft made before PDFs were kept, or one whose DOCX changed since.
+        ensure_resume_pdf(path.parent)
     if not path.is_file():
         raise HTTPException(
-            status_code=404, detail=f"artifact not found: {artifact_name}"
+            status_code=404,
+            detail=(
+                "The PDF could not be made (LibreOffice is needed). Download the DOCX."
+                if artifact_name == RESUME_PDF_NAME
+                else f"artifact not found: {artifact_name}"
+            ),
         )
     candidate, company, job_title, created_at, job_ref = _run_naming(run, db)
     download_name = download_filename_for(
@@ -464,6 +504,7 @@ def export_run_artifacts(
     if run is None:
         raise HTTPException(status_code=404, detail="claude run not found")
     candidate, company, job_title, created_at, job_ref = _run_naming(run, db)
+    ensure_resume_pdf(Path(run.run_dir) / "output")
     try:
         result = export_run(
             Path(run.run_dir),

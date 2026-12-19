@@ -291,18 +291,67 @@ def _narrative_strings(resume: dict[str, Any]) -> list[str]:
     return [s for s in out if isinstance(s, str) and s.strip()]
 
 
+# A number next to "pull requests" or "PRs", in either order: "106 merged
+# pull requests", "more than 100 pull requests reviewed", "reviews of 100+ PRs".
+_PR = r"(?:pull\s+requests?|PRs?\b)"
+_PR_COUNT_RE = re.compile(
+    rf"(?<![\d,.])(?!(?:19|20)\d\d\b)\d(?:[\d,]*\d)?\+?\s+(?:[\w'’]+\s+){{0,4}}?{_PR}"
+    rf"|{_PR}\s*[(:]?\s*\d",
+    re.IGNORECASE,
+)
+# A bare score such as "52 of 77" or "52/77": a reader outside the field
+# cannot tell what was counted or whether it is good.
+_BARE_RATIO_RE = re.compile(r"(?<![\d/.])\d{1,4}\s*(?:of|out of|/)\s*\d{2,4}(?![\d/])\b", re.IGNORECASE)
+_STATS_JARGON_RE = re.compile(
+    r"\d\s*%\s+(?:at\s+)?\d+\s*%\s+confidence|confidence\s+(?:bound|interval|level)|one-sided|failure[- ]rate\s+bound"
+    r"|\baccepted\s+\d+\b|\d\s*Å|\bmedian\b|\bDFT\s+jobs?\b",
+    re.IGNORECASE,
+)
+_DATE_LIKE_RE = re.compile(r"\b\d{1,2}/(?:19|20)\d\d\b")
+
+
 def check_text_rules(resume: dict[str, Any]) -> list[Finding]:
-    count = sum(s.count("—") for s in _resume_strings(resume))
-    if not count:
-        return []
-    return [
-        Finding(
-            "em_dash",
-            SEVERITY_WARN,
-            f"The resume text contains {count} em dash(es); the candidate's "
-            "rules ask for an en dash.",
+    strings = _resume_strings(resume)
+    findings: list[Finding] = []
+    counted = [s for s in strings if _PR_COUNT_RE.search(s)]
+    if counted:
+        findings.append(
+            Finding(
+                "pull_request_count",
+                SEVERITY_BLOCK,
+                "The resume states a number of pull requests "
+                f"(\"{counted[0][:90]}\"). The candidate's rule is never to "
+                "give one, merged or reviewed: say what was built or reviewed.",
+            )
         )
+    ratios = [
+        s
+        for s in _narrative_strings(resume)
+        if _BARE_RATIO_RE.search(_DATE_LIKE_RE.sub("", s)) or _STATS_JARGON_RE.search(s)
     ]
+    if ratios:
+        findings.append(
+            Finding(
+                "bare_ratio",
+                SEVERITY_BLOCK,
+                f"A bullet gives a bare score or a statistics term (\"{ratios[0][:90]}\"). Someone in HR "
+                "cannot tell what was counted or whether it is good. Say in plain "
+                "words what was tested and what the result means, for example "
+                "\"about two thirds needed no further calculation, and none were "
+                "found to be wrong\".",
+            )
+        )
+    count = sum(s.count("—") for s in strings)
+    if count:
+        findings.append(
+            Finding(
+                "em_dash",
+                SEVERITY_WARN,
+                f"The resume text contains {count} em dash(es); the candidate's "
+                "rules ask for an en dash.",
+            )
+        )
+    return findings
 
 
 def _ngrams(text: str, n: int) -> list[tuple[str, ...]]:

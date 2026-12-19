@@ -240,8 +240,9 @@ export function WatchlistSection({
               />
             </label>
             <p id={helpId} className="muted discover-hint">
-              Paste a Greenhouse, Lever, Ashby or Comeet board address, for
-              example https://boards.greenhouse.io/example-co.{" "}
+              Paste a Greenhouse, Lever, Ashby, Comeet or Workday board
+              address, for example https://boards.greenhouse.io/example-co.{" "}
+              {"For Workday, paste any page of the employer's careers site (…myworkdayjobs.com/…); it is searched by your filter's places and keywords. "}
               {"For a Comeet company, open any job on the company's careers page; the address starts with comeet.com/jobs/…"}
             </p>
           </>

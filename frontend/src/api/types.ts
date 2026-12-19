@@ -143,6 +143,12 @@ export interface Job {
   fit_scoring?: boolean;
   // Why the last scoring call failed; the earlier score is kept.
   fit_scoring_error?: string | null;
+  // Whether the posting is still up on its site; null until checked.
+  posting_state?: "open" | "closed" | "unknown" | null;
+  posting_note?: string | null;
+  posting_checked_at?: string | null;
+  // When this job was applied to; null if it was not.
+  applied_at?: string | null;
 }
 
 export interface MasterResume {
@@ -1134,7 +1140,13 @@ export interface JobEvidenceSelection {
 
 // ----- Assisted job discovery -----
 
-export type DiscoveryProvider = "greenhouse" | "lever" | "ashby" | "comeet";
+export type DiscoveryProvider =
+  | "greenhouse"
+  | "lever"
+  | "ashby"
+  | "comeet"
+  | "workday"
+  | "eightfold";
 
 export interface DiscoverySource {
   id: string;

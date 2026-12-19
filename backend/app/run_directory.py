@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
 
+from .resume_facts import FIXED_FACTS_FILENAME, load_resume_facts
 from .llm_providers import (
     DEFAULT_PROVIDER_ID,
     WORD_HANDOFF_PROVIDER_ID,
@@ -299,16 +300,32 @@ def create_run_directory(
     if evidence_bank is not None:
         _write_text(input_dir / "evidence_bank.md", evidence_bank.content_markdown)
     else:
-        # Optional per contract; write an empty stub so the input set is uniform
-        # and the prompt's read list does not 404.
+        # No bank was named: the candidate's own ``evidence_bank.md`` is
+        # staged when it has content. Without one, an empty stub keeps the
+        # input set uniform and the prompt's read list from 404ing.
+        own_bank = Path(candidate_root) / "evidence_bank.md"
+        try:
+            own_text = own_bank.read_text(encoding="utf-8") if own_bank.is_file() else ""
+        except (OSError, UnicodeDecodeError):
+            own_text = ""
         _write_text(
             input_dir / "evidence_bank.md",
-            "# Evidence Bank\n\n(none provided)\n",
+            own_text if own_text.strip() else "# Evidence Bank\n\n(none provided)\n",
         )
 
     for filename in CANDIDATE_CONTEXT_FILES:
         content = _read_candidate_file(candidate_root, filename)
         _write_text(input_dir / filename, content)
+
+    # The header and education every resume carries (``app.resume_facts``).
+    # Staged so the model can copy them; the worker writes them over the
+    # output either way.
+    fixed_facts = load_resume_facts()
+    if fixed_facts:
+        _write_text(
+            input_dir / FIXED_FACTS_FILENAME,
+            json.dumps(fixed_facts, indent=2, ensure_ascii=False) + "\n",
+        )
 
     staged_evidence = _stage_evidence_sources(
         input_dir=input_dir,
