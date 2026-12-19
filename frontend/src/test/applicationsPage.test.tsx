@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { Link, MemoryRouter, Route, Routes } from "react-router-dom";
 
 const {
   listApplicationsMock,
@@ -48,9 +48,9 @@ vi.mock("../api", () => ({
 
 import { ApplicationsPage } from "../pages/ApplicationsPage";
 
-function renderPage() {
+function renderPage(path: string = "/applications") {
   return render(
-    <MemoryRouter initialEntries={["/applications"]}>
+    <MemoryRouter initialEntries={[path]}>
       <Routes>
         <Route path="/applications" element={<ApplicationsPage />} />
       </Routes>
@@ -775,6 +775,67 @@ describe("ApplicationsPage", () => {
     ).toBeNull();
     expect(
       screen.getByRole("link", { name: "Frontend Eng" }),
+    ).toBeInTheDocument();
+  });
+
+  it("shows only one stage when opened from a sidebar stage link", async () => {
+    renderPage("/applications?stage=sent");
+    await waitFor(() =>
+      expect(screen.getByTestId("applications-table")).toBeInTheDocument(),
+    );
+    // "Sent" groups the sent and confirmation_received timeline stages.
+    expect(screen.getByRole("link", { name: "Platform Lead" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Backend Eng" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Senior Engineer" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Staff Eng" })).toBeNull();
+
+    await userEvent.click(
+      screen.getByRole("button", { name: /show every stage/i }),
+    );
+    expect(
+      screen.getByRole("link", { name: "Senior Engineer" }),
+    ).toBeInTheDocument();
+  });
+
+  it("ignores an unknown stage parameter", async () => {
+    renderPage("/applications?stage=bogus");
+    await waitFor(() =>
+      expect(screen.getByTestId("applications-table")).toBeInTheDocument(),
+    );
+    expect(
+      screen.getByRole("link", { name: "Senior Engineer" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /show every stage/i })).toBeNull();
+  });
+
+  it("drops a chip filter when a stage link is followed", async () => {
+    render(
+      <MemoryRouter initialEntries={["/applications"]}>
+        <Routes>
+          <Route
+            path="/applications"
+            element={
+              <>
+                <Link to="/applications?stage=sent">stage link</Link>
+                <ApplicationsPage />
+              </>
+            }
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId("applications-table")).toBeInTheDocument(),
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: /^rejected/i, pressed: false }),
+    );
+    await userEvent.click(screen.getByRole("link", { name: "stage link" }));
+    // The Sent bucket has two rows; the Rejected chip must not hide them.
+    expect(screen.getByRole("link", { name: "Platform Lead" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Backend Eng" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /^all/i, pressed: true }),
     ).toBeInTheDocument();
   });
 });

@@ -143,7 +143,7 @@ describe("DashboardPage", () => {
 
     await waitFor(() =>
       expect(
-        screen.getByRole("heading", { level: 2, name: /application cockpit/i }),
+        screen.getByText(/^application cockpit$/i),
       ).toBeInTheDocument(),
     );
 
@@ -217,7 +217,7 @@ describe("DashboardPage", () => {
 
     await waitFor(() =>
       expect(
-        screen.getByRole("heading", { level: 2, name: /application cockpit/i }),
+        screen.getByText(/^application cockpit$/i),
       ).toBeInTheDocument(),
     );
 
@@ -238,7 +238,7 @@ describe("DashboardPage", () => {
 
     await waitFor(() =>
       expect(
-        screen.getByRole("heading", { level: 2, name: /application cockpit/i }),
+        screen.getByText(/^application cockpit$/i),
       ).toBeInTheDocument(),
     );
 
@@ -277,7 +277,7 @@ describe("DashboardPage", () => {
 
     await waitFor(() =>
       expect(
-        screen.getByRole("heading", { level: 2, name: /application cockpit/i }),
+        screen.getByText(/^application cockpit$/i),
       ).toBeInTheDocument(),
     );
 
@@ -309,7 +309,7 @@ describe("DashboardPage", () => {
 
     await waitFor(() =>
       expect(
-        screen.getByRole("heading", { level: 2, name: /application cockpit/i }),
+        screen.getByText(/^application cockpit$/i),
       ).toBeInTheDocument(),
     );
 

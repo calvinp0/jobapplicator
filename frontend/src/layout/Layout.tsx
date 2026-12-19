@@ -1,12 +1,21 @@
-import { useEffect, useState } from "react";
-import { NavLink, Outlet, useLocation } from "react-router-dom";
-import { listCaptures } from "../api";
+import { useCallback, useEffect, useState } from "react";
+import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
+import { listApplications, listCaptures } from "../api";
+import { DATA_CHANGED_EVENT } from "../api/client";
 import { SidebarActivityCenter } from "../components/activity/SidebarActivityCenter";
+import { Icon, type IconName } from "../components/icons";
+import { JumpPalette, type JumpPage } from "../components/JumpPalette";
+import {
+  STAGE_BUCKETS,
+  countByStageBucket,
+  type StageBucketId,
+} from "../lib/applicationStages";
+import { useTheme, type ThemeChoice } from "../lib/theme";
 
 interface NavItem {
   to: string;
   label: string;
-  hint?: string;
+  icon: IconName;
 }
 
 interface NavGroup {
@@ -19,37 +28,44 @@ interface NavGroup {
 const TRACK_GROUP: NavGroup = {
   label: "Track",
   items: [
-    { to: "/", label: "Dashboard", hint: "Overview" },
-    { to: "/discover", label: "Discover", hint: "Watched boards" },
-    { to: "/jobs", label: "Jobs", hint: "Confirmed roles" },
-    { to: "/applications", label: "Applications", hint: "Status + email" },
+    { to: "/", label: "Dashboard", icon: "dashboard" },
+    { to: "/discover", label: "Discover", icon: "discover" },
+    { to: "/jobs", label: "Jobs", icon: "jobs" },
+    { to: "/applications", label: "Applications", icon: "applications" },
   ],
 };
 
 const CREATE_GROUP: NavGroup = {
   label: "Create",
-  items: [{ to: "/runs", label: "Runs", hint: "Tailoring runs" }],
+  items: [{ to: "/runs", label: "Runs", icon: "runs" }],
 };
 
 // Captures are no longer a primary workflow surface (task 117). The browser
 // extension still ingests them and the route stays live, but the nav link
-// only appears — demoted under its own "Inbox" section — when there is
-// something pending to review. Otherwise pending captures surface through
-// the bottom-left activity center.
+// only appears — under its own "Inbox" section — when there is something
+// pending to review. Otherwise pending captures surface through the
+// activity center.
 const CAPTURES_ITEM: NavItem = {
   to: "/captures",
   label: "Capture inbox",
-  hint: "Needs review",
+  icon: "inbox",
 };
 
 const CONFIGURE_GROUP: NavGroup = {
   label: "Configure",
   items: [
-    { to: "/prompts", label: "Prompt harnesses" },
-    { to: "/settings", label: "Settings" },
-    { to: "/admin/local-llm", label: "Local LLM monitor" },
+    { to: "/prompts", label: "Prompt harnesses", icon: "prompts" },
+    { to: "/settings", label: "Settings", icon: "settings" },
+    { to: "/admin/local-llm", label: "Local LLM monitor", icon: "monitor" },
   ],
 };
+
+const JUMP_PAGES: readonly JumpPage[] = [
+  ...TRACK_GROUP.items,
+  ...CREATE_GROUP.items,
+  CAPTURES_ITEM,
+  ...CONFIGURE_GROUP.items,
+];
 
 // Routes that benefit from the wider content shell (dashboards / data tables).
 const WIDE_PATHS = ["/applications", "/runs", "/jobs", "/discover", "/"];
@@ -64,12 +80,6 @@ function isWidePath(pathname: string): boolean {
   );
 }
 
-/**
- * The content shell width class for a route. The resume review workspace gets
- * an extra-wide shell so its three columns (rail · document · review panel)
- * have room and the document sheet reads at full width instead of floating in
- * empty gutters; other wide routes use the standard wide shell.
- */
 /**
  * The content shell class for a route. The resume review workspace needs the
  * content area to NOT establish its own scroll container: its right-hand AI
@@ -91,9 +101,50 @@ function contentInnerClass(pathname: string): string {
     : "content-inner";
 }
 
+const COLLAPSE_KEY = "jobapply.sidebar.collapsed";
+
+function readCollapsed(): boolean {
+  try {
+    return window.localStorage.getItem(COLLAPSE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+const THEME_LABEL: Record<ThemeChoice, string> = {
+  system: "System theme",
+  light: "Light theme",
+  dark: "Dark theme",
+};
+
+const THEME_ICON: Record<ThemeChoice, IconName> = {
+  system: "system",
+  light: "sun",
+  dark: "moon",
+};
+
+const IS_MAC =
+  typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
+
 export function Layout() {
   const [pendingCount, setPendingCount] = useState<number | null>(null);
+  const [stageCounts, setStageCounts] = useState<Record<
+    StageBucketId,
+    number
+  > | null>(null);
+  const [collapsed, setCollapsed] = useState<boolean>(() => readCollapsed());
+  const [jumpOpen, setJumpOpen] = useState(false);
+  const { choice: theme, cycle: cycleTheme } = useTheme();
   const location = useLocation();
+
+  // Bumped after any write through the API client, so the counts follow
+  // in-page changes (mark rejected, Gmail sync) and not only navigation.
+  const [dataVersion, setDataVersion] = useState(0);
+  useEffect(() => {
+    const onChange = () => setDataVersion((v) => v + 1);
+    window.addEventListener(DATA_CHANGED_EVENT, onChange);
+    return () => window.removeEventListener(DATA_CHANGED_EVENT, onChange);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -105,30 +156,99 @@ export function Layout() {
       .catch(() => {
         if (!cancelled) setPendingCount(null);
       });
+    listApplications()
+      .then((apps) => {
+        if (!cancelled) setStageCounts(countByStageBucket(apps));
+      })
+      .catch(() => {
+        if (!cancelled) setStageCounts(null);
+      });
     return () => {
       cancelled = true;
     };
-  }, [location.pathname]);
+  }, [location.pathname, location.search, dataVersion]);
+
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setJumpOpen((open) => !open);
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  const closeJump = useCallback(() => setJumpOpen(false), []);
+
+  function toggleCollapsed() {
+    setCollapsed((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(COLLAPSE_KEY, next ? "1" : "0");
+      } catch {
+        // Ignore: the rail still toggles for this session.
+      }
+      return next;
+    });
+  }
+
+  const activeStage =
+    location.pathname === "/applications"
+      ? new URLSearchParams(location.search).get("stage")
+      : null;
+
+  function renderStages() {
+    if (!stageCounts) return null;
+    return (
+      <ul className="nav-stages" aria-label="Applications by stage">
+        {STAGE_BUCKETS.map((bucket) => {
+          const count = stageCounts[bucket.id];
+          const classes = ["nav-stage"];
+          if (count === 0) classes.push("nav-stage-empty");
+          if (activeStage === bucket.id) classes.push("nav-stage-active");
+          return (
+            <li key={bucket.id}>
+              <Link
+                to={`/applications?stage=${bucket.id}`}
+                className={classes.join(" ")}
+                aria-current={activeStage === bucket.id ? "page" : undefined}
+              >
+                <span
+                  className={`stage-dot stage-dot-${bucket.id}`}
+                  aria-hidden="true"
+                />
+                <span className="nav-stage-label">{bucket.label}</span>
+                <span className="nav-stage-count">{count}</span>
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+    );
+  }
 
   function renderItem(item: NavItem) {
     const showBadge =
-      item.to === "/captures" &&
-      pendingCount !== null &&
-      pendingCount > 0;
+      item.to === "/captures" && pendingCount !== null && pendingCount > 0;
     return (
       <li key={item.to}>
         <NavLink
           to={item.to}
           end={item.to === "/"}
+          // The label is hidden when the rail is collapsed (by choice or
+          // below 900px), so the link carries its name explicitly.
+          aria-label={
+            showBadge ? `${item.label}, ${pendingCount} pending` : item.label
+          }
+          title={item.label}
           className={({ isActive }) =>
             isActive ? "nav-link nav-link-active" : "nav-link"
           }
         >
+          <Icon name={item.icon} className="nav-icon" />
           <span className="nav-link-body">
             <span className="nav-link-label">{item.label}</span>
-            {item.hint ? (
-              <span className="nav-link-hint">{item.hint}</span>
-            ) : null}
           </span>
           {showBadge ? (
             <span
@@ -139,6 +259,7 @@ export function Layout() {
             </span>
           ) : null}
         </NavLink>
+        {item.to === "/applications" ? renderStages() : null}
       </li>
     );
   }
@@ -154,16 +275,26 @@ export function Layout() {
 
   return (
     <div className="layout">
-      <aside className="sidebar">
+      <aside className={collapsed ? "sidebar sidebar-collapsed" : "sidebar"}>
         <div className="sidebar-brand">
-          <span className="sidebar-mark" aria-hidden="true">
-            jp
+          <h1 className="sidebar-title">jobapply</h1>
+          <span className="sidebar-title-mark" aria-hidden="true">
+            j
           </span>
-          <div>
-            <h1 className="sidebar-title">jobapply</h1>
-            <p className="sidebar-subtitle">Application cockpit</p>
-          </div>
         </div>
+
+        <button
+          type="button"
+          className="jump-trigger"
+          onClick={() => setJumpOpen(true)}
+          aria-label="Find a page, job or application"
+          aria-keyshortcuts={IS_MAC ? "Meta+K" : "Control+K"}
+          title="Find a page, job or application"
+        >
+          <Icon name="search" width={15} height={15} />
+          <span className="jump-trigger-label">Find…</span>
+          <span className="kbd">{IS_MAC ? "⌘K" : "Ctrl K"}</span>
+        </button>
 
         <nav aria-label="Primary" className="sidebar-nav">
           {renderGroup(TRACK_GROUP)}
@@ -179,13 +310,38 @@ export function Layout() {
           {renderGroup(CONFIGURE_GROUP)}
         </nav>
 
-        <SidebarActivityCenter />
+        <div className="sidebar-footer">
+          <SidebarActivityCenter />
+          <div className="sidebar-controls">
+            <button
+              type="button"
+              className="icon-button"
+              onClick={cycleTheme}
+              aria-label={`${THEME_LABEL[theme]}. Switch theme`}
+              title={THEME_LABEL[theme]}
+            >
+              <Icon name={THEME_ICON[theme]} />
+              <span className="theme-toggle-label">{THEME_LABEL[theme]}</span>
+            </button>
+            <button
+              type="button"
+              className="icon-button collapse-toggle"
+              onClick={toggleCollapsed}
+              aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+              aria-pressed={collapsed}
+              title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            >
+              <Icon name={collapsed ? "expand" : "collapse"} />
+            </button>
+          </div>
+        </div>
       </aside>
       <main className={contentClass(location.pathname)}>
         <div className={contentInnerClass(location.pathname)}>
           <Outlet />
         </div>
       </main>
+      {jumpOpen ? <JumpPalette pages={JUMP_PAGES} onClose={closeJump} /> : null}
     </div>
   );
 }

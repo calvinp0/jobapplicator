@@ -1,5 +1,18 @@
 const DEFAULT_BASE = "http://127.0.0.1:8000";
 
+/**
+ * Fired on ``window`` after any successful write (POST/PUT/PATCH/DELETE or
+ * upload), so shell surfaces such as the sidebar stage counts can refetch
+ * without every page wiring a callback.
+ */
+export const DATA_CHANGED_EVENT = "jobapply:data-changed";
+
+function announceDataChanged(): void {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event(DATA_CHANGED_EVENT));
+  }
+}
+
 export const API_BASE: string =
   (import.meta.env.VITE_API_BASE as string | undefined)?.replace(/\/$/, "") ??
   DEFAULT_BASE;
@@ -53,6 +66,7 @@ export async function apiRequest<T>(
     );
   }
 
+  if (method !== "GET") announceDataChanged();
   return parsed as T;
 }
 
@@ -81,6 +95,7 @@ export async function apiUpload<T>(
     );
   }
 
+  announceDataChanged();
   return parsed as T;
 }
 

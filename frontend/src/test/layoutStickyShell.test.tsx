@@ -9,6 +9,8 @@ const { listCapturesMock, getActivityMock } = vi.hoisted(() => ({
 
 vi.mock("../api", () => ({
   listCaptures: listCapturesMock,
+  listApplications: () => Promise.resolve([]),
+  listJobs: () => Promise.resolve([]),
   getActivity: getActivityMock,
 }));
 

@@ -11,6 +11,8 @@ const { getActivityMock, listCapturesMock } = vi.hoisted(() => ({
 vi.mock("../api", () => ({
   getActivity: getActivityMock,
   listCaptures: listCapturesMock,
+  listApplications: () => Promise.resolve([]),
+  listJobs: () => Promise.resolve([]),
 }));
 
 import { SidebarActivityCenter } from "../components/activity/SidebarActivityCenter";

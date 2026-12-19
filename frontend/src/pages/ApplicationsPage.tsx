@@ -1,5 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
+import {
+  isStageBucketId,
+  stageBucket,
+  stageBucketLabel,
+} from "../lib/applicationStages";
 import {
   ApiError,
   getGmailStatus,
@@ -158,6 +163,23 @@ export function ApplicationsPage() {
     null,
   );
   const [filter, setFilter] = useState<FilterId>("all");
+  // The sidebar's stage counts link here with ?stage=<bucket>; the list then
+  // shows exactly the rows that count was made from.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const stageParam = searchParams.get("stage");
+  const stage = isStageBucketId(stageParam) ? stageParam : null;
+
+  // A stage link narrows the list on its own: drop any chip filter so the
+  // rows always match the sidebar count the user clicked.
+  useEffect(() => {
+    if (stage) setFilter("all");
+  }, [stage]);
+
+  function clearStage() {
+    const next = new URLSearchParams(searchParams);
+    next.delete("stage");
+    setSearchParams(next);
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -231,7 +253,10 @@ export function ApplicationsPage() {
 
   const visibleApplications = useMemo(() => {
     if (!applications) return [];
-    const filtered = applications.filter((a) => matchesFilter(a, filter));
+    const filtered = applications.filter(
+      (a) =>
+        matchesFilter(a, filter) && (stage === null || stageBucket(a) === stage),
+    );
     return [...filtered].sort((a, b) => {
       const scoreA = attentionScore(a);
       const scoreB = attentionScore(b);
@@ -240,7 +265,7 @@ export function ApplicationsPage() {
       const tB = parseTimestamp(b.updated_at)?.getTime() ?? 0;
       return tB - tA;
     });
-  }, [applications, filter]);
+  }, [applications, filter, stage]);
 
   const filterCounts = useMemo(() => {
     const counts: Record<FilterId, number> = {
@@ -308,12 +333,26 @@ export function ApplicationsPage() {
         description="Track drafts, submissions, email evidence, and outcomes."
       />
 
+      {stage ? (
+        <p className="applications-stage-note" role="status">
+          Showing{" "}
+          <span className={`stage-dot stage-dot-${stage}`} aria-hidden="true" />{" "}
+          <strong>{stageBucketLabel(stage)}</strong> applications.{" "}
+          <button type="button" className="link-button" onClick={clearStage}>
+            Show every stage
+          </button>
+        </p>
+      ) : null}
+
       <Toolbar aria-label="Applications toolbar">
         <FilterChips
           ariaLabel="Filter applications"
           value={filter}
           options={filterOptions}
-          onChange={(next) => setFilter(next)}
+          onChange={(next) => {
+            setFilter(next);
+            if (stage) clearStage();
+          }}
         />
         <ToolbarGroup align="end">
           {gmailNotConfigured ? (

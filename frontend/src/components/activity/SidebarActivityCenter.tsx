@@ -117,6 +117,8 @@ export function SidebarActivityCenter() {
         className="sidebar-activity-trigger"
         aria-haspopup="dialog"
         aria-expanded={open}
+        aria-label={`Activity: ${label}`}
+        title={`Activity: ${label}`}
         onClick={toggle}
       >
         <span

@@ -4,6 +4,8 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 
 vi.mock("../api", () => ({
   listCaptures: vi.fn().mockResolvedValue([]),
+  listApplications: vi.fn().mockResolvedValue([]),
+  listJobs: vi.fn().mockResolvedValue([]),
   getActivity: vi.fn().mockResolvedValue({
     summary: {
       running_count: 0,

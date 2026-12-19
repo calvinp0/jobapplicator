@@ -22,6 +22,19 @@ import {
 } from "../lib/workflow";
 import { buildJobView, type JobView } from "../lib/dashboardJobs";
 import { DashboardActiveJobs } from "../components/dashboard";
+import { stageBucket } from "../lib/applicationStages";
+import { summarizeStanding } from "../lib/dashboardSummary";
+
+const QUIET_AFTER_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** Today's date as the page title, like the head of a ledger page. */
+function todayTitle(now: Date = new Date()): string {
+  return now.toLocaleDateString(undefined, {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+  });
+}
 
 function formatTimestamp(value: string | null): string {
   const d = parseTimestamp(value);
@@ -216,8 +229,9 @@ export function DashboardPage() {
   if (error) {
     return (
       <section className="dashboard">
-        <header className="page-header">
-          <h2>Application cockpit</h2>
+        <header className="page-header dashboard-header">
+          <p className="dashboard-eyebrow">Application cockpit</p>
+          <h2>{todayTitle()}</h2>
         </header>
         <p role="alert" className="error">
           {error}
@@ -234,8 +248,9 @@ export function DashboardPage() {
   ) {
     return (
       <section className="dashboard">
-        <header className="page-header">
-          <h2>Application cockpit</h2>
+        <header className="page-header dashboard-header">
+          <p className="dashboard-eyebrow">Application cockpit</p>
+          <h2>{todayTitle()}</h2>
         </header>
         <p>Loading dashboard…</p>
       </section>
@@ -259,6 +274,26 @@ export function DashboardPage() {
   );
 
   const nextAction = computeNextAction(activeJobViews);
+  const waitingApps = applications.filter((a) => stageBucket(a) === "sent");
+  const nowMs = Date.now();
+  const standing = summarizeStanding({
+    draftsToReview: activeJobViews.filter((v) => v.stage === "draft_ready")
+      .length,
+    readyToSend: activeJobViews.filter((v) => v.stage === "approved").length,
+    waiting: waitingApps.length,
+    quiet: waitingApps.filter((a) => {
+      const last =
+        parseTimestamp(a.last_email_at) ?? parseTimestamp(a.submitted_at);
+      return last !== null && nowMs - last.getTime() > QUIET_AFTER_MS;
+    }).length,
+    interviews: applications.filter((a) => a.timeline_stage === "interview")
+      .length,
+    hasData:
+      jobs.length > 0 ||
+      applications.length > 0 ||
+      runs.length > 0 ||
+      resumeVersions.length > 0,
+  });
   const activity = buildActivity(jobs, applications, resumeVersions, runs);
   const hasData =
     jobs.length > 0 ||
@@ -268,18 +303,19 @@ export function DashboardPage() {
 
   return (
     <section className="dashboard">
-      <header className="page-header">
-        <h2>Application cockpit</h2>
-        <p className="page-subtitle">
-          {hasData
-            ? `You have ${activeJobs.length} active job${
-                activeJobs.length === 1 ? "" : "s"
-              }, ${inFlightRuns.length} in-flight run${
-                inFlightRuns.length === 1 ? "" : "s"
-              }, and ${submittedApplications.length} application${
-                submittedApplications.length === 1 ? "" : "s"
-              } submitted.`
-            : "Capture a job from the browser extension to get started."}
+      <header className="page-header dashboard-header">
+        <p className="dashboard-eyebrow">Application cockpit</p>
+        <h2>{todayTitle()}</h2>
+        <p className="dashboard-standing">
+          {standing.map((part, i) =>
+            part.mark ? (
+              <span key={i} className="mark">
+                {part.text}
+              </span>
+            ) : (
+              <span key={i}>{part.text}</span>
+            ),
+          )}
         </p>
         <p className="dashboard-summary-sr">
           {activeJobs.length} active jobs · {inFlightRuns.length} in-flight runs
