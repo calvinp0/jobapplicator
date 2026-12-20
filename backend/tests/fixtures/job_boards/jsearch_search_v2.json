@@ -1,0 +1,63 @@
+{
+  "status": "OK",
+  "request_id": "example-request",
+  "parameters": {"query": "python developer in haifa", "country": "il", "date_posted": "week", "num_pages": 1},
+  "data": {
+    "jobs": [
+      {
+        "job_id": "Zx9aExample1==",
+        "job_title": "Backend Python Developer",
+        "employer_name": "Example Labs",
+        "job_publisher": "LinkedIn",
+        "job_apply_link": "https://www.linkedin.com/jobs/view/4123456789/?trk=jsearch&refId=abc",
+        "job_apply_is_direct": false,
+        "apply_options": [
+          {"publisher": "LinkedIn", "apply_link": "https://www.linkedin.com/jobs/view/4123456789/?trk=jsearch", "is_direct": false},
+          {"publisher": "Glassdoor", "apply_link": "https://www.glassdoor.com/job-listing/example-JV_KO0,24.htm", "is_direct": false}
+        ],
+        "job_description": "Build data services in Python.\nRequirements: 3+ years of Python.",
+        "job_is_remote": false,
+        "job_city": "Haifa",
+        "job_state": "Haifa District",
+        "job_country": "IL",
+        "job_location": "Haifa, Haifa District, Israel",
+        "job_posted_at_datetime_utc": "2025-02-27T08:00:00.000Z",
+        "job_posted_at_timestamp": 1740643200,
+        "job_google_link": "https://www.google.com/search?q=jobs&ibp=htl;jobs#htidocid=Zx9aExample1"
+      },
+      {
+        "job_id": "Zx9aExample2==",
+        "job_title": "Python Engineer, Platform",
+        "employer_name": "Acme Robotics",
+        "job_publisher": "Acme Robotics Careers",
+        "job_apply_link": "https://www.indeed.com/viewjob?jk=abc123",
+        "job_apply_is_direct": false,
+        "apply_options": [
+          {"publisher": "Indeed", "apply_link": "https://www.indeed.com/viewjob?jk=abc123", "is_direct": false},
+          {"publisher": "Acme Robotics Careers", "apply_link": "https://boards.greenhouse.io/acmerobotics/jobs/7001", "is_direct": true}
+        ],
+        "job_description": "Work on the robot fleet platform.",
+        "job_is_remote": true,
+        "job_city": null,
+        "job_state": null,
+        "job_country": "IL",
+        "job_location": null,
+        "job_posted_at_datetime_utc": null,
+        "job_posted_at_timestamp": 1740700000,
+        "job_google_link": null
+      },
+      {
+        "job_id": "Zx9aExample3==",
+        "job_title": "",
+        "employer_name": "No Title Inc",
+        "job_apply_link": "https://example.com/jobs/1"
+      },
+      {
+        "job_id": "Zx9aExample4==",
+        "job_title": "No link at all",
+        "employer_name": "Nowhere Ltd"
+      },
+      "not an object"
+    ]
+  }
+}

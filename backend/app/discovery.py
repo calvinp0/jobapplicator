@@ -95,7 +95,7 @@ from typing import Callable, Iterable, Optional
 
 from sqlalchemy.orm import Session
 
-from . import job_boards
+from . import job_boards, jsearch, jsearch_settings
 from .discovery_settings import get_discovery_filters
 from .job_boards import BoardFetchResult, NormalizedPosting
 from .models import (
@@ -113,6 +113,8 @@ from .url_canonicalizer import canonicalize_job_url
 logger = logging.getLogger(__name__)
 
 CAPTURE_METHOD = "ats_board_poll"
+#: A posting from a JSearch search (ADR-016), not from a company's own board.
+AGGREGATOR_CAPTURE_METHOD = "aggregator_search"
 OPERATOR_IMPORT = "operator_import"
 
 # A ``running`` row older than this is treated as left behind by a crashed
@@ -200,7 +202,9 @@ def capture_from_posting(
     }
     return JobCapture(
         source_platform=posting.provider,
-        capture_method=CAPTURE_METHOD,
+        capture_method=(
+            AGGREGATOR_CAPTURE_METHOD if posting.provider == jsearch.PROVIDER else CAPTURE_METHOD
+        ),
         source_url=posting.url,
         canonical_url=posting.canonical_url,
         external_url=posting.canonical_url,
@@ -326,11 +330,19 @@ class _RunState:
 # ---------------------------------------------------------------------------
 
 
-def _fetch_source(fetch: FetchFn, source: DiscoverySource, filters: Optional[DiscoveryFilters] = None):
+def _fetch_source(
+    fetch: FetchFn,
+    source: DiscoverySource,
+    filters: Optional[DiscoveryFilters] = None,
+    *,
+    jsearch_key: Optional[str] = None,
+    date_posted: str = "month",
+):
     """Return ``(postings, error_kind, error, describe)``; never raises for a bad source.
 
     ``describe`` is set for a board whose list carries no descriptions
     (Workday): it reads one posting's description, at one request each.
+    ``jsearch_key`` and ``date_posted`` are for a JSearch search (ADR-016).
     """
     comeet = source.provider == "comeet"
 
@@ -343,8 +355,18 @@ def _fetch_source(fetch: FetchFn, source: DiscoverySource, filters: Optional[Dis
         # by the browser extension (``/discovery/browser-scan``), so the
         # backend sends nothing and says where to go.
         return [], job_boards.ERROR_NEEDS_BROWSER, job_boards.WORKDAY_NEEDS_BROWSER, None
+    if source.provider == "jsearch" and not jsearch_key:
+        # Nothing is sent without the operator's key.
+        return [], jsearch.ERROR_NEEDS_KEY, "No JSearch API key: add yours in Settings.", None
     try:
-        if source.provider in ("workday", "eightfold"):
+        if source.provider == "jsearch":
+            result = fetch(
+                source.provider,
+                source.board_token,
+                jsearch_key=jsearch_key,
+                date_posted=date_posted,
+            )
+        elif source.provider in ("workday", "eightfold"):
             # A large employer's list is narrowed on the site, not here.
             result = fetch(
                 source.provider,
@@ -505,9 +527,20 @@ def _poll_source(
     """Read one board and screen its postings; filing waits for :func:`_share_cap`."""
     # Committed before the fetch so the attempt is recorded even if the run
     # is later aborted and rolled back.
-    source.last_polled_at = clock()
+    previous = source.last_polled_at
+    polled_at = clock()
+    source.last_polled_at = polled_at
     db.commit()
-    postings, error_kind, error, describe = _fetch_source(fetch, source, state.filters)
+    search = (
+        {
+            # A search asks only for what is new since its last check.
+            "jsearch_key": jsearch_settings.get_api_key(db),
+            "date_posted": jsearch.date_posted_since(previous, polled_at),
+        }
+        if source.provider == "jsearch"
+        else {}
+    )
+    postings, error_kind, error, describe = _fetch_source(fetch, source, state.filters, **search)
 
     entry = {
         "source_id": source.id,

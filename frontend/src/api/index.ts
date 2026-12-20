@@ -63,6 +63,7 @@ import type {
   GmailSyncApplicationsResponse,
   GmailUnlinkResponse,
   GmailOAuthSettings,
+  JSearchKeySettings,
   PastApplicationEmail,
   PastApplicationProposal,
   PastApplicationsResponse,
@@ -173,6 +174,7 @@ export type {
   GmailSyncApplicationsResponse,
   GmailUnlinkResponse,
   GmailOAuthSettings,
+  JSearchKeySettings,
   PastApplicationEmail,
   PastApplicationProposal,
   PastApplicationsResponse,
@@ -941,6 +943,19 @@ export function getGmailStatus(): Promise<GmailStatusResponse> {
 
 export function getGmailAuthUrl(): Promise<GmailAuthUrlResponse> {
   return apiRequest("/gmail/auth-url");
+}
+
+export function getJSearchKey(): Promise<JSearchKeySettings> {
+  return apiRequest("/settings/jsearch");
+}
+
+/** Saves the key; the answer shows only its last four characters. */
+export function setJSearchKey(apiKey: string): Promise<JSearchKeySettings> {
+  return apiRequest("/settings/jsearch", { method: "PUT", body: { api_key: apiKey } });
+}
+
+export function deleteJSearchKey(): Promise<JSearchKeySettings> {
+  return apiRequest("/settings/jsearch", { method: "DELETE" });
 }
 
 export function getGmailOAuthSettings(): Promise<GmailOAuthSettings> {

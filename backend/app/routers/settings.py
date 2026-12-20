@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from .. import gmail_settings, local_llm
+from .. import gmail_settings, jsearch_settings, local_llm
 from ..db import get_db
 from ..llm_providers import list_providers
 from ..local_reset import create_backup, reset_local_data
@@ -355,6 +355,42 @@ def update_gmail_oauth_settings(
 def delete_gmail_oauth_settings() -> GmailOAuthSettingsRead:
     gmail_settings.delete_config()
     return GmailOAuthSettingsRead(**gmail_settings.get_settings_view())
+
+
+# ---- JSearch API key (ADR-016) ---------------------------------------
+
+
+class JSearchKeyRead(BaseModel):
+    configured: bool
+    #: "settings", "environment" or "none".
+    source: str
+    #: The key's last four characters; the key itself is never returned.
+    key_last4: str | None = None
+
+
+class JSearchKeyUpdate(BaseModel):
+    # Checked in jsearch_settings, so a rejected value is never echoed back.
+    api_key: str
+
+
+@router.get("/jsearch", response_model=JSearchKeyRead)
+def read_jsearch_key(db: Session = Depends(get_db)) -> JSearchKeyRead:
+    return JSearchKeyRead(**jsearch_settings.get_view(db))
+
+
+@router.put("/jsearch", response_model=JSearchKeyRead)
+def update_jsearch_key(payload: JSearchKeyUpdate, db: Session = Depends(get_db)) -> JSearchKeyRead:
+    try:
+        jsearch_settings.save_key(db, payload.api_key)
+    except jsearch_settings.JSearchKeyInvalid as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    return JSearchKeyRead(**jsearch_settings.get_view(db))
+
+
+@router.delete("/jsearch", response_model=JSearchKeyRead)
+def delete_jsearch_key(db: Session = Depends(get_db)) -> JSearchKeyRead:
+    jsearch_settings.delete_key(db)
+    return JSearchKeyRead(**jsearch_settings.get_view(db))
 
 
 # ---- Reset local data (task 121) -------------------------------------

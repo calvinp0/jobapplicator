@@ -57,6 +57,11 @@ vi.mock("../api", () => ({
   importMasterResumeFile: importMasterResumeFileMock,
   importEvidenceSourceFile: importEvidenceSourceFileMock,
   resetLocalData: resetLocalDataMock,
+  getJSearchKey: vi.fn(() =>
+    Promise.resolve({ configured: false, source: "none", key_last4: null }),
+  ),
+  setJSearchKey: vi.fn(),
+  deleteJSearchKey: vi.fn(),
   getLlmProviderSetting: getLlmProviderSettingMock,
   setLlmProviderSetting: setLlmProviderSettingMock,
   getGmailStatus: getGmailStatusMock,

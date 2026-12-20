@@ -34,6 +34,7 @@ import type {
   MasterResume,
 } from "../api";
 import { extractApiDetail } from "../lib/api-errors";
+import { JSearchKeyCard } from "../components/settings/JSearchKeyCard";
 import { Button, PageHeader, SettingInfo, SettingsGroup } from "../components/ui";
 
 const DEFAULT_REDIRECT_URI = "http://localhost:8000/gmail/oauth/callback";
@@ -2352,6 +2353,13 @@ export function SettingsPage() {
             await refreshEvidence();
           }}
         />
+      </SettingsGroup>
+
+      <SettingsGroup
+        label="Job search"
+        description="Searches on job sites through JSearch, for the Discover watchlist (ADR-016)."
+      >
+        <JSearchKeyCard />
       </SettingsGroup>
 
       <SettingsGroup

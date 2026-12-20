@@ -1148,7 +1148,9 @@ export type DiscoveryProvider =
   | "ashby"
   | "comeet"
   | "workday"
-  | "eightfold";
+  | "eightfold"
+  // A JSearch search (ADR-016): board_token is "<country>:<query>".
+  | "jsearch";
 
 export interface DiscoverySource {
   id: string;
@@ -1182,9 +1184,25 @@ export interface DiscoverySourceCreateComeet {
   enabled?: boolean;
 }
 
+// A JSearch search: board_token is "<country>:<query>"; the query names it.
+export interface DiscoverySourceCreateJSearch {
+  provider: "jsearch";
+  board_token: string;
+  company_name?: string;
+  enabled?: boolean;
+}
+
 export type DiscoverySourceCreate =
   | DiscoverySourceCreateByUrl
-  | DiscoverySourceCreateComeet;
+  | DiscoverySourceCreateComeet
+  | DiscoverySourceCreateJSearch;
+
+/** Where the JSearch key comes from; the key itself is never returned. */
+export interface JSearchKeySettings {
+  configured: boolean;
+  source: "settings" | "environment" | "none";
+  key_last4: string | null;
+}
 
 // The backend rejects any other key.
 export interface DiscoverySourceUpdate {
@@ -1218,6 +1236,7 @@ export type DiscoveryRunTrigger =
 /** The `capture_method` values software files into the Discover inbox. */
 export type DiscoveryCaptureMethod =
   | "ats_board_poll"
+  | "aggregator_search"
   | "gmail_job_alert"
   | "operator_import";
 

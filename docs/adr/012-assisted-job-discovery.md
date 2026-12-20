@@ -149,4 +149,5 @@ the app from acting when the user is not looking.
   `docs/contracts/job_discovery.md`.
 - Form prefill and other submission assistance are outside this ADR.
 - Amended by ADR-014 (`docs/adr/014-linkedin-intake-via-alerts-and-import.md`), which adds LinkedIn job-alert emails and operator import as intake paths. The app still never reads LinkedIn.
+- Amended by ADR-016 (`docs/adr/016-jsearch-aggregator-searches.md`), which adds the operator's own JSearch searches as a source, taking up the deferred aggregator alternative for one API. The app still never reads LinkedIn.
 - Comeet's Careers API is added as a fourth board source of the same kind; adding a Comeet source by URL makes one lookup request to Comeet's hosted job page on www.comeet.com.

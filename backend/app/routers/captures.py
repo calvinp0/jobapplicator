@@ -72,12 +72,12 @@ def _job_from_capture(capture: JobCapture) -> Job:
 
 
 # Capture methods filed by software rather than by the operator: a board run
-# (``ats_board_poll``), an operator import (``operator_import``) and a Gmail
+# (``ats_board_poll``), a JSearch search (``aggregator_search``), an operator import (``operator_import``) and a Gmail
 # alert check (``gmail_job_alert``). A hand capture of the same posting fills
 # such a row in instead of adding a second one. Kept as literals because
 # importing the discovery modules here would bind them before the test
 # fixture reloads this module; a test keeps them equal to their sources.
-_SOFTWARE_CAPTURE_METHODS = ("ats_board_poll", "operator_import", "gmail_job_alert")
+_SOFTWARE_CAPTURE_METHODS = ("ats_board_poll", "aggregator_search", "operator_import", "gmail_job_alert")
 
 _DISMISSED_DETAIL = "You dismissed this posting in JobApplicator. Nothing was captured."
 

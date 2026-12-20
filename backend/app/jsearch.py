@@ -1,0 +1,215 @@
+"""JSearch searches as a discovery source (ADR-016).
+
+A search is a :class:`~app.models.DiscoverySource` with provider ``jsearch``
+whose ``board_token`` is ``<country>:<query>``, for example
+``il:python developer in Haifa``. A run sends one ``GET`` to JSearch's
+``/search-v2`` for one page of postings, with the operator's key in the
+``x-api-key`` header. JSearch collects its listings from Google for Jobs; the
+app sends nothing to LinkedIn or the other sites, and never fetches a
+posting's link.
+"""
+
+from __future__ import annotations
+
+import re
+from datetime import datetime, timedelta, timezone
+from typing import Any, Optional
+from urllib.parse import urlencode
+
+from . import job_boards
+from .job_boards import (
+    ERROR_BAD_PAYLOAD,
+    ERROR_RATE_LIMITED,
+    ERROR_UNAVAILABLE,
+    MAX_EXTERNAL_ID_LENGTH,
+    BoardFetchResult,
+    NormalizedPosting,
+)
+from .url_canonicalizer import canonicalize_job_url
+
+PROVIDER = "jsearch"
+SEARCH_URL = "https://api.openwebninja.com/jsearch/search-v2"
+MAX_QUERY_LENGTH = 200
+
+#: No key is saved or set in the environment.
+ERROR_NEEDS_KEY = "needs_key"
+#: JSearch refused the key (HTTP 401 or 403).
+ERROR_KEY_REJECTED = "key_rejected"
+
+_COUNTRY = re.compile(r"^[a-z]{2}$")
+_SPACES = re.compile(r"\s+")
+
+
+def normalize_token(value: Any) -> str:
+    """``<country>:<query>`` with a lower-case country and single spaces.
+
+    Raises :class:`ValueError` with a message fit to show the operator.
+    """
+    text = value.strip() if isinstance(value, str) else ""
+    country, sep, query = text.partition(":")
+    country = country.strip().lower()
+    query = _SPACES.sub(" ", query).strip()
+    if not sep or not _COUNTRY.match(country):
+        raise ValueError("A JSearch search needs a two-letter country code, for example il or us.")
+    if len(query) < 2 or len(query) > MAX_QUERY_LENGTH:
+        raise ValueError(f"A JSearch query must be 2 to {MAX_QUERY_LENGTH} characters long.")
+    return f"{country}:{query}"
+
+
+def split_token(token: str) -> tuple[str, str]:
+    country, _, query = normalize_token(token).partition(":")
+    return country, query
+
+
+def date_posted_since(last_checked: Optional[datetime], now: datetime) -> str:
+    """JSearch's ``date_posted`` window that covers the time since the last check."""
+    if last_checked is None:
+        return "month"
+    # SQLite returns stored times without a zone; they are UTC.
+    if last_checked.tzinfo is None:
+        last_checked = last_checked.replace(tzinfo=timezone.utc)
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=timezone.utc)
+    age = now - last_checked
+    if age <= timedelta(days=1):
+        return "today"
+    if age <= timedelta(days=3):
+        return "3days"
+    if age <= timedelta(days=7):
+        return "week"
+    return "month"
+
+
+def search_url(token: str, date_posted: str) -> str:
+    country, query = split_token(token)
+    params = {
+        "query": query,
+        "country": country,
+        "date_posted": date_posted,
+        "num_pages": "1",
+    }
+    return f"{SEARCH_URL}?{urlencode(params)}"
+
+
+def _status_failure(code: int) -> BoardFetchResult:
+    if code in (401, 403):
+        return job_boards._fail(
+            ERROR_KEY_REJECTED,
+            f"JSearch refused the API key (HTTP {code}). Check it in Settings.",
+        )
+    if code == 429:
+        return job_boards._fail(
+            ERROR_RATE_LIMITED,
+            "JSearch's request limit is used up for now (HTTP 429).",
+        )
+    return job_boards._fail(ERROR_UNAVAILABLE, f"JSearch returned HTTP {code}")
+
+
+def _jobs(payload: Any) -> Optional[list]:
+    """The postings: ``data.jobs`` on ``/search-v2``, or a list in ``data``."""
+    if not isinstance(payload, dict):
+        return None
+    data = payload.get("data")
+    if isinstance(data, dict):
+        jobs = data.get("jobs")
+        return jobs if isinstance(jobs, list) else None
+    return data if isinstance(data, list) else None
+
+
+def _link(job: dict) -> Optional[str]:
+    """The employer's own apply link when there is one, then JSearch's choices."""
+    options = job.get("apply_options")
+    options = [o for o in options if isinstance(o, dict)] if isinstance(options, list) else []
+    for option in options:
+        if option.get("is_direct") is True:
+            url = job_boards._usable_url(option.get("apply_link"))
+            if url:
+                return url
+    for candidate in (
+        job.get("job_apply_link"),
+        *(o.get("apply_link") for o in options),
+        job.get("job_google_link"),
+    ):
+        url = job_boards._usable_url(candidate)
+        if url:
+            return url
+    return None
+
+
+def _location(job: dict) -> Optional[str]:
+    text = job_boards._clean_str(job.get("job_location"))
+    if text:
+        return text
+    parts = [job_boards._clean_str(job.get(key)) for key in ("job_city", "job_state", "job_country")]
+    return ", ".join(p for p in parts if p) or None
+
+
+def _posted_at(job: dict) -> Optional[datetime]:
+    parsed = job_boards._parse_dt(job.get("job_posted_at_datetime_utc"))
+    if parsed is not None:
+        return parsed
+    stamp = job.get("job_posted_at_timestamp")
+    if isinstance(stamp, (int, float)) and not isinstance(stamp, bool) and stamp > 0:
+        try:
+            return datetime.fromtimestamp(stamp, tz=timezone.utc)
+        except (OverflowError, OSError, ValueError):
+            return None
+    return None
+
+
+def to_posting(job: dict) -> Optional[NormalizedPosting]:
+    job_id = job_boards._vendor_id(job.get("job_id"))
+    title = job_boards._clean_str(job.get("job_title"))
+    url = _link(job)
+    if not job_id or not title or not url or len(job_id) > MAX_EXTERNAL_ID_LENGTH:
+        return None
+    remote = job.get("job_is_remote")
+    return NormalizedPosting(
+        provider=PROVIDER,
+        # JSearch's own id, not tied to the query, so two searches that find
+        # the same posting file it once.
+        external_job_id=job_id,
+        title=title,
+        company_name=job_boards._clean_str(job.get("employer_name")),
+        location=_location(job),
+        remote=remote if isinstance(remote, bool) else None,
+        url=url,
+        canonical_url=canonicalize_job_url(url).canonical_url,
+        description_text=job_boards._clean_str(job.get("job_description")) or "",
+        posted_at=_posted_at(job),
+    )
+
+
+def fetch(
+    token: str,
+    *,
+    key: Optional[str],
+    date_posted: str = "month",
+    opener=None,
+    timeout: float = 30,
+) -> BoardFetchResult:
+    """One page of postings for one search. Never raises for a network failure."""
+    if not key:
+        return job_boards._fail(
+            ERROR_NEEDS_KEY, "No JSearch API key: add yours in Settings to run JSearch searches."
+        )
+    url = search_url(token, date_posted)
+    if opener is None:
+        opener = job_boards._default_opener()
+    body, failure = job_boards._get_bytes(
+        url,
+        opener,
+        timeout,
+        accept="application/json",
+        status_failure=_status_failure,
+        # The key is in a header; quiet keeps exception text out of errors.
+        quiet=True,
+        headers={"x-api-key": key},
+    )
+    payload, failure = job_boards._decode_json(body, failure)
+    if failure is not None:
+        return failure
+    jobs = _jobs(payload)
+    if jobs is None:
+        return job_boards._fail(ERROR_BAD_PAYLOAD, "unexpected JSearch response shape")
+    return job_boards._ok(job_boards._collect(jobs, to_posting))

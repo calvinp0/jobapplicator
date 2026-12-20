@@ -14,12 +14,14 @@ import { parseTimestamp } from "../../lib/workflow";
 /** The `capture_method` values software files into the Discover inbox. */
 export const DISCOVERED_METHODS: readonly DiscoveryCaptureMethod[] = [
   "ats_board_poll",
+  "aggregator_search",
   "gmail_job_alert",
   "operator_import",
 ];
 
 const SOURCE_LABELS: Record<DiscoveryCaptureMethod, string> = {
   ats_board_poll: "Watched board",
+  aggregator_search: "JSearch search",
   gmail_job_alert: "Job alert email",
   operator_import: "Imported",
 };
@@ -69,6 +71,7 @@ const PROVIDER_LABELS: Record<DiscoveryProvider, string> = {
   workday: "Workday",
   comeet: "Comeet",
   eightfold: "Careers site",
+  jsearch: "JSearch",
 };
 
 /** Board providers by name; the two capture-method providers by their source. */
@@ -80,10 +83,22 @@ export function providerLabel(provider: string): string {
   );
 }
 
+/** A JSearch search's country and query, from its `<country>:<query>` token. */
+export function jsearchParts(token: string): { country: string; query: string } {
+  const at = token.indexOf(":");
+  return at < 0
+    ? { country: "", query: token }
+    : { country: token.slice(0, at).toUpperCase(), query: token.slice(at + 1) };
+}
+
 /** Provider and board token of a watched board, with the masked token if it has one. */
 export function sourceMeta(
   source: Pick<DiscoverySource, "provider" | "board_token" | "api_token_masked">,
 ): string {
+  if (source.provider === "jsearch") {
+    const { country, query } = jsearchParts(source.board_token);
+    return `JSearch search · “${query}” in ${country} · one request each run`;
+  }
   const base = `${providerLabel(source.provider)} · ${source.board_token}`;
   return source.api_token_masked ? `${base} · token ${source.api_token_masked}` : base;
 }
@@ -129,6 +144,10 @@ export function runSkipped(run: Pick<DiscoveryRun, "source_results">): number | 
 /** Provider and token of a board, or only the source of an alert or import. */
 export function resultSourceMeta(result: DiscoverySourceResult): string {
   const provider = providerLabel(result.provider);
+  if (result.provider === "jsearch" && result.board_token) {
+    const { country, query } = jsearchParts(result.board_token);
+    return `JSearch · “${query}” in ${country}`;
+  }
   return result.board_token ? `${provider} · ${result.board_token}` : provider;
 }
 
@@ -139,6 +158,8 @@ const ERROR_KIND_LABELS: Record<string, string> = {
   unavailable: "Board unavailable",
   bad_payload: "Unexpected response",
   invalid_source: "Invalid board",
+  needs_key: "No JSearch key: add yours in Settings",
+  key_rejected: "JSearch refused the key: check it in Settings",
 };
 
 /** Plain-language label for a run error; unknown kinds get a generic label. */
@@ -296,6 +317,35 @@ export function formatWhen(when: Date): string {
 
 export function enabledSources(sources: DiscoverySource[]): DiscoverySource[] {
   return sources.filter((s) => s.enabled);
+}
+
+/** How many switched-on sources a run reads, and by which route. */
+export interface RunScope {
+  /** Company boards the backend reads itself. */
+  boards: number;
+  /** Workday boards, read through the browser extension. */
+  workday: number;
+  /** JSearch searches, one request each (ADR-016). */
+  searches: number;
+}
+
+export function runScope(sources: DiscoverySource[]): RunScope {
+  const enabled = enabledSources(sources);
+  const workday = enabled.filter((s) => s.provider === "workday").length;
+  const searches = enabled.filter((s) => s.provider === "jsearch").length;
+  return { boards: enabled.length - workday - searches, workday, searches };
+}
+
+/** "105 boards, 2 JSearch searches and 10 Workday boards", leaving out zeros. */
+export function scopeText(scope: RunScope): string {
+  const parts = [
+    scope.boards ? plural(scope.boards, "company board") : "",
+    scope.searches ? plural(scope.searches, "JSearch search", "JSearch searches") : "",
+    scope.workday ? `${plural(scope.workday, "Workday board")} through the browser extension` : "",
+  ].filter(Boolean);
+  return parts.length <= 1
+    ? (parts[0] ?? "")
+    : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
 }
 
 export function isErrored(result: DiscoverySourceResult): boolean {

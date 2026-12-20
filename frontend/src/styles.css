@@ -7392,3 +7392,8 @@ h3 .status-badge {
   gap: var(--space-2);
   align-items: center;
 }
+
+/* A two-letter field, such as a JSearch country code. */
+.discover-field-short {
+  max-width: 8rem;
+}

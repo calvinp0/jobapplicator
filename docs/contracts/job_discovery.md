@@ -63,6 +63,7 @@ its own method (for example `browser_extension_current_page`).
 | `lever` | `https://jobs.lever.co/<board_token>` |
 | `ashby` | `https://jobs.ashbyhq.com/<board_token>` |
 | `comeet` | `https://www.comeet.com/jobs/<slug>/<company_uid>` (the company's hosted page; a position path may follow) |
+| `jsearch` | Not a board: a search. `board_token` is `<country>:<query>` (ADR-016; see below) |
 
 The provider ids are lowercase and stable. They are stored in
 `DiscoverySource.provider` and in `JobCapture.source_platform`, and they
@@ -907,3 +908,33 @@ manual run in that state returns `409`.
   Descriptions are read only for postings that are filed. A posting whose id
   is already held from Workday is a duplicate. These sites also limit request
   volume: a second scan soon after the first is refused.
+
+## JSearch searches (ADR-016, added 2026-12-20)
+
+A JSearch search is a `DiscoverySource` with `provider: "jsearch"`. It
+reaches job sites the app must not read itself, LinkedIn among them, through
+OpenWeb Ninja's JSearch API, which does the collecting.
+
+- **Adding one:** `POST /discovery/sources` with `{"provider": "jsearch",
+  "board_token": "<country>:<query>", "company_name"?}`. The country is two
+  letters and is lower-cased; the query is 2 to 200 characters, with runs of
+  spaces made single. `company_name` defaults to the query. `api_token` is
+  refused. The Boards tab has an "Add a JSearch search" form for this.
+- **The key:** the operator's own, from `PUT /settings/jsearch` (`{"api_key":
+  "..."}`, 8 to 200 printable characters, never returned: `GET` answers
+  `{configured, source: "settings" | "environment" | "none", key_last4}`;
+  `DELETE` removes the saved key) or the `JSEARCH_API_KEY` environment
+  variable. The saved key wins. With no key a run skips the search with
+  `error_kind: "needs_key"` and sends nothing.
+- **The request:** one `GET https://api.openwebninja.com/jsearch/search-v2`
+  per search per run, with the key in `x-api-key` and `query`, `country`,
+  `num_pages=1` and `date_posted`. `date_posted` covers the time since the
+  search was last checked: `today` (up to a day), `3days`, `week`, else
+  `month`, which is also used for a search never checked. A 401 or 403 is `error_kind: "key_rejected"`; a 429
+  is a rate limit.
+- **Filing:** results go through the same filters, duplicate check and run
+  cap as a board, and are filed as pending captures with `capture_method:
+  "aggregator_search"` and `source_platform: "jsearch"`. A posting's link is
+  its direct apply link when JSearch marks one, else its apply link, else
+  its Google link. `external_job_id` is JSearch's `job_id`.
+

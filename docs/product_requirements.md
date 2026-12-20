@@ -90,6 +90,10 @@ Permitted LinkedIn intake (ADR-014):
 
 Both paths follow the Required discovery behavior above: each posting lands as an unconfirmed capture and is never auto-confirmed.
 
+Permitted aggregator search (ADR-016):
+- JSearch searches the operator adds (a query and a country), each read once per run with the operator's own key; JSearch collects the listings from Google for Jobs, and the app sends nothing to LinkedIn or the other sites
+- the postings follow the Required discovery behavior above
+
 Forbidden discovery behavior:
 - crawling search results or following links between postings
 - the app (backend, frontend or extension) reading LinkedIn, Indeed, or any job site that needs a login or forbids automated access, or holding a session for one
@@ -135,7 +139,7 @@ The app tracks:
 
 ## Non-Goals
 
-- No autonomous job searching beyond polling the public job boards on the user's own watchlist (see Job Discovery and ADR-012) and the two LinkedIn intake paths in ADR-014. The app itself never searches LinkedIn.
+- No autonomous job searching beyond polling the public job boards on the user's own watchlist (see Job Discovery and ADR-012) and the two LinkedIn intake paths in ADR-014, and the operator's own JSearch searches (ADR-016). The app itself never searches LinkedIn.
 - No automatic Easy Apply clicking.
 - No automatic resume attachment.
 - No automatic submission.

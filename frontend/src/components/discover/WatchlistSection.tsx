@@ -33,10 +33,15 @@ export function WatchlistSection({
 
   const [url, setUrl] = useState("");
   const [companyName, setCompanyName] = useState("");
-  // Comeet by uid and token, for a company whose page showed no token.
-  const [comeetMode, setComeetMode] = useState(false);
+  // "comeet": Comeet by uid and token, for a company whose page showed no
+  // token. "jsearch": a JSearch search (ADR-016) instead of a board.
+  const [mode, setMode] = useState<"url" | "comeet" | "jsearch">("url");
+  const comeetMode = mode === "comeet";
+  const searchMode = mode === "jsearch";
   const [comeetUid, setComeetUid] = useState("");
   const [comeetToken, setComeetToken] = useState("");
+  const [query, setQuery] = useState("");
+  const [country, setCountry] = useState("il");
   const [formError, setFormError] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [status, setStatus] = useState("");
@@ -47,6 +52,7 @@ export function WatchlistSection({
   const urlRef = useRef<HTMLInputElement>(null);
   const uidRef = useRef<HTMLInputElement>(null);
   const tokenRef = useRef<HTMLInputElement>(null);
+  const queryRef = useRef<HTMLInputElement>(null);
   const nameRef = useRef<HTMLInputElement>(null);
   const checkboxRefs = useRef(new Map<string, HTMLInputElement>());
   const pendingFocus = useRef<FocusTarget | null>(null);
@@ -91,7 +97,18 @@ export function WatchlistSection({
     if (adding) return;
     const name = companyName.trim();
     let body: DiscoverySourceCreate;
-    if (comeetMode) {
+    if (searchMode) {
+      const words = query.trim().replace(/\s+/g, " ");
+      const code = country.trim().toLowerCase();
+      if (words.length < 2 || !/^[a-z]{2}$/.test(code)) {
+        setFormError("Enter what to search for and a two-letter country code, for example il.");
+        queryRef.current?.focus();
+        return;
+      }
+      body = name
+        ? { provider: "jsearch", board_token: `${code}:${words}`, company_name: name }
+        : { provider: "jsearch", board_token: `${code}:${words}` };
+    } else if (comeetMode) {
       const uid = comeetUid.trim();
       const token = comeetToken.trim();
       if (!uid || !token || !name) {
@@ -126,12 +143,13 @@ export function WatchlistSection({
       setCompanyName("");
       setComeetUid("");
       setComeetToken("");
+      setQuery("");
       setFormError(null);
       setActionError(null);
       setStatus(`Added ${created.company_name}.`);
     } catch (err: unknown) {
       setFormError(extractApiDetail(err));
-      (comeetMode ? tokenRef : urlRef).current?.focus();
+      (searchMode ? queryRef : comeetMode ? tokenRef : urlRef).current?.focus();
     } finally {
       setAdding(false);
     }
@@ -190,7 +208,40 @@ export function WatchlistSection({
       description="Company job boards that are checked each time you find new jobs."
     >
       <form className="discover-add-form" onSubmit={handleAdd} noValidate>
-        {comeetMode ? (
+        {searchMode ? (
+          <>
+            <label className="field">
+              <span>Search for</span>
+              <input
+                ref={queryRef}
+                type="text"
+                autoComplete="off"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                aria-invalid={formError ? "true" : undefined}
+                aria-describedby={formError ? `${helpId} ${errorId}` : helpId}
+              />
+            </label>
+            <label className="field discover-field-short">
+              <span>Country</span>
+              <input
+                type="text"
+                autoComplete="off"
+                spellCheck={false}
+                maxLength={2}
+                value={country}
+                onChange={(e) => setCountry(e.target.value)}
+                aria-describedby={helpId}
+              />
+            </label>
+            <p id={helpId} className="muted discover-hint">
+              JSearch looks across LinkedIn, Indeed, Glassdoor and company
+              sites, for example &ldquo;python developer&rdquo; in il. Each run
+              sends this one search with your key from Settings, and asks only
+              for postings since the last run. Your filters still apply.
+            </p>
+          </>
+        ) : comeetMode ? (
           <>
             <label className="field">
               <span>Comeet company uid</span>
@@ -248,7 +299,9 @@ export function WatchlistSection({
           </>
         )}
         <label className="field">
-          <span>{comeetMode ? "Company name" : "Company name (optional)"}</span>
+          <span>
+            {comeetMode ? "Company name" : searchMode ? "Name (optional)" : "Company name (optional)"}
+          </span>
           <input
             ref={nameRef}
             type="text"
@@ -265,17 +318,33 @@ export function WatchlistSection({
               if (adding) e.preventDefault();
             }}
           >
-            {adding ? "Adding board…" : "Add board"}
+            {adding
+              ? searchMode
+                ? "Adding search…"
+                : "Adding board…"
+              : searchMode
+                ? "Add search"
+                : "Add board"}
           </Button>
           <Button
             variant="secondary"
             aria-expanded={comeetMode}
             onClick={() => {
-              setComeetMode((on) => !on);
+              setMode((m) => (m === "comeet" ? "url" : "comeet"));
               setFormError(null);
             }}
           >
             Enter Comeet uid and token
+          </Button>
+          <Button
+            variant="secondary"
+            aria-expanded={searchMode}
+            onClick={() => {
+              setMode((m) => (m === "jsearch" ? "url" : "jsearch"));
+              setFormError(null);
+            }}
+          >
+            Add a JSearch search
           </Button>
         </div>
         {formError ? (

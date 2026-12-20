@@ -502,26 +502,28 @@ def _get_bytes(
     status_failure: Callable[[int], BoardFetchResult] = _status_failure,
     quiet: bool = False,
     json_body: Any = None,
+    headers: Optional[dict[str, str]] = None,
 ) -> tuple[Optional[bytes], Optional[BoardFetchResult]]:
     """Return ``(body, None)`` on success or ``(None, failure_result)``.
 
     With ``json_body`` the request is a ``POST`` of that value as JSON.
+    ``headers`` are added to the request (JSearch's key).
 
     ``quiet`` is for a URL that carries a credential: no failure text then
     contains an exception message, only its type, and an unexpected exception
     becomes ``unavailable`` instead of propagating.
     """
     try:
-        headers = {"User-Agent": USER_AGENT, "Accept": accept}
+        sent = {"User-Agent": USER_AGENT, "Accept": accept, **(headers or {})}
         data = None
         if json_body is not None:
             data = json.dumps(json_body).encode("utf-8")
-            headers["Content-Type"] = "application/json"
+            sent["Content-Type"] = "application/json"
         request = urllib.request.Request(
             url,
             data=data,
             method="GET" if data is None else "POST",
-            headers=headers,
+            headers=sent,
         )
         with opener.open(request, timeout=timeout) as response:
             status = getattr(response, "status", None)
@@ -1332,7 +1334,7 @@ _FETCHERS: dict[str, tuple[Callable, Callable, Callable]] = {
     "lever": (_lever_url, _lever_jobs, _lever_posting),
     "ashby": (_ashby_url, _jobs_key_list, _ashby_posting),
 }
-PROVIDERS = (*_FETCHERS, "comeet", "workday", "eightfold")
+PROVIDERS = (*_FETCHERS, "comeet", "workday", "eightfold", "jsearch")
 
 
 def fetch_postings(
@@ -1345,6 +1347,8 @@ def fetch_postings(
     locations: Optional[list[str]] = None,
     keywords: Optional[list[str]] = None,
     sleep: Callable[[float], None] = time.sleep,
+    jsearch_key: Optional[str] = None,
+    date_posted: str = "month",
 ) -> BoardFetchResult:
     """Fetch and normalize one company board. See the module docstring.
 
@@ -1352,7 +1356,8 @@ def fetch_postings(
     rejected for every other provider. ``locations`` and ``keywords`` narrow a
     Workday list on the site and are ignored by the other providers, whose
     one response is the whole board. ``sleep`` is the pause between Workday
-    requests.
+    requests. ``jsearch_key`` and ``date_posted`` are for a JSearch search
+    (``app.jsearch``), whose ``board_token`` is ``<country>:<query>``.
     """
     if not isinstance(provider, str) or provider not in PROVIDERS:
         raise ValueError(f"unsupported provider {provider!r}; expected one of {PROVIDERS}")
@@ -1367,6 +1372,16 @@ def fetch_postings(
         return _fetch_comeet(uid, comeet_token, opener, timeout)
     if api_token is not None:
         raise ValueError(f"api_token is not used by the {provider} provider")
+    if provider == "jsearch":
+        from . import jsearch  # imports this module
+
+        return jsearch.fetch(
+            jsearch.normalize_token(token),
+            key=jsearch_key,
+            date_posted=date_posted,
+            opener=opener,
+            timeout=max(timeout, 30),
+        )
     if provider == "workday":
         workday_token = normalize_workday_token(token)
         if opener is None:

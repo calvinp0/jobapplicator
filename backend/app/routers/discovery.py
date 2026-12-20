@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from .. import job_boards
+from .. import job_boards, jsearch
 from ..db import get_db
 from ..discovery import (
     DiscoveryRunInProgress,
@@ -274,12 +274,21 @@ def create_source(
     else:
         provider = payload.provider
         board_token = _clean(payload.board_token)
-        if provider is None or not board_token or not company_name:
+        if provider is None or not board_token or (not company_name and provider != "jsearch"):
             raise _unprocessable(
                 "provider, board_token and company_name are required "
                 "unless board_url is given"
             )
-        if provider == "comeet":
+        if provider == "jsearch":
+            # ADR-016: a search, "<country>:<query>", named by its query.
+            if payload.api_token is not None:
+                raise _unprocessable("api_token is only used for comeet sources")
+            try:
+                board_token = jsearch.normalize_token(board_token)
+            except ValueError as exc:
+                raise _unprocessable(str(exc)) from exc
+            company_name = company_name or board_token.partition(":")[2]
+        elif provider == "comeet":
             # Checked here, not in the schema, so a rejected token is not echoed.
             try:
                 board_token = job_boards.normalize_comeet_uid(board_token)

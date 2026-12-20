@@ -16,8 +16,10 @@ import {
   isErrored,
   plural,
   resultSourceMeta,
+  runScope,
+  scopeText,
 } from "./discoverModel";
-import type { DiscoveryAction, DiscoveryActionError } from "./discoverModel";
+import type { DiscoveryAction, DiscoveryActionError, RunScope } from "./discoverModel";
 
 const isWorkday = (source: DiscoverySource) => source.provider === "workday";
 
@@ -39,6 +41,8 @@ export interface DiscoveryRunState {
   status: string;
   enabledCount: number;
   workdayCount: number;
+  /** Switched-on sources by how a run reads them. */
+  scope: RunScope;
   unavailableReason: string | null;
   canRun: boolean;
   canCheckAlerts: boolean;
@@ -73,6 +77,7 @@ export function useDiscoveryRun(
   const enabled = sources ? enabledSources(sources) : [];
   const enabledCount = enabled.length;
   const workdayCount = enabled.filter(isWorkday).length;
+  const scope = runScope(sources ?? []);
   const unavailableReason =
     sources === null
       ? sourcesError
@@ -128,7 +133,7 @@ export function useDiscoveryRun(
     const workday = workdayCount;
     void start(
       "boards",
-      `Checking ${plural(enabledCount - workday, "board")}. This can take a minute.`,
+      `Checking ${scopeText({ ...scope, workday: 0 })}. This can take a minute.`,
       () => runDiscovery(),
       async (result) => {
         if (workday === 0) return boardRunSummary(result, null);
@@ -174,6 +179,7 @@ export function useDiscoveryRun(
     status,
     enabledCount,
     workdayCount,
+    scope,
     unavailableReason,
     canRun,
     canCheckAlerts,
@@ -197,8 +203,8 @@ export function RunBar({
   const ids = useId();
   const headingId = `${ids}-h`;
   const hintId = `${ids}-hint`;
-  const { busy, run, error, status, enabledCount, workdayCount, unavailableReason } = state;
-  const serverCount = enabledCount - workdayCount;
+  const { busy, run, error, status, enabledCount, scope, unavailableReason } = state;
+  const onlyBoards = scope.workday === 0 && scope.searches === 0;
 
   return (
     <section className="discover-run-bar" aria-labelledby={headingId}>
@@ -208,9 +214,9 @@ export function RunBar({
           <p className="discover-run-bar-scope">
             {enabledCount === 0
               ? "Reads the company boards you watch, or your job-alert emails, and files what passes your filters for review."
-              : workdayCount === 0
+              : onlyBoards
                 ? `Reads all ${plural(enabledCount, "board")} you have switched on and files what passes your filters for review.`
-                : `Reads all ${plural(enabledCount, "board")} you have switched on: ${serverCount} from here and ${plural(workdayCount, "Workday board")} through the browser extension.`}{" "}
+                : `Reads everything you have switched on: ${scopeText(scope)}.`}{" "}
             A run files a limited number of new jobs, taking turns across boards; the rest wait for the
             next run.
           </p>

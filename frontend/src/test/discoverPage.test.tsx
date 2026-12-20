@@ -561,6 +561,42 @@ describe("watchlist", () => {
     );
   });
 
+  it("adds a JSearch search by query and country", async () => {
+    const { backend, user } = setup();
+    await ready();
+    const toggle = screen.getByRole("button", { name: "Add a JSearch search" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(screen.queryByLabelText("Board URL")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Country")).toHaveValue("il");
+
+    await user.type(screen.getByLabelText("Search for"), "  python   developer ");
+    await user.click(screen.getByRole("button", { name: "Add search" }));
+
+    await screen.findByText(/JSearch search · “python developer” in IL/);
+    expect(backend.callsTo("POST", /\/discovery\/sources$/)[0].body).toEqual({
+      provider: "jsearch",
+      board_token: "il:python developer",
+    });
+    expect(screen.getByLabelText("Search for")).toHaveValue("");
+  });
+
+  it("does not send a JSearch search without a query or with a bad country", async () => {
+    const { backend, user } = setup();
+    await ready();
+    await user.click(screen.getByRole("button", { name: "Add a JSearch search" }));
+    await user.click(screen.getByRole("button", { name: "Add search" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/two-letter country code/i);
+    expect(screen.getByLabelText("Search for")).toHaveFocus();
+
+    await user.type(screen.getByLabelText("Search for"), "data engineer");
+    await user.clear(screen.getByLabelText("Country"));
+    await user.type(screen.getByLabelText("Country"), "1");
+    await user.click(screen.getByRole("button", { name: "Add search" }));
+    expect(backend.callsTo("POST", /\/discovery\/sources$/)).toHaveLength(0);
+  });
+
   it("does not send a Comeet request with an empty uid, token or name", async () => {
     const { backend, user } = setup();
     await ready();
@@ -866,7 +902,7 @@ describe("run discovery", () => {
     expect(run.querySelector('[aria-busy="true"] [role="status"]')).toBeNull();
     expect(run.querySelector('[aria-busy="true"] [role="alert"]')).toBeNull();
     expect(
-      within(run).getByText(/checking 2 boards\. this can take a minute/i),
+      within(run).getByText(/checking 2 company boards\. this can take a minute/i),
     ).toBeInTheDocument();
 
     await user.click(busy);
@@ -1992,7 +2028,7 @@ describe("boards only the browser can read, and the cap", () => {
     setup({ sources: [greenhouse, workday] });
     await ready();
     expect(
-      within(runRegion()).getByText(/reads all 2 boards you have switched on: 1 from here and 1 workday board through the browser extension/i),
+      within(runRegion()).getByText(/reads everything you have switched on: 1 company board and 1 workday board through the browser extension/i),
     ).toBeInTheDocument();
   });
 
