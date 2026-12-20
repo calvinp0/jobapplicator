@@ -101,6 +101,31 @@ def test_title_screen(roles_client, title, reason):
     assert _m("app.company_roles").screen_title(title) == reason
 
 
+@pytest.mark.parametrize(
+    "name, key",
+    [
+        ("NVIDIA (careers site)", "nvidia"),
+        ("Nvidia", "nvidia"),
+        ("  Example   Co ", "example co"),
+        ("Acme (Israel) Ltd", "acme (israel) ltd"),
+        ("(stealth)", "(stealth)"),
+    ],
+)
+def test_company_key_ignores_a_note_in_brackets_at_the_end(roles_client, name, key):
+    assert _m("app.company_roles").company_key(name) == key
+
+
+def test_a_company_s_boards_group_across_their_names(roles_client, monkeypatch):
+    workday = _source(provider="workday", token="example.wd5.myworkdayjobs.com/External", company="Example")
+    _source(company="EXAMPLE (careers site)")
+    _fake_board(monkeypatch, [_posting(1, "Backend Engineer", description="x")])
+    body = roles_client.post("/company-roles/scan", json={"company": "Example"}).json()
+    assert len(body["results"]) == 1 and body["browser_source_ids"] == [workday]
+    (company,) = roles_client.get("/company-roles/companies").json()
+    assert company["key"] == "example" and len(company["sources"]) == 2
+    assert company["company"] == "EXAMPLE"
+
+
 # ---- Scanning a board the backend reads ------------------------------------
 
 

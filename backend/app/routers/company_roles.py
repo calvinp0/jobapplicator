@@ -85,7 +85,14 @@ def list_companies(db: Session = Depends(get_db)) -> list[dict[str, Any]]:
         key = company_roles.company_key(source.company_name)
         entry = companies.setdefault(
             key,
-            {"key": key, "company": source.company_name, "sources": [], "roles": 0, "scored": 0, "last_seen_at": None},
+            {
+                "key": key,
+                "company": company_roles.display_name(source.company_name),
+                "sources": [],
+                "roles": 0,
+                "scored": 0,
+                "last_seen_at": None,
+            },
         )
         entry["sources"].append(
             {

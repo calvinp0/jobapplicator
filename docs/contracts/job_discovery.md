@@ -972,7 +972,8 @@ discovery: a role is a `CompanyRole`, never a capture or a job, and nothing
 enters To review or Jobs.
 
 - **Grouping.** A company is the `company_name` of its enabled sources,
-  compared in lower case (`company_key`). One role is one row per company and
+  compared in lower case with a bracketed note at the end dropped
+  (`company_key`: "NVIDIA (careers site)" and "Nvidia" are one company). One role is one row per company and
   `external_job_id`, however many boards list it: NVIDIA's Workday site and
   `jobs.nvidia.com` give the same JR ids.
 - **Which roles.** The filter's places apply; its keywords and excluded words

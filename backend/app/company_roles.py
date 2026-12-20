@@ -91,9 +91,23 @@ def screen_title(title: Optional[str]) -> Optional[str]:
     return None
 
 
+_TRAILING_NOTE = re.compile(r"\s*\([^()]*\)\s*$")
+
+
 def company_key(name: Optional[str]) -> str:
-    """The name a company's roles are grouped under: lower case, single spaces."""
-    return " ".join((name or "").lower().split())
+    """The name a company's roles are grouped under: lower case, single spaces.
+
+    A note in brackets at the end is dropped, so "NVIDIA (careers site)" and
+    "Nvidia" are one company.
+    """
+    text = " ".join((name or "").lower().split())
+    return _TRAILING_NOTE.sub("", text) or text
+
+
+def display_name(name: Optional[str]) -> str:
+    """The company's name as written, without a note in brackets at the end."""
+    text = " ".join((name or "").split())
+    return _TRAILING_NOTE.sub("", text) or text
 
 
 def _now() -> datetime:
