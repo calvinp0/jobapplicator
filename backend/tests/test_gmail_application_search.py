@@ -99,6 +99,49 @@ def test_query_builder_includes_ats_terms_when_requested():
     assert "from:lever.co" in q
 
 
+def test_query_finds_greenhouse_mail_and_the_company_own_mail():
+    """Greenhouse confirmations come from us.greenhouse-mail.io, and a
+    recruiter may write from the company's own domain: both are senders."""
+    from app.gmail_application_search import (
+        ApplicationQueryInputs,
+        build_application_query,
+        score_candidate,
+        MatchInputs,
+    )
+
+    q = build_application_query(
+        ApplicationQueryInputs(
+            company="Similarweb",
+            job_title="AI Engineer",
+            submitted_at=None,
+            include_ats_terms=True,
+        )
+    )
+    assert "from:greenhouse-mail.io" in q
+    assert "from:similarweb" in q
+
+    score, signals = score_candidate(
+        {
+            "subject": "We got your application!",
+            "snippet": "Thank you for applying to Similarweb!",
+            "from": "no-reply <no-reply@us.greenhouse-mail.io>",
+            "date": "",
+        },
+        MatchInputs(company="Similarweb", job_title="AI Engineer", submitted_at=None),
+    )
+    assert "ats_sender_domain" in signals
+    assert "company_name" in signals
+
+
+def test_a_short_company_name_is_not_used_as_a_sender():
+    from app.gmail_application_search import ApplicationQueryInputs, build_application_query
+
+    q = build_application_query(
+        ApplicationQueryInputs(company="HP", job_title="Engineer", submitted_at=None, include_ats_terms=True)
+    )
+    assert "from:hp" not in q
+
+
 def test_query_builder_omits_ats_terms_when_disabled():
     from app.gmail_application_search import (
         ApplicationQueryInputs,

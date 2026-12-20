@@ -169,8 +169,9 @@ signals (in priority order):
 1. **Company name** (exact phrase).
 2. **Job title** (exact phrase).
 3. **ATS sender domain** when known
-   (`*@greenhouse.io`, `*@lever.co`, `*@workday.com`, `*@myworkdayjobs.com`,
-   `*@ashbyhq.com`, etc.).
+   (`*@greenhouse.io`, `*@greenhouse-mail.io`, `*@lever.co`, `*@workday.com`,
+   `*@myworkdayjobs.com`, `*@myworkday.com`, `*@ashbyhq.com`, etc.), or the
+   company's own name as a sender.
 4. **Submitted-at timestamp** → `newer_than:` cutoff
    (default 90 days when submitted, 30 days otherwise).
 5. **Known confirmation phrases** ("thank you for applying", "we have
@@ -613,10 +614,15 @@ Rules (in order):
 4. When `submitted_at` is `None` the date clause falls back to
    `newer_than:180d` (`DEFAULT_NEWER_THAN_DAYS = 180`).
 5. When `include_ats_terms` is true, an `OR`-joined `from:` clause for
-   the known ATS domain list (`greenhouse.io`, `lever.co`,
-   `workday.com`, `myworkdayjobs.com`, `ashbyhq.com`,
-   `smartrecruiters.com`, `icims.com`, `bamboohr.com`, `jobvite.com`,
-   `recruitee.com`, `successfactors.com`) is appended.
+   the known ATS domain list (`greenhouse.io`, `greenhouse-mail.io`,
+   `lever.co`, `workday.com`, `myworkdayjobs.com`, `myworkday.com`,
+   `ashbyhq.com`, `smartrecruiters.com`, `icims.com`, `bamboohr.com`,
+   `jobvite.com`, `recruitee.com`, `successfactors.com`) is appended,
+   plus `from:<company>` (the company name lower-cased with everything but
+   letters and digits removed, when that is at least three characters), so
+   mail from the company's own domain is found too. Greenhouse sends
+   candidate mail from `us.greenhouse-mail.io`, which `from:greenhouse.io`
+   does not match.
 6. The builder never emits stray `()` or trailing `OR` — even when
    every input is null it returns a valid Gmail filter (just the date
    clause + ATS senders).

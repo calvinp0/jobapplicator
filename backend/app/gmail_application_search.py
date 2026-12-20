@@ -38,9 +38,13 @@ from typing import Any, Iterable, Optional
 # match on one of these domains is a positive signal for scoring.
 ATS_DOMAINS: tuple[str, ...] = (
     "greenhouse.io",
+    # Greenhouse sends candidate mail from no-reply@us.greenhouse-mail.io,
+    # which Gmail's from: does not count as greenhouse.io.
+    "greenhouse-mail.io",
     "lever.co",
     "workday.com",
     "myworkdayjobs.com",
+    "myworkday.com",
     "ashbyhq.com",
     "smartrecruiters.com",
     "icims.com",
@@ -102,8 +106,16 @@ def _format_gmail_date(value: datetime) -> str:
     return f"{value.year}/{value.month}/{value.day}"
 
 
-def _ats_sender_clause(domains: Iterable[str]) -> str:
+def _ats_sender_clause(domains: Iterable[str], company: str = "") -> str:
+    """``from:`` the hiring systems, or the company itself.
+
+    The company's own name is a sender too, so a recruiter writing from
+    ``@similarweb.com`` is found as well as the hiring system's mail.
+    """
     parts = [f"from:{d}" for d in domains if d]
+    company_slug = _company_domain_root(company)
+    if len(company_slug) >= 3:
+        parts.append(f"from:{company_slug}")
     if not parts:
         return ""
     if len(parts) == 1:
@@ -147,7 +159,7 @@ def build_application_query(inputs: ApplicationQueryInputs) -> str:
 
     ats_clause = ""
     if inputs.include_ats_terms:
-        ats_clause = _ats_sender_clause(ATS_DOMAINS)
+        ats_clause = _ats_sender_clause(ATS_DOMAINS, inputs.company or "")
 
     pieces = [p for p in (primary_clause, date_clause, ats_clause) if p]
     return " ".join(pieces).strip()
