@@ -747,3 +747,50 @@ class EmailLink(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_now)
 
     application: Mapped[Application] = relationship(back_populates="email_links")
+
+
+class CompanyRole(Base):
+    """One open role a watched company lists, kept for its referral shortlist.
+
+    Filled by a company scan (``app.company_roles``), apart from the To review
+    captures: a role is not a job. ``company_key`` groups a company's roles
+    across its boards (NVIDIA's Workday site and jobs.nvidia.com list the same
+    JR ids), so one role is one row however many boards list it.
+    """
+
+    __tablename__ = "company_roles"
+    __table_args__ = (
+        UniqueConstraint("company_key", "external_job_id", name="uq_company_roles_company_job"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    company_key: Mapped[str] = mapped_column(String(512), nullable=False, index=True)
+    company: Mapped[str] = mapped_column(String(512), nullable=False)
+    external_job_id: Mapped[str] = mapped_column(String(256), nullable=False)
+    # The board that last listed it; kept when that board is removed.
+    source_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
+    provider: Mapped[str] = mapped_column(String(32), nullable=False, default="")
+    title: Mapped[str] = mapped_column(String(512), nullable=False, default="")
+    location: Mapped[Optional[str]] = mapped_column(String(512), nullable=True)
+    url: Mapped[str] = mapped_column(String(2048), nullable=False, default="")
+    posted_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    description_text: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    # Why the title screen set it aside; NULL when it was kept.
+    screen_reason: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    # Put back on the shortlist by the user after the screen set it aside.
+    included: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="0")
+    fit_json: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    fit_score: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    fit_verdict: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
+    fit_scored_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    fit_scoring_started_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    fit_scoring_error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_now)
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_now)
+    # Set when a full scan of its board no longer lists it.
+    gone_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    @property
+    def fit(self) -> Optional[Dict[str, Any]]:
+        """Decode ``fit_json`` into a dict, or ``None`` when absent or invalid."""
+        return _decode_json_object(self.fit_json)

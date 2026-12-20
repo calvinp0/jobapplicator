@@ -9,7 +9,12 @@ export const FROM_APP = "jobapply-app";
 export const FROM_EXTENSION = "jobapply-extension";
 
 /** What the page may ask for. PING says the extension is installed. */
-export const ALLOWED = new Set(["PING", "SCAN_WORKDAY_SOURCES", "CHECK_WORKDAY_POSTINGS"]);
+export const ALLOWED = new Set(["PING", "SCAN_WORKDAY_SOURCES", "SCAN_COMPANY_ROLES", "CHECK_WORKDAY_POSTINGS"]);
+
+/** The one value a request may carry: which company to scan, as plain text. */
+function companyOf(data) {
+  return typeof data.company === "string" ? data.company.slice(0, 200) : undefined;
+}
 
 /**
  * Handle one window message. ``send`` passes a request to the background and
@@ -29,7 +34,7 @@ export function handleAppMessage(event, { window: win, send, post }) {
     return true;
   }
   Promise.resolve()
-    .then(() => send({ type: data.type }))
+    .then(() => send(data.type === "SCAN_COMPANY_ROLES" ? { type: data.type, company: companyOf(data) } : { type: data.type }))
     .then(
       (response) =>
         reply(

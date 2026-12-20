@@ -38,6 +38,18 @@ describe("handleAppMessage", () => {
     expect(post.mock.calls[0][0]).toMatchObject({ id: "9", ok: true, data: { created: 1 } });
   });
 
+  it("passes a company scan with the company name only", async () => {
+    const send = vi.fn(async () => ({ ok: true, data: { total: 1, created: 0, listed: 30, stopped: [], errors: [] } }));
+    const post = vi.fn();
+    handleAppMessage(
+      event({ source: FROM_APP, type: "SCAN_COMPANY_ROLES", id: "10", company: "nvidia", url: "https://evil.example" }),
+      { window: win, send, post },
+    );
+    await flush();
+    expect(send).toHaveBeenCalledWith({ type: "SCAN_COMPANY_ROLES", company: "nvidia" });
+    expect(post.mock.calls[0][0]).toMatchObject({ id: "10", ok: true, data: { listed: 30 } });
+  });
+
   it("reports a background failure", async () => {
     const post = vi.fn();
     handleAppMessage(event({ source: FROM_APP, type: "CHECK_WORKDAY_POSTINGS", id: "3" }), {

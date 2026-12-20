@@ -1,0 +1,222 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+
+const api = vi.hoisted(() => ({
+  getFitBatch: vi.fn(),
+  listCompanies: vi.fn(),
+  listCompanyRoles: vi.fn(),
+  scanCompany: vi.fn(),
+  scoreCompanyRoles: vi.fn(),
+  setRoleIncluded: vi.fn(),
+}));
+const bridge = vi.hoisted(() => ({ scanCompanyWorkday: vi.fn() }));
+
+vi.mock("../api/companyRoles", () => api);
+vi.mock("../lib/extensionBridge", () => ({
+  scanCompanyWorkday: bridge.scanCompanyWorkday,
+  ExtensionMissing: class ExtensionMissing extends Error {},
+}));
+
+import type { CompanyRole, FitBatchStatus } from "../api/companyRoles";
+import type { FitVerdict } from "../api/types";
+import { ReferralsSection } from "../components/discover/ReferralsSection";
+import { groupRoles, historyText, referralNote, scorableCount } from "../components/discover/referralModel";
+
+const fit = (score: number, required: string[] = [], verdict: FitVerdict = "possible") => ({
+  score,
+  verdict,
+  dealbreakers_hit: [],
+  matched_requirements: [{ requirement: "Python", importance: "required" as const, skill: "python" }],
+  missing_requirements: [
+    ...required.map((skill) => ({ requirement: skill, importance: "required" as const, skill })),
+    { requirement: "Jenkins", importance: "preferred" as const, skill: "jenkins" },
+  ],
+  reasons: ["Python and Linux match."],
+  scored_at: "2026-12-20T10:00:00Z",
+  meta: {} as never,
+});
+
+let n = 0;
+function role(over: Partial<CompanyRole> = {}): CompanyRole {
+  n += 1;
+  return {
+    id: `r${n}`,
+    company: "NVIDIA",
+    external_job_id: `JR${n}`,
+    provider: "eightfold",
+    title: `Role ${n}`,
+    location: "Israel, Yokneam",
+    url: `https://jobs.example.com/${n}`,
+    posted_at: null,
+    has_description: true,
+    screen_reason: null,
+    included: false,
+    fit: null,
+    fit_scoring: false,
+    fit_scoring_error: null,
+    first_seen_at: "2026-12-20T09:00:00Z",
+    last_seen_at: "2026-12-20T09:00:00Z",
+    gone_at: null,
+    history: null,
+    ...over,
+  };
+}
+
+const idle: FitBatchStatus = {
+  running: false,
+  current: null,
+  queued: [],
+  done: 0,
+  failed: [],
+  total: 0,
+  started_at: null,
+  finished_at: null,
+  jobs: { unscored: 0, stale: 0, inputs_changed_at: "2026-12-19T00:00:00Z" },
+};
+
+describe("referral model", () => {
+  it("ranks by score, then fewer required gaps, then roles you have not applied to", () => {
+    const top = role({ title: "Top", fit: fit(80) });
+    const gaps = role({ title: "Gaps", fit: fit(70, ["5+ years"]) });
+    const clean = role({ title: "Clean", fit: fit(70) });
+    const applied = role({
+      title: "Applied",
+      fit: fit(70),
+      history: { job_id: "j", application_status: "submitted", applied_at: "2026-12-01T00:00:00Z" },
+    });
+    const aside = role({ title: "Chip", screen_reason: "chip design" });
+    const putBack = role({ title: "Put back", screen_reason: "hardware", included: true });
+    const gone = role({ title: "Gone", gone_at: "2026-12-19T00:00:00Z", fit: fit(99) });
+
+    const groups = groupRoles([applied, gaps, top, clean, aside, putBack, gone]);
+    expect(groups.ranked.map((r) => r.title)).toEqual(["Top", "Clean", "Applied", "Gaps"]);
+    expect(groups.unscored.map((r) => r.title)).toEqual(["Put back"]);
+    expect(groups.setAside.map((r) => r.title)).toEqual(["Chip"]);
+    expect(groups.gone.map((r) => r.title)).toEqual(["Gone"]);
+  });
+
+  it("writes what a referrer needs: company, job id, title, place and link", () => {
+    expect(referralNote(role({ external_job_id: "JR2027412", title: "VLSI Engineer", url: "https://x/1" }))).toBe(
+      "NVIDIA · JR2027412 · VLSI Engineer · Israel, Yokneam\nhttps://x/1",
+    );
+  });
+
+  it("says what you did with a role", () => {
+    expect(historyText(role())).toBeNull();
+    expect(
+      historyText(role({ history: { job_id: "j", application_status: "rejected", applied_at: "2026-11-29T00:00:00Z" } })),
+    ).toMatch(/^Applied .* · Rejected$/);
+    expect(historyText(role({ history: { job_id: "j", application_status: null, applied_at: null } }))).toBe("In your jobs");
+  });
+
+  it("counts kept roles a score press would take", () => {
+    const roles = [
+      role(),
+      role({ fit: { ...fit(50), scored_at: "2026-12-18T00:00:00Z" } }),
+      role({ fit: fit(50) }),
+      role({ has_description: false }),
+      role({ screen_reason: "hardware" }),
+      role({ gone_at: "2026-12-19T00:00:00Z" }),
+    ];
+    expect(scorableCount(roles, "2026-12-19T00:00:00Z")).toBe(2);
+    expect(scorableCount(roles, null)).toBe(1);
+  });
+});
+
+describe("ReferralsSection", () => {
+  beforeEach(() => {
+    Object.values(api).forEach((fn) => fn.mockReset());
+    bridge.scanCompanyWorkday.mockReset();
+    api.getFitBatch.mockResolvedValue(idle);
+    api.listCompanies.mockResolvedValue([
+      {
+        key: "nvidia",
+        company: "NVIDIA",
+        sources: [
+          { id: "s1", provider: "eightfold", board_token: "jobs.nvidia.com/nvidia.com", browser: false },
+          { id: "s2", provider: "workday", board_token: "nvidia.wd5.myworkdayjobs.com/External", browser: true },
+        ],
+        roles: 3,
+        scored: 1,
+        last_seen_at: "2026-12-20T09:00:00Z",
+      },
+    ]);
+  });
+
+  it("lists the best roles first with their gaps, and copies a referral note", async () => {
+    const best = role({ title: "Senior SRE Engineer", external_job_id: "JR100", fit: fit(82, [], "strong") });
+    const rejected = role({
+      title: "Software Validation Engineer",
+      fit: fit(60, ["5+ years"]),
+      history: { job_id: "j", application_status: "rejected", applied_at: "2026-11-29T00:00:00Z" },
+    });
+    const aside = role({ title: "Physical Design Engineer", screen_reason: "chip design" });
+    api.listCompanyRoles.mockResolvedValue([rejected, aside, best]);
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+
+    render(<ReferralsSection />);
+
+    const items = await screen.findAllByRole("listitem");
+    const ranked = items.filter((li) => li.classList.contains("referral-item"));
+    expect(ranked.map((li) => within(li).getByRole("link").textContent)).toEqual([
+      "Senior SRE Engineer",
+      "Software Validation Engineer",
+    ]);
+    expect(within(ranked[0]).getByText(/Meets every required item/)).toBeInTheDocument();
+    expect(within(ranked[1]).getByText(/Missing required: 5\+ years/)).toBeInTheDocument();
+    expect(within(ranked[1]).getByText(/Rejected/)).toBeInTheDocument();
+    expect(screen.getByText("Set aside by title (1)")).toBeInTheDocument();
+    expect(screen.getByText(/through the browser extension/)).toBeInTheDocument();
+
+    await userEvent.click(within(ranked[0]).getByRole("button", { name: "Copy for referrer" }));
+    expect(writeText).toHaveBeenCalledWith(expect.stringContaining("NVIDIA · JR100 · Senior SRE Engineer"));
+    expect(screen.getByRole("status")).toHaveTextContent("Copied Senior SRE Engineer");
+  });
+
+  it("scans the app's boards, then Workday through the extension", async () => {
+    api.listCompanyRoles.mockResolvedValue([]);
+    api.scanCompany.mockResolvedValue({
+      results: [{ source_id: "s1", error: null, listed: 36, new: 36, gone: 0, set_aside: 14, described: 22 }],
+      browser_source_ids: ["s2"],
+    });
+    bridge.scanCompanyWorkday.mockResolvedValue({ total: 1, listed: 41, created: 0, stopped: [], errors: [] });
+
+    render(<ReferralsSection />);
+    await userEvent.click(await screen.findByRole("button", { name: "Scan NVIDIA" }));
+
+    expect(api.scanCompany).toHaveBeenCalledWith("nvidia");
+    expect(bridge.scanCompanyWorkday).toHaveBeenCalledWith("nvidia");
+    expect(await screen.findByText(/36 roles listed in your places\. Workday: 41 roles listed\./)).toBeInTheDocument();
+  });
+
+  it("queues the kept roles for scoring and shows progress", async () => {
+    api.listCompanyRoles.mockResolvedValue([role({ title: "Unscored A" }), role({ title: "Unscored B" })]);
+    api.scoreCompanyRoles.mockResolvedValue({
+      ...idle,
+      running: true,
+      total: 2,
+      current: { kind: "role", id: "r1", title: "Unscored A · NVIDIA" },
+    });
+
+    render(<ReferralsSection />);
+    await userEvent.click(await screen.findByRole("button", { name: "Score 2 roles" }));
+
+    expect(api.scoreCompanyRoles).toHaveBeenCalledWith("nvidia");
+    expect(await screen.findByText("Scoring 1 of 2: Unscored A · NVIDIA…")).toBeInTheDocument();
+  });
+
+  it("puts a role the title screen set aside back on the shortlist", async () => {
+    const chip = role({ title: "Physical Design Engineer", screen_reason: "chip design" });
+    api.listCompanyRoles.mockResolvedValue([chip]);
+    api.setRoleIncluded.mockResolvedValue({ ...chip, included: true });
+
+    render(<ReferralsSection />);
+    await userEvent.click(await screen.findByText("Set aside by title (1)"));
+    await userEvent.click(screen.getByRole("button", { name: "Put back" }));
+
+    expect(api.setRoleIncluded).toHaveBeenCalledWith(chip.id, true);
+    expect(await screen.findByText("Not scored yet")).toBeInTheDocument();
+  });
+});

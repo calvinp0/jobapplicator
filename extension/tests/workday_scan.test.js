@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isPlaceFilter, locationFacet, scanAll, scanSource } from "../src/workday_scan.js";
+import { isPlaceFilter, locationFacet, scanAll, scanSource, titleExcluded } from "../src/workday_scan.js";
 
 const SOURCE = {
   id: "s1",
@@ -68,6 +68,41 @@ describe("the Workday scan", () => {
       `${SOURCE.api_url}/job/Israel-Haifa/Engineer_JR1`,
       `${SOURCE.api_url}/job/Israel-Haifa/Engineer_JR3`,
     ]);
+  });
+
+  it("screens titles like the backend: short words whole, longer ones as a word start", () => {
+    expect(titleExcluded("Senior IC System Level Test Engineer", ["ic"])).toBe(true);
+    expect(titleExcluded("Iconic Platform Engineer", ["ic"])).toBe(false);
+    expect(titleExcluded("Senior Recruiter", ["recruit"])).toBe(true);
+    expect(titleExcluded("Physical Design Backend Engineer", ["physical design"])).toBe(true);
+    expect(titleExcluded("Senior SRE Engineer", ["ic", "hardware"])).toBe(false);
+    expect(titleExcluded("Q&R Lab Engineer", ["q&r"])).toBe(true);
+  });
+
+  it("for a company scan: no keyword search, every role listed, descriptions only for kept titles", async () => {
+    const chip = { ...job(4), title: "Physical Design Engineer", bulletFields: ["JR4"], externalPath: "/job/Israel-Haifa/PD_JR4" };
+    const { fetchImpl, calls } = site({ jobsFor: () => [job(1), job(2), chip] });
+    const result = await scanSource(
+      SOURCE,
+      { locations: ["Israel"], keywords: [], known_ids: ["JR2"], title_exclude: ["physical design"], max_details: 150, report_all: true },
+      { fetchImpl, sleep: noWait },
+    );
+
+    expect(result.jobs.map((j) => j.bulletFields[0])).toEqual(["JR1"]);
+    expect(result.all.map((j) => j.bulletFields[0])).toEqual(["JR1", "JR2", "JR4"]);
+    expect(result.all[0]).not.toHaveProperty("description");
+    expect(calls.filter((c) => c.body).every((c) => c.body.searchText === "")).toBe(true);
+    expect(calls.filter((c) => !c.body)).toHaveLength(1);
+  });
+
+  it("keeps the detail limit within bounds", async () => {
+    const many = Array.from({ length: 5 }, (_, i) => job(i + 1));
+    const { fetchImpl } = site({ jobsFor: () => many });
+    const none = await scanSource(SOURCE, { locations: ["Israel"], keywords: [], max_details: -3 }, { fetchImpl, sleep: noWait });
+    expect(none.jobs).toHaveLength(0);
+    expect(none.all).toBeUndefined();
+    const two = await scanSource(SOURCE, { locations: ["Israel"], keywords: [], max_details: 2 }, { fetchImpl, sleep: noWait });
+    expect(two.jobs).toHaveLength(2);
   });
 
   it("asks nothing more when the employer lists no job in a wanted place", async () => {

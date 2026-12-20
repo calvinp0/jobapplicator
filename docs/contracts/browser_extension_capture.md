@@ -94,9 +94,11 @@ page load, and only on the app's own address (`http://localhost:5173`,
 `http://127.0.0.1:5173`): the app bridge (`app_bridge.js`). It passes three
 requests from the app's page to the background: `PING`;
 `SCAN_WORKDAY_SOURCES`, sent when the user presses "Find new jobs" on the
-Discover page; and `CHECK_WORKDAY_POSTINGS`, sent when the user presses
-"Check which postings are still open" on the jobs list. It ignores any other message, and
-messages from any other window or address.
+Discover page; `CHECK_WORKDAY_POSTINGS`, sent when the user presses
+"Check which postings are still open" on the jobs list; and
+`SCAN_COMPANY_ROLES` with a `company` name (at most 200 characters), sent
+when the user presses "Scan" on the Discover page's Referrals tab. It ignores
+any other message, and messages from any other window or address.
 
 ## Payload shape
 

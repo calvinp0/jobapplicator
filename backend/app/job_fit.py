@@ -7,8 +7,8 @@ stores the checked result on the job. The score is advisory triage; nothing
 else in the application reads it.
 
 Inputs
-    The job description, ``candidate_profile.md`` and ``skills_inventory.md``
-    and an optional ``dealbreakers.md`` from the candidate context root, and
+    The job description, ``candidate_profile.md`` and ``skills_inventory.md``,
+    an optional ``evidence_bank.md`` and an optional ``dealbreakers.md`` from the candidate context root, and
     the text of one master resume. These, and the job's title, company and
     location, are the only things sent to the Claude CLI. The resume text goes
     out as it is, including the name, email, phone number and links in its
@@ -53,7 +53,7 @@ Master resume
 Prompt size
     Each input is cut to a character cap and marked ``[truncated: N more
     characters]``: job description 12000, master resume 12000, profile 8000,
-    skills inventory 8000, dealbreakers 3000. The whole prompt stays within
+    skills inventory 8000, evidence bank 12000, dealbreakers 3000. The whole prompt stays within
     :data:`MAX_PROMPT_CHARS`. Names of cut inputs are stored in
     ``meta.truncated_inputs``.
 
@@ -136,16 +136,20 @@ TASK = "job_fit"
 PROFILE_FILE = "candidate_profile.md"
 SKILLS_FILE = "skills_inventory.md"
 DEALBREAKERS_FILE = "dealbreakers.md"
+# Verified facts behind the resume, and what not to claim. Optional, like the
+# dealbreakers file: without it the score uses the other inputs.
+EVIDENCE_FILE = "evidence_bank.md"
 RESUME_INPUT = "master_resume"
 
 MAX_JOB_DESCRIPTION_CHARS = 12_000
 MAX_MASTER_RESUME_CHARS = 20_000
 MAX_CANDIDATE_FILE_CHARS = 8_000
 MAX_DEALBREAKERS_CHARS = 3_000
+MAX_EVIDENCE_CHARS = 12_000
 MAX_HEADER_FIELD_CHARS = 200
-# Caps above sum to 51200; the rest is the fixed instructions, the cut
+# Caps above sum to 63200; the rest is the fixed instructions, the cut
 # markers and the header lines.
-MAX_PROMPT_CHARS = 56_000
+MAX_PROMPT_CHARS = 68_000
 
 # Reasons an input is listed in ``meta.skipped_inputs``.
 REASON_MISSING = "missing"
@@ -270,6 +274,7 @@ _TAG_NAMES = (
     "candidate_profile",
     "skills_inventory",
     "master_resume",
+    "evidence_bank",
     "dealbreakers",
 )
 _TAG_RE = re.compile(r"<(/?)\s*(" + "|".join(_TAG_NAMES) + r")\s*>", re.IGNORECASE)
@@ -308,6 +313,7 @@ class FitInputs:
     header: str
     truncated: list[str]
     skipped: list[dict[str, str]]
+    evidence: Optional[str] = None
 
 
 def _cap(name: str, text: str, limit: int, truncated: list[str]) -> str:
@@ -449,7 +455,7 @@ def resolve_master_resume(
     )
 
 
-def _require_description(job: Job) -> None:
+def _require_description(job: Any) -> None:
     if not (job.description_text or "").strip():
         raise JobFitInputError(
             "empty_description", "the job has no description text to score"
@@ -484,16 +490,21 @@ def load_inputs(
     profile, profile_reason = _read_candidate_file(root, PROFILE_FILE)
     skills, skills_reason = _read_candidate_file(root, SKILLS_FILE)
     dealbreakers, dealbreakers_reason = _read_candidate_file(root, DEALBREAKERS_FILE)
+    evidence, evidence_reason = _read_candidate_file(root, EVIDENCE_FILE)
 
     skipped: list[dict[str, str]] = []
     for name, reason in (
         (PROFILE_FILE, profile_reason),
         (SKILLS_FILE, skills_reason),
         (RESUME_INPUT, resume.skipped_reason if resume.text is None else None),
-        # An absent dealbreakers file is normal and stays unlisted.
+        # An absent dealbreakers or evidence file is normal and stays unlisted.
         (
             DEALBREAKERS_FILE,
             None if dealbreakers_reason == REASON_MISSING else dealbreakers_reason,
+        ),
+        (
+            EVIDENCE_FILE,
+            None if evidence_reason == REASON_MISSING else evidence_reason,
         ),
     ):
         if reason:
@@ -546,6 +557,11 @@ def load_inputs(
         header=header,
         truncated=truncated,
         skipped=skipped,
+        evidence=(
+            _cap("evidence_bank", evidence, MAX_EVIDENCE_CHARS, truncated)
+            if evidence is not None
+            else None
+        ),
     )
 
 
@@ -585,9 +601,12 @@ def build_prompt(inputs: FitInputs) -> str:
         + ", ".join(FIT_VERDICTS)
         + ".\n"
         "- Mark a requirement as matched only when a supplied candidate input "
-        "(candidate profile, skills inventory or master resume) supports it. "
-        "If support is missing or unclear, list it under "
+        "(candidate profile, skills inventory, master resume or evidence bank) "
+        "supports it. If support is missing or unclear, list it under "
         "missing_requirements.\n"
+        "- The evidence bank holds the candidate's verified facts and says "
+        "what they must not claim. A requirement the evidence bank says not "
+        "to claim is missing, whatever the other inputs suggest.\n"
         "- Degree requirements: a requirement for a bachelor's degree is met "
         "by a higher degree (a master's or a doctorate, completed or in its "
         "final stage) in an engineering or other quantitative field, when "
@@ -620,6 +639,11 @@ def build_prompt(inputs: FitInputs) -> str:
                 ("skills_inventory", "skills inventory", inputs.skills),
                 ("master_resume", "master resume", inputs.resume),
             )
+        )
+        + (
+            ""
+            if inputs.evidence is None
+            else "<evidence_bank>\n" + _neutralise(inputs.evidence) + "\n</evidence_bank>\n\n"
         )
         + dealbreaker_block
     )
@@ -750,6 +774,41 @@ def _score_claimed_job(
     job = db.get(Job, job_id, populate_existing=True)
     if job is None:
         raise JobFitNotFound(job_id)
+    fit = evaluate_posting(db, job, candidate_root=candidate_root)
+    try:
+        job.fit_json = fit.model_dump_json()
+        job.fit_score = fit.score
+        job.fit_verdict = fit.verdict
+        job.fit_scored_at = fit.scored_at
+        job.fit_scoring_started_at = None
+        job.fit_scoring_error = None
+        db.commit()
+    except StaleDataError:
+        # The row was deleted while the model call ran.
+        db.rollback()
+        raise JobFitNotFound(job_id) from None
+    except BaseException:
+        db.rollback()
+        raise
+    return fit
+
+
+def evaluate_posting(
+    db: Session,
+    posting: Any,
+    *,
+    candidate_root: Optional[Path] = None,
+) -> JobFit:
+    """Score one posting and return the result without storing it.
+
+    ``posting`` is a :class:`Job` or anything with the same ``id``, ``title``,
+    ``company``, ``location`` and ``description_text`` (a role on a company's
+    referral shortlist, for one). ``id`` only picks the master resume a past
+    tailoring run used; an id no run has falls back to the default resume.
+    Raises :class:`JobFitInputError` or :class:`JobFitCallError`.
+    """
+    _require_description(posting)
+    job = posting
     dry_run = claude_structured._truthy_env(claude_structured.DRY_RUN_ENV)
     if dry_run:
         resume = ResumeSelection(skipped_reason=REASON_DRY_RUN)
@@ -807,20 +866,4 @@ def _score_claimed_job(
             claude_structured.ERROR_SCHEMA_INVALID,
             f"result does not match the stored shape: {where}: {first.get('msg', '')}",
         ) from None
-
-    try:
-        job.fit_json = fit.model_dump_json()
-        job.fit_score = fit.score
-        job.fit_verdict = fit.verdict
-        job.fit_scored_at = fit.scored_at
-        job.fit_scoring_started_at = None
-        job.fit_scoring_error = None
-        db.commit()
-    except StaleDataError:
-        # The row was deleted while the model call ran.
-        db.rollback()
-        raise JobFitNotFound(job_id) from None
-    except BaseException:
-        db.rollback()
-        raise
     return fit

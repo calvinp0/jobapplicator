@@ -81,7 +81,7 @@ One row per watched company board.
 | Field | Type | Rules |
 | --- | --- | --- |
 | `id` | string (36-char uuid) | Server-assigned. |
-| `provider` | string | One of `greenhouse`, `lever`, `ashby`, `comeet`, `workday`. |
+| `provider` | string | One of `greenhouse`, `lever`, `ashby`, `comeet`, `workday`, `eightfold`, `jsearch`. |
 | `board_token` | string | The vendor's identifier for the company board. Trimmed, non-empty. Unique together with `provider`. For `comeet` it is the company uid, upper case, such as `E6.001`. |
 | `company_name` | string | Display name. Required. When a source is created from a board URL without a name, it defaults to `board_token`. |
 | `enabled` | boolean | Default `true`. A disabled source is skipped by runs. |
@@ -937,4 +937,64 @@ OpenWeb Ninja's JSearch API, which does the collecting.
   "aggregator_search"` and `source_platform: "jsearch"`. A posting's link is
   its direct apply link when JSearch marks one, else its apply link, else
   its Google link. `external_job_id` is JSearch's `job_id`.
+
+## Referral shortlist (added 2026-12-20)
+
+A company scan lists every open role a watched company has in your places, so
+you can pick one a colleague there can refer you to. It is separate from
+discovery: a role is a `CompanyRole`, never a capture or a job, and nothing
+enters To review or Jobs.
+
+- **Grouping.** A company is the `company_name` of its enabled sources,
+  compared in lower case (`company_key`). One role is one row per company and
+  `external_job_id`, however many boards list it: NVIDIA's Workday site and
+  `jobs.nvidia.com` give the same JR ids.
+- **Which roles.** The filter's places apply; its keywords and excluded words
+  do not. A title screen (`app.company_roles.TITLE_SCREEN`) sets aside roles
+  that are plainly not software work (chip design, hardware, sales, people
+  managers, ...) with a reason. The user can put any of them back
+  (`included = true`); a later scan keeps that choice. Set-aside roles are
+  not read in full and not scored.
+- **Scan.** `POST /company-roles/scan {company}` reads the company's boards
+  the backend may read (Greenhouse, Lever, Ashby, Comeet, careers sites,
+  Amazon), stores each role, reads up to 80 missing descriptions, and marks a
+  role `gone_at` when a complete list from the same board no longer has it
+  (cleared if it comes back). It answers `{results, browser_source_ids}`; the
+  page then asks the extension (`SCAN_COMPANY_ROLES`) to read those Workday
+  boards with `GET /company-roles/browser-plan?company=` (no keywords, the
+  title screen's words, `report_all: true`, up to 150 descriptions) and
+  `POST /company-roles/browser-results` (`{source_id, jobs, listed, labels,
+  stopped}`; `listed` is every role in your places, `jobs` the ones read in
+  full).
+- **Scoring.** `POST /company-roles/score {company}` queues the kept roles
+  that have a description and no score, or a score older than the last change
+  to the candidate files. They are scored one at a time by the batch scorer
+  below, with the same prompt and model as `POST /jobs/{id}/score-fit`.
+- **List.** `GET /company-roles?company=` returns each role with its fit, its
+  screen reason, and `history`: the matching job you already have, found by
+  `external_job_id` or a unique title, with its application status and date.
+  `GET /company-roles/companies` lists the companies a scan can read.
+  `PATCH /company-roles/{id} {included}` puts a role back or sets it aside.
+- **Nothing is sent to anyone.** "Copy for referrer" copies the company, job
+  id, title, place and link to the clipboard; the user sends it themselves.
+
+## Batch fit scoring (added 2026-12-20)
+
+`app.fit_batch` scores postings one after another on one background thread,
+so many jobs can be scored with one press without running model calls side
+by side.
+
+- `GET /fit-batch`: `{running, current, queued, done, failed, total,
+  started_at, finished_at, jobs: {unscored, stale, inputs_changed_at}}`.
+  `jobs` counts open jobs (with a description, no application, not closed)
+  that have no score, and those scored before `inputs_changed_at`: the newest
+  change to the candidate profile, skills inventory, evidence bank, dealbreakers or master
+  resume files, the files the fit prompt reads.
+- `POST /fit-batch/jobs {scope: "unscored" | "stale"}` queues those jobs.
+  A posting already queued or being scored is not queued twice.
+- `DELETE /fit-batch` drops what is still queued; the posting being scored
+  finishes.
+- One failure is recorded in `failed` with a short message and the batch goes
+  on. The queue lives in memory: restarting the backend drops it, and a
+  posting's own `fit_scoring` flag clears as with a single score.
 

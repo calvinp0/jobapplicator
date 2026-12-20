@@ -210,6 +210,22 @@ export async function workdayScanPlan() {
   return readJson(await fetch(await backendUrl("/discovery/browser-scan/plan")));
 }
 
+/** What to read for one company's referral scan (its Workday boards). */
+export async function companyScanPlan(company) {
+  const query = new URLSearchParams({ company: String(company || "") });
+  return readJson(await fetch(await backendUrl(`/company-roles/browser-plan?${query}`)));
+}
+
+/** Hand what was read of one Workday board to the company's shortlist. */
+export async function reportCompanyScan(result) {
+  const response = await fetch(await backendUrl("/company-roles/browser-results"), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(result),
+  });
+  return readJson(response);
+}
+
 /** Hand one Workday source's postings to the backend to be filtered and filed. */
 export async function reportWorkdayScan(result) {
   const response = await fetch(await backendUrl("/discovery/browser-scan/results"), {

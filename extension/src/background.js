@@ -25,7 +25,7 @@ import {
 import { browserApi, injectContentScript } from "./browser_api.js";
 import { checkPostings } from "./posting_check.js";
 import { scanAll } from "./workday_scan.js";
-import { reportWorkdayScan, workdayScanPlan } from "./api.js";
+import { companyScanPlan, reportCompanyScan, reportWorkdayScan, workdayScanPlan } from "./api.js";
 import { formPlatform, leverPostingUrl } from "./simple_form.js";
 import { isWorkdayApplication, isWorkdayPosting } from "./workday_form.js";
 
@@ -47,6 +47,13 @@ const HANDLERS = {
   SCAN_WORKDAY_SOURCES: async () => {
     const plan = await workdayScanPlan();
     const summary = await scanAll(plan, { report: reportWorkdayScan });
+    return { ...summary, total: (plan.sources || []).length };
+  },
+  // A company's referral scan: every role it lists in your places, from its
+  // Workday boards, kept on the shortlist rather than filed for review.
+  SCAN_COMPANY_ROLES: async (m) => {
+    const plan = await companyScanPlan(m.company);
+    const summary = await scanAll(plan, { report: reportCompanyScan });
     return { ...summary, total: (plan.sources || []).length };
   },
   CHECK_WORKDAY_POSTINGS: async () => {

@@ -7397,3 +7397,180 @@ h3 .status-badge {
 .discover-field-short {
   max-width: 8rem;
 }
+
+/* ---- Batch fit scoring on the Jobs page ---- */
+
+.fit-batch-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+  margin: 0 0 var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-md);
+}
+
+.fit-batch-status {
+  margin: 0;
+  font-size: 13px;
+  color: var(--content-fg);
+}
+
+.fit-batch-actions {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.fit-batch-failed {
+  flex-basis: 100%;
+  font-size: 13px;
+  color: var(--muted-fg);
+}
+
+/* ---- Referral shortlist (Discover) ---- */
+
+.referral-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.referral-company {
+  flex: 1 1 260px;
+  max-width: 420px;
+}
+
+.referral-actions {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.referral-scope,
+.referral-counts {
+  margin: var(--space-2) 0 0;
+  font-size: 13px;
+}
+
+.referral-counts {
+  color: var(--muted-fg);
+}
+
+.referral-list {
+  list-style: none;
+  margin: var(--space-3) 0 0;
+  padding: 0;
+}
+
+.referral-item {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.referral-item:last-child {
+  border-bottom: none;
+}
+
+/* The score: a number in a ring whose colour follows the verdict. */
+.referral-score {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 2px solid var(--border-strong);
+  font-family: var(--font-mono);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.referral-score-strong {
+  border-color: var(--success);
+}
+
+.referral-score-possible {
+  border-color: var(--accent);
+}
+
+.referral-score-stretch {
+  border-color: var(--warning);
+}
+
+.referral-score-skip {
+  border-color: var(--danger);
+}
+
+.referral-main {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.referral-title,
+.referral-meta,
+.referral-gaps,
+.referral-reason {
+  margin: 0;
+}
+
+.referral-title {
+  font-weight: 600;
+}
+
+.referral-meta,
+.referral-gaps {
+  margin-top: 2px;
+  font-size: 13px;
+  color: var(--muted-fg);
+}
+
+.referral-history {
+  color: var(--ink);
+}
+
+.referral-reason {
+  margin-top: var(--space-1);
+  font-size: 13px;
+  color: var(--content-fg);
+}
+
+.referral-item-actions {
+  flex: none;
+}
+
+.referral-subhead {
+  margin: var(--space-4) 0 var(--space-2);
+  font-size: 13px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted-fg);
+}
+
+.referral-plain {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  font-size: 13px;
+}
+
+.referral-aside,
+.referral-failed {
+  margin-top: var(--space-3);
+  font-size: 13px;
+}
+
+.referral-aside summary,
+.referral-failed summary {
+  cursor: pointer;
+  color: var(--muted-fg);
+}

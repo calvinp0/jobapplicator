@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ApiError, checkAllJobPostings, listApplicationFills, listJobs } from "../api";
+import { FitBatchBar } from "../components/jobs/FitBatchBar";
 import type { ApplicationFill, Job } from "../api";
 import {
   fillStateLabel,
@@ -268,6 +269,22 @@ export function JobsPage() {
               </label>
             </ToolbarGroup>
           </Toolbar>
+
+          <FitBatchBar
+            onProgress={() => {
+              // Swap rows in place, as the single-job poll does, so nothing jumps.
+              listJobs(sort === "fit" ? { sort: "fit" } : undefined)
+                .then((rows) => {
+                  const byId = new Map(rows.map((row) => [row.id, row]));
+                  setJobs((current) =>
+                    current ? current.map((row) => byId.get(row.id) ?? row) : current,
+                  );
+                })
+                .catch(() => {
+                  // The next score to land tries again.
+                });
+            }}
+          />
 
           <div
             className="jobs-table-wrap"

@@ -7,6 +7,7 @@ const PAUSE_MS = 1500;
 const PAGE_SIZE = 20; // the most the site gives per request
 const MAX_LIST_REQUESTS = 30; // per company
 const MAX_DETAILS = 40; // descriptions read per company
+const MAX_DETAILS_LIMIT = 200; // the most a plan may ask for
 const STOP_AT = new Set([401, 403, 429, 503]);
 
 class Stopped extends Error {
@@ -51,6 +52,22 @@ export function locationFacet(facets, wanted) {
   let best = null;
   for (const [name, found] of hits) if (!best || found.length > best[1].length) best = [name, found];
   return best ? { name: best[0], ids: best[1].map((h) => h[0]), labels: best[1].map((h) => h[1]) } : null;
+}
+
+/**
+ * True when a title starts a word with one of ``words`` (lower case), as the
+ * backend's title screen does: words of four letters or fewer match only
+ * whole ("ic", not "icon").
+ */
+export function titleExcluded(title, words) {
+  const text = String(title || "").toLowerCase();
+  return (Array.isArray(words) ? words : []).some((w) => {
+    const word = String(w || "").toLowerCase();
+    if (!word) return false;
+    const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const end = word.length <= 4 ? "(?![a-z0-9])" : "";
+    return new RegExp(`(?<![a-z0-9])${escaped}${end}`).test(text);
+  });
 }
 
 const reqId = (job) => (Array.isArray(job.bulletFields) && typeof job.bulletFields[0] === "string" ? job.bulletFields[0].trim() : "");
@@ -124,7 +141,12 @@ export async function scanSource(source, plan, { fetchImpl = fetch, sleep, pause
         if (jobs.length < PAGE_SIZE || (total !== null && offset >= total)) break;
       }
     }
-    const fresh = [...found.entries()].filter(([id]) => !known.has(id)).slice(0, MAX_DETAILS);
+    const limit = Number.isInteger(plan.max_details)
+      ? Math.max(0, Math.min(plan.max_details, MAX_DETAILS_LIMIT))
+      : MAX_DETAILS;
+    const fresh = [...found.entries()]
+      .filter(([id, job]) => !known.has(id) && !titleExcluded(job.title, plan.title_exclude))
+      .slice(0, limit);
     const jobs = [];
     for (const [, job] of fresh) {
       if (!/^\/job\/[^?#]+$/.test(job.externalPath) || job.externalPath.includes("..")) continue;
@@ -139,11 +161,25 @@ export async function scanSource(source, plan, { fetchImpl = fetch, sleep, pause
         description: info && typeof info.jobDescription === "string" ? info.jobDescription : "",
       });
     }
-    return { jobs, labels, stopped: 0, listed: found.size };
+    const all = plan.report_all ? listItems(found) : undefined;
+    return { jobs, labels, stopped: 0, listed: found.size, all };
   } catch (err) {
-    if (err instanceof Stopped) return { jobs: [], labels, stopped: err.status, listed: found.size };
+    if (err instanceof Stopped) {
+      return { jobs: [], labels, stopped: err.status, listed: found.size, all: plan.report_all ? [] : undefined };
+    }
     throw err;
   }
+}
+
+/** Every listed role, without descriptions, for a company scan's full list. */
+function listItems(found) {
+  return [...found.values()].map((job) => ({
+    title: job.title,
+    externalPath: job.externalPath,
+    locationsText: job.locationsText,
+    postedOn: job.postedOn,
+    bulletFields: job.bulletFields,
+  }));
 }
 
 /**
@@ -166,6 +202,7 @@ export async function scanAll(plan, { report, scan = scanSource, sleep, pause = 
         jobs: result.jobs,
         labels: result.labels,
         stopped: result.stopped || null,
+        ...(result.all ? { listed: result.all } : {}),
       });
       const row = filed && filed.result;
       if (row && Number.isInteger(row.created)) summary.created += row.created;

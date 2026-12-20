@@ -557,8 +557,10 @@ Code only and is not in the task policy table above; the local LLM settings
 do not affect it (ADR-013).
 
 What is sent: the job description, the job title, company and location, the
-candidate profile, the skills inventory, the optional `dealbreakers.md`, and
-the text of one master resume. The resume text includes the contact details
+candidate profile, the skills inventory, the optional `evidence_bank.md`
+(the candidate's own, at the candidate context root), the optional
+`dealbreakers.md`, and the text of one master resume. A requirement the
+evidence bank says not to claim is scored as missing. The resume text includes the contact details
 in its header; nothing is stripped.
 
 Master resume choice, in order:

@@ -7,7 +7,11 @@
 const FROM_APP = "jobapply-app";
 const FROM_EXTENSION = "jobapply-extension";
 
-export type ExtensionRequest = "PING" | "SCAN_WORKDAY_SOURCES" | "CHECK_WORKDAY_POSTINGS";
+export type ExtensionRequest =
+  | "PING"
+  | "SCAN_WORKDAY_SOURCES"
+  | "SCAN_COMPANY_ROLES"
+  | "CHECK_WORKDAY_POSTINGS";
 
 export class ExtensionMissing extends Error {
   constructor() {
@@ -18,7 +22,12 @@ export class ExtensionMissing extends Error {
 
 let counter = 0;
 
-export function askExtension<T>(type: ExtensionRequest, timeoutMs: number): Promise<T> {
+/** ``extra`` is sent along; the bridge passes on only the fields it knows. */
+export function askExtension<T>(
+  type: ExtensionRequest,
+  timeoutMs: number,
+  extra: Record<string, string> = {},
+): Promise<T> {
   const id = `${Date.now()}-${++counter}`;
   return new Promise<T>((resolve, reject) => {
     const done = () => {
@@ -43,7 +52,7 @@ export function askExtension<T>(type: ExtensionRequest, timeoutMs: number): Prom
       else reject(new Error(data.error || "The extension could not do it."));
     }
     window.addEventListener("message", onMessage);
-    window.postMessage({ source: FROM_APP, type, id }, window.location.origin);
+    window.postMessage({ ...extra, source: FROM_APP, type, id }, window.location.origin);
   });
 }
 
@@ -82,3 +91,7 @@ export interface WorkdayScanResult {
 /** Reads each Workday board slowly on purpose: minutes for ten companies. */
 export const scanWorkdayBoards = () =>
   askExtension<WorkdayScanResult>("SCAN_WORKDAY_SOURCES", 30 * 60 * 1000);
+
+/** Reads one company's Workday boards for its referral shortlist. */
+export const scanCompanyWorkday = (company: string) =>
+  askExtension<WorkdayScanResult>("SCAN_COMPANY_ROLES", 30 * 60 * 1000, { company });
