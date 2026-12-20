@@ -1353,6 +1353,9 @@ export interface UpcomingItem {
   application_id: string;
   job_title: string;
   company: string | null;
+  /** Sort key (UTC). For an offer deadline, the end of `day`. */
   when: string;
+  /** An offer's reply-by date as entered ("2030-01-10"); null for interviews. */
+  day?: string | null;
   title: string;
 }

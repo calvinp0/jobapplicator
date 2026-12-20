@@ -234,7 +234,37 @@ describe("CoverLetterPanel", () => {
   });
 });
 
+const localDay = (offset: number) => {
+  const d = new Date();
+  d.setDate(d.getDate() + offset);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+};
+
 describe("DashboardComingUp", () => {
+  it("counts an offer deadline in calendar days, east of UTC too", async () => {
+    vi.stubEnv("TZ", "Asia/Jerusalem");
+    const today = localDay(0);
+    // The server sends 23:59 UTC on the deadline, already tomorrow in Jerusalem.
+    api.listUpcoming.mockResolvedValue([
+      {
+        kind: "offer_deadline",
+        application_id: "app-2",
+        job_title: "Data Scientist",
+        company: null,
+        when: `${today}T23:59:00Z`,
+        day: today,
+        title: "Reply to the offer",
+      },
+    ]);
+    render(
+      <MemoryRouter>
+        <DashboardComingUp />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText("Reply today")).toBeInTheDocument();
+  });
+
   it("lists what's ahead, soonest first, linking to each application", async () => {
     const inTwoDays = new Date(Date.now() + 2 * 86_400_000);
     inTwoDays.setHours(12, 0, 0, 0);
@@ -245,6 +275,7 @@ describe("DashboardComingUp", () => {
         job_title: "Data Scientist",
         company: "Globex",
         when: new Date(Date.now() - 86_400_000).toISOString(),
+        day: localDay(-1),
         title: "Reply to the offer",
       },
       {

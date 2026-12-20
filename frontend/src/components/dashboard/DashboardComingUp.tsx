@@ -6,16 +6,28 @@ import { formatWhen } from "../../lib/localTime";
 
 const WINDOW_DAYS = 14;
 
-/** Midnight-to-midnight day difference in the reader's zone. */
-function daysAway(iso: string, now: Date): number {
-  const d = new Date(iso);
+/** Calendar days from today to `target`, both in the reader's zone. */
+function daysAway(target: Date, now: Date): number {
   const a = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const b = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  const b = new Date(target.getFullYear(), target.getMonth(), target.getDate());
   return Math.round((b.getTime() - a.getTime()) / 86_400_000);
 }
 
+/**
+ * An interview is an instant, so it is placed in the reader's zone. An offer
+ * deadline is a calendar date: "2030-01-10" means the 10th wherever the
+ * reader is, never the 11th because UTC midnight has passed.
+ */
+function targetDay(item: UpcomingItem): Date {
+  if (item.kind === "offer_deadline" && item.day) {
+    const [y, m, d] = item.day.split("-").map(Number);
+    return new Date(y, m - 1, d);
+  }
+  return new Date(item.when);
+}
+
 function dayLabel(item: UpcomingItem, now: Date): string {
-  const n = daysAway(item.when, now);
+  const n = daysAway(targetDay(item), now);
   if (item.kind === "offer_deadline") {
     if (n < 0) return "Reply was due";
     if (n === 0) return "Reply today";

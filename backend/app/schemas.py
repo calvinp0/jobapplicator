@@ -1023,6 +1023,11 @@ class CoverLetterRead(_ORMModel):
     generated_at: datetime
     edited_at: Optional[datetime]
 
+    @field_validator("generated_at", "edited_at")
+    @classmethod
+    def _utc(cls, value: Optional[datetime]) -> Optional[datetime]:
+        return _as_utc(value)
+
 
 class CoverLetterGenerate(BaseModel):
     # A regenerate over a draft the user edited must say so.
@@ -1067,6 +1072,11 @@ class InterviewRead(_ORMModel):
     state: str
     created_at: datetime
 
+    @field_validator("scheduled_at", "created_at")
+    @classmethod
+    def _utc(cls, value: Optional[datetime]) -> Optional[datetime]:
+        return _as_utc(value)
+
 
 class OfferWrite(BaseModel):
     salary: Optional[str] = Field(default=None, max_length=120)
@@ -1089,6 +1099,11 @@ class OfferRead(_ORMModel):
     created_at: datetime
     updated_at: datetime
 
+    @field_validator("created_at", "updated_at")
+    @classmethod
+    def _utc(cls, value: Optional[datetime]) -> Optional[datetime]:
+        return _as_utc(value)
+
 
 class UpcomingItem(BaseModel):
     """One dated thing ahead: an interview, or an offer's reply-by date."""
@@ -1097,5 +1112,9 @@ class UpcomingItem(BaseModel):
     application_id: str
     job_title: str
     company: Optional[str]
+    # Sort key, in UTC. For an offer deadline it is the end of ``day``.
     when: datetime
+    # An offer's reply-by date as entered, so the reader counts days in
+    # their own calendar rather than from a UTC instant.
+    day: Optional[date] = None
     title: str

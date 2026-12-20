@@ -90,6 +90,7 @@ def upcoming(
                 job_title=job.title,
                 company=job.company,
                 when=when,
+                day=offer.respond_by,
                 title="Reply to the offer",
             )
         )

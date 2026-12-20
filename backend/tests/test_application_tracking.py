@@ -86,6 +86,40 @@ def test_cover_letter_is_written_edited_and_not_silently_replaced(client, monkey
     assert replaced["id"] == body["id"]  # one draft per application
 
 
+def test_a_failed_model_call_is_a_502_and_stores_nothing(client, monkeypatch):
+    from app import claude_structured
+
+    def failing(task, prompt, schema, **kwargs):
+        return claude_structured.StructuredResult(
+            ok=False, task=task, error="Claude Code timed out", error_kind="timeout"
+        )
+
+    real = claude_structured.run_structured
+    monkeypatch.setattr(claude_structured, "run_structured", failing)
+    app = _sent_application(client, with_version=True)
+    response = client.post(f"/applications/{app['id']}/cover-letter")
+    assert response.status_code == 502
+    assert response.json()["detail"] == {
+        "error": "cover_letter_failed",
+        "error_kind": "timeout",
+        "message": "Claude Code timed out",
+    }
+    assert client.get(f"/applications/{app['id']}/cover-letter").status_code == 404
+
+    # The busy flag was released: the next request runs.
+    monkeypatch.setattr(claude_structured, "run_structured", real)
+    monkeypatch.setenv("JOBAPPLY_CLAUDE_DRY_RUN", "1")
+    assert client.post(f"/applications/{app['id']}/cover-letter").status_code == 200
+
+
+def test_cover_letter_times_are_marked_utc(client, monkeypatch):
+    monkeypatch.setenv("JOBAPPLY_CLAUDE_DRY_RUN", "1")
+    app = _sent_application(client, with_version=True)
+    client.post(f"/applications/{app['id']}/cover-letter")
+    stored = client.get(f"/applications/{app['id']}/cover-letter").json()
+    assert stored["generated_at"].endswith("Z")
+
+
 def test_a_second_request_while_writing_is_refused(client, monkeypatch):
     monkeypatch.setenv("JOBAPPLY_CLAUDE_DRY_RUN", "1")
     app = _sent_application(client, with_version=True)
@@ -151,7 +185,20 @@ def test_naive_interview_times_are_read_as_utc(client):
         f"/applications/{app['id']}/interviews",
         json={"title": "Onsite", "kind": "onsite", "scheduled_at": "2030-01-02T09:30:00"},
     ).json()
-    assert created["scheduled_at"].startswith("2030-01-02T09:30:00")
+    assert created["scheduled_at"] == "2030-01-02T09:30:00Z"
+    # Read back from SQLite (which drops the zone), it is still marked UTC.
+    listed = client.get(f"/applications/{app['id']}/interviews").json()
+    assert listed[0]["scheduled_at"] == "2030-01-02T09:30:00Z"
+    assert listed[0]["created_at"].endswith("Z")
+
+
+def test_an_offset_time_is_stored_as_the_same_instant_in_utc(client):
+    app = _sent_application(client)
+    created = client.post(
+        f"/applications/{app['id']}/interviews",
+        json={"title": "Onsite", "scheduled_at": "2030-07-15T10:00:00+03:00"},
+    ).json()
+    assert created["scheduled_at"] == "2030-07-15T07:00:00Z"
 
 
 def test_recording_an_offer_moves_the_application(client):
@@ -211,6 +258,9 @@ def test_upcoming_lists_interviews_and_offer_deadlines_soonest_first(client):
         ("interview", "Final round"),
     ]
     assert items[1]["job_title"] == "ML Engineer"
+    assert items[0]["day"] == (date.today() + timedelta(days=1)).isoformat()
+    assert items[1]["day"] is None
+    assert items[1]["when"].endswith("Z")
     assert len(client.get("/applications/upcoming", params={"days": 60}).json()) == 3
 
 
