@@ -1,0 +1,42 @@
+// Lets the app's own page ask this extension for the one thing only a browser
+// can do for it: ask Workday which postings are still up. The page posts a
+// message to its own window; this script, which runs on the app's address
+// only, passes allowed requests to the background and posts the answer back.
+// Nothing else crosses: a request of any other type gets no answer.
+
+export const FROM_APP = "jobapply-app";
+export const FROM_EXTENSION = "jobapply-extension";
+
+/** What the page may ask for. PING says the extension is installed. */
+export const ALLOWED = new Set(["PING", "CHECK_WORKDAY_POSTINGS"]);
+
+/**
+ * Handle one window message. ``send`` passes a request to the background and
+ * resolves to its ``{ok, data, error}``; ``post`` answers the page.
+ * Returns whether the message was taken.
+ */
+export function handleAppMessage(event, { window: win, send, post }) {
+  const data = event && event.data;
+  // Only the page itself, on its own address, can ask.
+  if (event.source !== win || event.origin !== win.location.origin) return false;
+  if (!data || data.source !== FROM_APP || typeof data.id !== "string" || !ALLOWED.has(data.type)) {
+    return false;
+  }
+  const reply = (body) => post({ source: FROM_EXTENSION, id: data.id, ...body });
+  if (data.type === "PING") {
+    reply({ ok: true, data: { ready: true } });
+    return true;
+  }
+  Promise.resolve()
+    .then(() => send({ type: data.type }))
+    .then(
+      (response) =>
+        reply(
+          response && response.ok
+            ? { ok: true, data: response.data }
+            : { ok: false, error: (response && response.error) || "The extension did not answer." },
+        ),
+      (err) => reply({ ok: false, error: err && err.message ? err.message : String(err) }),
+    );
+  return true;
+}

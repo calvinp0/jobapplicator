@@ -15,16 +15,18 @@ const WORKDAY = "https://*.myworkdayjobs.com/*";
 // The app's "Apply" starts a fill on these too, with no button press there.
 const BOARDS = ["https://job-boards.greenhouse.io/*", "https://boards.greenhouse.io/*", "https://jobs.lever.co/*"];
 const LOCAL_BACKEND = ["http://127.0.0.1:8000/*", "http://localhost:8000/*"];
+// The one content script on page load: the bridge, on the app's own address.
+const APP_BRIDGE = [{ matches: ["http://localhost:5173/*", "http://127.0.0.1:5173/*"], js: ["app_bridge.js"], run_at: "document_start" }];
 
 describe("manifest permissions", () => {
-  it("chrome manifest keeps narrow access and declares no content scripts", async () => {
+  it("chrome manifest keeps narrow access and loads only the app bridge", async () => {
     const m = await manifest("manifest.json");
     expect(m.permissions).toEqual(["activeTab", "scripting", "storage"]);
     expect(m.host_permissions).toEqual(["https://www.linkedin.com/jobs/*", WORKDAY, ...BOARDS, ...LOCAL_BACKEND]);
-    expect(m.content_scripts).toBeUndefined();
+    expect(m.content_scripts).toEqual(APP_BRIDGE);
   });
 
-  it("firefox manifest keeps narrow access and declares no content scripts", async () => {
+  it("firefox manifest keeps narrow access and loads only the app bridge", async () => {
     const m = await manifest("manifest.firefox.json");
     expect(m.permissions).toEqual([
       "activeTab",
@@ -34,7 +36,7 @@ describe("manifest permissions", () => {
       ...BOARDS,
       ...LOCAL_BACKEND,
     ]);
-    expect(m.content_scripts).toBeUndefined();
+    expect(m.content_scripts).toEqual(APP_BRIDGE);
   });
 
   it("never requests wildcard hosts", async () => {

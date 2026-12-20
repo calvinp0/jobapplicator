@@ -3,7 +3,6 @@ import { Link, useSearchParams } from "react-router-dom";
 import { ApiError, checkAllJobPostings, listApplicationFills, listJobs } from "../api";
 import type { ApplicationFill, Job } from "../api";
 import {
-  checkedFromBrowser,
   fillStateLabel,
   jobIsDone,
   jobStandingLabel,
@@ -26,6 +25,8 @@ import {
   ToolbarGroup,
 } from "../components/ui";
 import { extractApiDetail } from "../lib/api-errors";
+import { checkWorkdayPostings, extensionIsThere } from "../lib/extensionBridge";
+import { summarizePostingCheck, workdayToAsk } from "../lib/postingCheck";
 
 type JobSort = "newest" | "fit";
 
@@ -105,24 +106,33 @@ export function JobsPage() {
     if (checking) return;
     setChecking(true);
     setCheckNotice("Asking each site whether its posting is still up…");
-    try {
-      const rows = await checkAllJobPostings();
+    // Swapped in place: the order on screen stays.
+    const show = (rows: Job[]) => {
       const byId = new Map(rows.map((row) => [row.id, row]));
-      // Swapped in place: the order on screen stays.
       setJobs((shown) => (shown ? shown.map((row) => byId.get(row.id) ?? row) : shown));
-      const open = rows.filter((row) => !row.applied_at);
-      const here = open.filter((row) => !checkedFromBrowser(row.external_url));
-      const workday = open.length - here.length;
-      const closed = here.filter((row) => row.posting_state === "closed").length;
-      const unknown = here.filter((row) => row.posting_state === "unknown").length;
-      setCheckNotice(
-        `${closed} posting${closed === 1 ? " is" : "s are"} gone.` +
-          (unknown ? ` ${unknown} could not be checked.` : "") +
-          (workday
-            ? ` The ${workday} Workday job${workday === 1 ? " is" : "s are"} checked from the browser extension:` +
-              ' click its icon, then "Check which Workday postings are still open", and reload this page.'
-            : ""),
-      );
+    };
+    try {
+      let rows = await checkAllJobPostings();
+      show(rows);
+      let workdayHint: string | undefined;
+      const workday = workdayToAsk(rows).length;
+      // Workday answers only a browser, so the extension asks it from here.
+      if (workday > 0 && (await extensionIsThere())) {
+        setCheckNotice(
+          `Asking Workday about ${workday} job${workday === 1 ? "" : "s"} through the browser extension, one every couple of seconds…`,
+        );
+        try {
+          const result = await checkWorkdayPostings();
+          workdayHint = result.stopped
+            ? `Workday asked the browser to slow down after ${result.asked} of ${result.total}: check again later.`
+            : "The extension could not reach Workday for these: check again later.";
+        } catch (err: unknown) {
+          workdayHint = `The extension could not ask Workday: ${err instanceof Error ? err.message : String(err)}`;
+        }
+        rows = await listJobs(sort === "fit" ? { sort: "fit" } : undefined);
+        show(rows);
+      }
+      setCheckNotice(summarizePostingCheck(rows, { workdayHint }));
     } catch {
       setCheckNotice("The postings could not be checked.");
     } finally {

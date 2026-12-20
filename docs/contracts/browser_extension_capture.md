@@ -87,10 +87,15 @@ ADR-005:
 - No telemetry beyond the explicit POST to the local backend the user
   triggered.
 
-The background service worker does not run on a timer, does not listen for
-navigation events, and does not inject content scripts on page load. The
-content script is injected on demand by the popup *after* the user clicks
-Capture; until that click, the extension is a no-op.
+The background service worker does not run on a timer and does not inject
+content scripts into job sites on page load. The capture script is injected
+on demand by the popup *after* the user clicks Capture. One script loads on
+page load, and only on the app's own address (`http://localhost:5173`,
+`http://127.0.0.1:5173`): the app bridge (`app_bridge.js`). It passes two
+requests from the app's page to the background, `PING` and
+`CHECK_WORKDAY_POSTINGS`, the second sent when the user presses "Check which
+postings are still open" on the jobs list. It ignores any other message, and
+messages from any other window or address.
 
 ## Payload shape
 

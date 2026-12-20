@@ -40,14 +40,19 @@ pages. Capturing any other page still needs a press of its button.
   "Check which postings are still open") asks each job's site for that one
   posting; `POST /jobs/{id}/check-posting` does one job, and Apply runs it
   first. A job is called closed only when the site says the posting is not
-  there. A site that is down leaves the job as it was. LinkedIn cannot be
-  asked.
+  there. A site that is down leaves the job as it was. LinkedIn is never
+  asked (ADR-014): the jobs list says so and leaves it to the applicant.
 - **Gone, Workday:** Workday answers a program with a security check (HTTP
   429), so the backend never asks it. The extension's popup has "Check which
   Workday postings are still open": it gets the list from
   `GET /jobs/browser-check/postings`, asks Workday from the applicant's own
   browser one posting at a time with a pause, stops at the first 429 or 403,
-  and reports each answer to `POST /jobs/{id}/posting-answer`.
+  and reports each answer to `POST /jobs/{id}/posting-answer`. The jobs
+  list's own button starts the same check after the server's, for Workday
+  jobs with no answer from the browser in the last day: the page asks the
+  extension through its bridge script (`extension/src/app_bridge.js`), which
+  runs on the app's address only and passes on two requests, `PING` and
+  `CHECK_WORKDAY_POSTINGS`. Without the extension the list says how to add it.
 - **Applied:** the applicant submits on the site, so the app cannot see it.
   "Mark as applied" on the job (`POST /jobs/{id}/mark-applied`) records a
   submitted application; "Not applied after all" undoes it.

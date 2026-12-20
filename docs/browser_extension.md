@@ -173,6 +173,11 @@ Limits:
 - The extension captures **only when the user clicks Capture this job
   page**. It is a no-op until then — no background polling, no page
   scraping on navigation, no autostart on Firefox / Chrome launch.
+- On the app's own page (`localhost:5173`) a small bridge script lets the
+  jobs list's "Check which postings are still open" ask the extension to
+  check Workday postings too. It answers no other request. After updating
+  the extension, reload it (Chrome: Extensions → reload; Firefox: reload the
+  temporary add-on) and then reload the app page.
 - The extension sends captured page data **only** to the configured
   local JobApplicator backend. It does not contact any third-party
   service.
