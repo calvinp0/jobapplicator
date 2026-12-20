@@ -448,13 +448,18 @@ For each source, in order:
 1. Fetch the board (one request).
 2. Filter each posting (see Filter record).
 3. Dedupe the rest (see Dedupe key).
-4. File captures for what remains, until the run has filed
-   `max_new_per_run` captures. Postings beyond that count as `over_limit`
-   and create nothing.
+
+Then the run files captures for what remains, in turns: one new posting from
+each source per turn, in source order, until the run has filed
+`max_new_per_run` captures. Postings left after that count as `over_limit` on
+their own source and create nothing; a later run offers them again. Taking
+turns keeps the sources added first from taking the whole cap.
+Filing is one step at the end of the run: if the run stops while filing, it
+files nothing, and the next run offers the same postings again.
 
 Order is filter, then dedupe, then cap. A source that fails does not stop
-the other sources: its error is recorded and the run moves on. Sources run
-one after another, in the order of `created_at`.
+the other sources: its error is recorded and the run moves on. Sources are
+read one after another, in the order of `created_at`.
 
 ### Run record: `DiscoveryRun`
 

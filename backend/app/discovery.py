@@ -11,8 +11,10 @@ order, and for every posting applies three steps in this order:
 1. filter (``include_keywords``, ``exclude_keywords``, ``locations`` with
    ``remote_ok``);
 2. dedupe against existing rows and against what this run already saw;
-3. cap: once the whole run has filed ``max_new_per_run`` captures, further
-   new postings count as ``over_limit`` and create nothing.
+3. cap: a run files at most ``max_new_per_run`` captures. A board run first
+   reads and screens every board, then files the new postings in turns, one
+   per board per turn, so the boards added first cannot take the whole cap.
+   What is left counts as ``over_limit`` and creates nothing.
 
 Per source, ``fetched = filtered_out + duplicate + created + over_limit``.
 
@@ -383,6 +385,38 @@ def _usable(posting: NormalizedPosting) -> bool:
     )
 
 
+def _screen_postings(
+    items: Iterable[IntakePosting],
+    state: _RunState,
+    counts: dict[str, int],
+    filters: Optional[DiscoveryFilters] = None,
+) -> tuple[list[IntakePosting], list[Optional[str]]]:
+    """Filter and dedupe ``items``; return the new ones and one outcome per item.
+
+    The outcome of a new item is ``None`` until it is filed or cut by the cap.
+    A new item is marked seen here, so the same posting on a second board in
+    this run is a duplicate even if the cap later cuts the first.
+    """
+    fresh: list[IntakePosting] = []
+    outcomes: list[Optional[str]] = []
+    for item in items:
+        posting = item.posting
+        counts["fetched"] += 1
+        if not passes_filters(posting, filters or state.filters):
+            counts["filtered_out"] += 1
+            outcomes.append("filtered_out")
+            continue
+        external_id = _cut(posting.external_job_id, EXTERNAL_ID_MAX) or ""
+        if state.is_duplicate(posting, external_id):
+            counts["duplicate"] += 1
+            outcomes.append("duplicate")
+            continue
+        state.mark_seen(posting, external_id)
+        fresh.append(item)
+        outcomes.append(None)
+    return fresh, outcomes
+
+
 def _file_postings(
     db: Session,
     items: Iterable[IntakePosting],
@@ -391,7 +425,7 @@ def _file_postings(
     clock: Callable[[], datetime],
     filters: Optional[DiscoveryFilters] = None,
 ) -> tuple[dict[str, int], list[str]]:
-    """Filter, dedupe, cap and file ``items``; the one pipeline every intake uses.
+    """Filter, dedupe, cap and file ``items`` from one intake, in their order.
 
     ``filters`` replaces the run's filters for these items (the cap stays the
     run's).
@@ -399,33 +433,65 @@ def _file_postings(
     Returns the counts (``DISCOVERY_COUNT_KEYS``) and one outcome per item, in
     order: ``filtered_out``, ``duplicate``, ``created`` or ``over_limit``.
     ``make_capture`` builds the row of a new item; the caller owns the commit.
+    A board run, which files from many boards at once, shares the cap out with
+    :func:`_share_cap` instead.
     """
     counts = {key: 0 for key in DISCOVERY_COUNT_KEYS}
-    outcomes: list[str] = []
+    fresh, outcomes = _screen_postings(items, state, counts, filters)
+    filed = iter(fresh)
+    settled: list[str] = []
+    for outcome in outcomes:
+        if outcome is None:
+            item = next(filed)
+            if state.created >= state.filters.max_new_per_run:
+                outcome = "over_limit"
+            else:
+                db.add(make_capture(item, clock()))
+                state.created += 1
+                outcome = "created"
+            counts[outcome] += 1
+        settled.append(outcome)
+    return counts, settled
+
+
+@dataclass
+class _BoardPending:
+    """One board's new postings, waiting for their share of the run's cap."""
+
+    entry: dict
+    fresh: list[IntakePosting]
+    #: ``None`` for a board that could not be read, which has nothing to file.
+    make_capture: Optional[Callable[[IntakePosting, datetime], JobCapture]]
+
+
+def _share_cap(
+    db: Session,
+    boards: list[_BoardPending],
+    state: _RunState,
+    clock: Callable[[], datetime],
+) -> None:
+    """File the boards' new postings in turns, one per board per turn.
+
+    The cap applies to the whole run. Taking turns means a board added late
+    still gets its share, where filing board by board would give the whole cap
+    to the boards added first. What is left once the cap is reached counts as
+    ``over_limit`` on its own board and is offered again by a later run.
+    """
     max_new = state.filters.max_new_per_run
-
-    def settle(outcome: str) -> None:
-        counts[outcome] += 1
-        outcomes.append(outcome)
-
-    for item in items:
-        posting = item.posting
-        counts["fetched"] += 1
-        if not passes_filters(posting, filters or state.filters):
-            settle("filtered_out")
-            continue
-        external_id = _cut(posting.external_job_id, EXTERNAL_ID_MAX) or ""
-        if state.is_duplicate(posting, external_id):
-            settle("duplicate")
-            continue
-        state.mark_seen(posting, external_id)
-        if state.created >= max_new:
-            settle("over_limit")
-            continue
-        db.add(make_capture(item, clock()))
-        state.created += 1
-        settle("created")
-    return counts, outcomes
+    turn = 0
+    waiting = [board for board in boards if board.fresh]
+    while waiting and state.created < max_new:
+        for board in waiting:
+            if state.created >= max_new:
+                break
+            assert board.make_capture is not None
+            db.add(board.make_capture(board.fresh[turn], clock()))
+            state.created += 1
+            board.entry["created"] += 1
+        turn += 1
+        waiting = [board for board in waiting if turn < len(board.fresh)]
+    for board in boards:
+        board.entry["over_limit"] = len(board.fresh) - board.entry["created"]
 
 
 def _poll_source(
@@ -435,7 +501,8 @@ def _poll_source(
     fetch: FetchFn,
     state: _RunState,
     clock: Callable[[], datetime],
-) -> dict:
+) -> _BoardPending:
+    """Read one board and screen its postings; filing waits for :func:`_share_cap`."""
     # Committed before the fetch so the attempt is recorded even if the run
     # is later aborted and rolled back.
     source.last_polled_at = clock()
@@ -453,7 +520,7 @@ def _poll_source(
     }
     source.last_error = error
     if error_kind is not None:
-        return entry
+        return _BoardPending(entry, [], None)
 
     def make_capture(item: IntakePosting, now: datetime) -> JobCapture:
         posting = item.posting
@@ -467,16 +534,12 @@ def _poll_source(
     filters = (
         state.filters.model_copy(update={"include_keywords": []}) if describe is not None else None
     )
-    counts, _ = _file_postings(
-        db,
-        (IntakePosting(p) for p in postings if _usable(p)),
-        state,
-        make_capture,
-        clock,
-        filters,
+    counts = {key: 0 for key in DISCOVERY_COUNT_KEYS}
+    fresh, _ = _screen_postings(
+        (IntakePosting(p) for p in postings if _usable(p)), state, counts, filters
     )
     entry.update(counts)
-    return entry
+    return _BoardPending(entry, fresh, make_capture)
 
 
 def _recover_stale_runs(db: Session, now: datetime) -> Optional[str]:
@@ -604,11 +667,16 @@ def run_discovery(
             query = query.filter(DiscoverySource.id.in_(wanted))
         sources = query.order_by(DiscoverySource.created_at, DiscoverySource.id).all()
 
-        results: list[dict] = []
+        # First every board is read, filtered and deduped; then the cap is
+        # shared out across the boards (``_share_cap``).
+        boards: list[_BoardPending] = []
         for source in sources:
-            results.append(_poll_source(db, run, source, fetch, state, clock))
-            run.source_results_json = json.dumps(results)
+            boards.append(_poll_source(db, run, source, fetch, state, clock))
+            run.source_results_json = json.dumps([board.entry for board in boards])
             db.commit()
+        _share_cap(db, boards, state, clock)
+        run.source_results_json = json.dumps([board.entry for board in boards])
+        db.commit()
 
     return _run_locked(db, trigger=trigger, filters=filters, clock=clock, work=work)
 

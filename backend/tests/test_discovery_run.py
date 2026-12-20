@@ -740,6 +740,41 @@ def test_max_new_per_run_caps_whole_run_across_sources(discovery_client):
     assert_invariant(result["results"])
 
 
+def test_cap_is_shared_in_turns_so_a_late_board_is_not_starved(discovery_client):
+    add_source(token="one", name="One")
+    add_source(token="two", name="Two", created_at=NOW + timedelta(minutes=1))
+    add_source(token="three", name="Three", created_at=NOW + timedelta(minutes=2))
+    set_filters(discovery_client, max_new_per_run=5)
+    result = run(
+        FakeFetch(
+            {
+                "one": board(*(posting(n) for n in range(1, 7))),
+                "two": board(posting(11)),
+                "three": board(posting(21), posting(22), posting(23)),
+            }
+        )
+    )
+    one, two, three = result["results"]
+    # Turns: one, two, three; one, three. The cap of 5 is reached there.
+    assert (one["created"], one["over_limit"]) == (2, 4)
+    assert (two["created"], two["over_limit"]) == (1, 0)
+    assert (three["created"], three["over_limit"]) == (2, 1)
+    assert len(captures()) == 5
+    assert_invariant(result["results"])
+
+
+def test_postings_cut_by_the_cap_are_filed_by_the_next_run(discovery_client):
+    add_source(token="one", name="One")
+    set_filters(discovery_client, max_new_per_run=2)
+    fetch = FakeFetch({"one": board(posting(1), posting(2), posting(3))})
+    first = run(fetch)
+    assert first["totals"]["over_limit"] == 1
+    second = run(fetch)
+    [r] = second["results"]
+    assert (r["duplicate"], r["created"], r["over_limit"]) == (2, 1, 0)
+    assert len(captures()) == 3
+
+
 def test_order_is_filter_then_dedupe_then_cap(discovery_client):
     add_source()
     set_filters(discovery_client, exclude_keywords=["nope"], max_new_per_run=1)
@@ -1094,9 +1129,11 @@ def test_unexpected_error_marks_run_failed_and_next_run_can_start(
     assert result["status"] == "failed"
     assert result["finished_at"] is not None
     assert run_row(result["id"])["status"] == "failed"
-    # The source that finished before the failure keeps its committed result.
-    assert [r["board_token"] for r in result["results"]] == ["one"]
-    assert len(captures()) == 1
+    # Both boards were read before filing began, and their screening is kept.
+    # Filing is one step at the end, so a failure there files nothing.
+    assert [r["board_token"] for r in result["results"]] == ["one", "two"]
+    assert all(r["created"] == 0 for r in result["results"])
+    assert len(captures()) == 0
     # The attempt on the source that was being polled when the run broke is
     # still recorded.
     polled = source_row(two_id)["last_polled_at"]
