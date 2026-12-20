@@ -1,12 +1,14 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { checkJobAlerts, runDiscovery } from "../../api";
 import type { DiscoveryRun, DiscoverySource } from "../../api";
+import { extensionIsThere, scanWorkdayBoards } from "../../lib/extensionBridge";
+import type { WorkdayScanResult } from "../../lib/extensionBridge";
 import { Button, StatusBadge } from "../ui";
-import { DiscoverSection } from "./DiscoverSection";
-import { RecentRuns } from "./RecentRuns";
-import type { RecentRunsState } from "./RecentRuns";
 import {
+  alertCheckSummaryText,
+  boardRunSummary,
+  browserBoards,
   discoveryActionError,
   enabledSources,
   errorKindLabel,
@@ -14,30 +16,45 @@ import {
   isErrored,
   plural,
   resultSourceMeta,
-  runSummaryText,
-  alertCheckSummaryText,
 } from "./discoverModel";
 import type { DiscoveryAction, DiscoveryActionError } from "./discoverModel";
 
-interface RunSectionProps {
-  sources: DiscoverySource[] | null;
-  /** Why the boards could not be loaded, when they could not. */
-  sourcesError: string | null;
-  /** The latest runs of every kind, for the history under the actions. */
-  recentRuns: RecentRunsState;
-  /** Called after a run so the page can reload boards, the inbox and the history. */
-  onCompleted: () => void;
+const isWorkday = (source: DiscoverySource) => source.provider === "workday";
+
+function workdaySentence(result: WorkdayScanResult): string {
+  const parts = [
+    `The browser extension read ${plural(result.total, "Workday board")} and found ${plural(result.created, "new job")}.`,
+  ];
+  if (result.stopped.length) {
+    parts.push(`Turned away by ${result.stopped.join(", ")}: try again later.`);
+  }
+  if (result.errors.length) parts.push(`Failed: ${result.errors.join("; ")}.`);
+  return parts.join(" ");
 }
 
-export function RunSection({
-  sources,
-  sourcesError,
-  recentRuns,
-  onCompleted,
-}: RunSectionProps) {
-  const ids = useId();
-  const hintId = `${ids}-hint`;
-  const captionId = `${ids}-caption`;
+export interface DiscoveryRunState {
+  busy: DiscoveryAction | null;
+  run: DiscoveryRun | null;
+  error: DiscoveryActionError | null;
+  status: string;
+  enabledCount: number;
+  workdayCount: number;
+  unavailableReason: string | null;
+  canRun: boolean;
+  canCheckAlerts: boolean;
+  startBoards: () => void;
+  startAlerts: () => void;
+}
+
+/**
+ * The state of the page's run, kept by the page so a run goes on, and its
+ * result stays, while the user moves between tabs.
+ */
+export function useDiscoveryRun(
+  sources: DiscoverySource[] | null,
+  sourcesError: string | null,
+  onCompleted: () => void,
+): DiscoveryRunState {
   // Only one action runs at a time: the server allows one run, and both
   // buttons wait for it.
   const [busy, setBusy] = useState<DiscoveryAction | null>(null);
@@ -53,99 +70,167 @@ export function RunSection({
     };
   }, []);
 
-  const enabledCount = sources ? enabledSources(sources).length : 0;
+  const enabled = sources ? enabledSources(sources) : [];
+  const enabledCount = enabled.length;
+  const workdayCount = enabled.filter(isWorkday).length;
   const unavailableReason =
     sources === null
       ? sourcesError
-        ? "Could not load your boards. Use Reload boards above."
+        ? "Could not load your boards. Use Reload boards on the Boards tab."
         : "Loading boards…"
       : sources.length === 0
-        ? "Add a company board first."
+        ? "Add a company board first, on the Boards tab."
         : enabledCount === 0
           ? "All boards are paused. Turn one on to find new jobs."
           : null;
   const canRun = unavailableReason === null && busy === null;
   const canCheckAlerts = busy === null;
 
-  async function start(
-    action: DiscoveryAction,
-    waiting: string,
-    send: () => Promise<DiscoveryRun>,
-    summarize: (result: DiscoveryRun) => string,
-    failedText: string,
-  ) {
-    setBusy(action);
-    setError(null);
-    setRun(null);
-    setStatus(waiting);
-    try {
-      // The server finishes the whole run before it answers. Leaving the page
-      // does not stop it; the postings are in the inbox on the next visit.
-      const result = await send();
-      if (!mounted.current) return;
-      if (result.status === "failed") {
-        setError({ text: failedText });
+  const start = useCallback(
+    async (
+      action: DiscoveryAction,
+      waiting: string,
+      send: () => Promise<DiscoveryRun>,
+      summarize: (result: DiscoveryRun) => Promise<string>,
+      failedText: string,
+    ) => {
+      setBusy(action);
+      setError(null);
+      setRun(null);
+      setStatus(waiting);
+      try {
+        // The server finishes the whole run before it answers. Leaving the
+        // page does not stop it; the postings are in the inbox on the next visit.
+        const result = await send();
+        if (!mounted.current) return;
+        if (result.status === "failed") {
+          setError({ text: failedText });
+          setStatus("");
+          if (result.source_results.length > 0) setRun(result);
+        } else {
+          setRun(result);
+          setStatus(await summarize(result));
+        }
+        if (mounted.current) onCompleted();
+      } catch (err: unknown) {
+        if (!mounted.current) return;
+        setError(discoveryActionError(err, action));
         setStatus("");
-        if (result.source_results.length > 0) setRun(result);
-      } else {
-        setRun(result);
-        setStatus(summarize(result));
+      } finally {
+        if (mounted.current) setBusy(null);
       }
-      onCompleted();
-    } catch (err: unknown) {
-      if (!mounted.current) return;
-      setError(discoveryActionError(err, action));
-      setStatus("");
-    } finally {
-      if (mounted.current) setBusy(null);
-    }
-  }
+    },
+    [onCompleted],
+  );
 
-  function handleRun() {
+  const startBoards = () => {
     if (!canRun) return;
+    const workday = workdayCount;
     void start(
       "boards",
-      `Checking ${plural(enabledCount, "board")}. This can take a minute.`,
+      `Checking ${plural(enabledCount - workday, "board")}. This can take a minute.`,
       () => runDiscovery(),
-      (result) => runSummaryText(result.totals),
+      async (result) => {
+        if (workday === 0) return boardRunSummary(result, null);
+        // Workday turns programs away: the extension reads those boards from
+        // this browser, slowly on purpose.
+        if (!(await extensionIsThere())) {
+          return boardRunSummary(
+            result,
+            `${plural(workday, "Workday board was", "Workday boards were")} not read: Workday answers only your browser. Install or reload the browser extension, and this button reads them too.`,
+          );
+        }
+        if (mounted.current) {
+          setStatus(
+            `${boardRunSummary(result, null)} Now reading ${plural(workday, "Workday board")} through the browser extension. This takes a few minutes.`,
+          );
+        }
+        try {
+          return boardRunSummary(result, workdaySentence(await scanWorkdayBoards()));
+        } catch (err: unknown) {
+          const why = err instanceof Error ? err.message : String(err);
+          return boardRunSummary(result, `The extension could not read the Workday boards: ${why}`);
+        }
+      },
       "The run stopped early. Some boards may not have been checked. Try again in a moment.",
     );
-  }
+  };
 
-  function handleCheckAlerts() {
+  const startAlerts = () => {
     if (!canCheckAlerts) return;
     void start(
       "alerts",
       "Reading job-alert emails in Gmail. This can take a minute.",
       () => checkJobAlerts(),
-      alertCheckSummaryText,
+      async (result) => alertCheckSummaryText(result),
       "The check stopped early. Gmail could not be read, so nothing was filed. Try again in a moment.",
     );
-  }
+  };
 
-  const boardRun = run ? isBoardRun(run) : true;
-  const sourceColumn = boardRun ? "Board" : "Source";
+  return {
+    busy,
+    run,
+    error,
+    status,
+    enabledCount,
+    workdayCount,
+    unavailableReason,
+    canRun,
+    canCheckAlerts,
+    startBoards,
+    startAlerts,
+  };
+}
+
+/**
+ * The page's main actions, at the top: find new jobs on the boards, or in
+ * job-alert emails, and what the last of them found.
+ */
+export function RunBar({
+  state,
+  onShowResults,
+}: {
+  state: DiscoveryRunState;
+  /** Opens the tab with the per-board results of the run. */
+  onShowResults: () => void;
+}) {
+  const ids = useId();
+  const headingId = `${ids}-h`;
+  const hintId = `${ids}-hint`;
+  const { busy, run, error, status, enabledCount, workdayCount, unavailableReason } = state;
+  const serverCount = enabledCount - workdayCount;
 
   return (
-    <DiscoverSection
-      title="Find new jobs"
-      description="Check every board that is switched on, or read your job-alert emails, and file what passes for review."
-    >
-      <div className="discover-form-actions" aria-busy={busy ? "true" : undefined}>
-        <Button
-          aria-disabled={canRun ? undefined : "true"}
-          aria-describedby={unavailableReason ? hintId : undefined}
-          onClick={handleRun}
-        >
-          {busy === "boards" ? "Finding new jobs…" : "Find new jobs"}
-        </Button>
-        <Button
-          variant="secondary"
-          aria-disabled={canCheckAlerts ? undefined : "true"}
-          onClick={handleCheckAlerts}
-        >
-          {busy === "alerts" ? "Checking job-alert emails…" : "Check job-alert emails"}
-        </Button>
+    <section className="discover-run-bar" aria-labelledby={headingId}>
+      <div className="discover-run-bar-main">
+        <div className="discover-run-bar-text">
+          <h3 id={headingId}>Find new jobs</h3>
+          <p className="discover-run-bar-scope">
+            {enabledCount === 0
+              ? "Reads the company boards you watch, or your job-alert emails, and files what passes your filters for review."
+              : workdayCount === 0
+                ? `Reads all ${plural(enabledCount, "board")} you have switched on and files what passes your filters for review.`
+                : `Reads all ${plural(enabledCount, "board")} you have switched on: ${serverCount} from here and ${plural(workdayCount, "Workday board")} through the browser extension.`}{" "}
+            A run files a limited number of new jobs, taking turns across boards; the rest wait for the
+            next run.
+          </p>
+        </div>
+        <div className="discover-form-actions" aria-busy={busy ? "true" : undefined}>
+          <Button
+            aria-disabled={state.canRun ? undefined : "true"}
+            aria-describedby={unavailableReason ? hintId : undefined}
+            onClick={state.startBoards}
+          >
+            {busy === "boards" ? "Finding new jobs…" : "Find new jobs"}
+          </Button>
+          <Button
+            variant="secondary"
+            aria-disabled={state.canCheckAlerts ? undefined : "true"}
+            onClick={state.startAlerts}
+          >
+            {busy === "alerts" ? "Checking job-alert emails…" : "Check job-alert emails"}
+          </Button>
+        </div>
       </div>
       {unavailableReason ? (
         <p id={hintId} className="muted discover-hint">
@@ -166,84 +251,84 @@ export function RunSection({
           ) : null}
         </p>
       ) : null}
-
-      {run && run.source_results.length > 0 ? (
-        <div
-          className="discover-table-wrap"
-          role="region"
-          aria-labelledby={captionId}
-          tabIndex={0}
-        >
-          <table className="discover-table">
-            <caption id={captionId}>
-              {boardRun ? "Results by board" : "Results by source"}
-            </caption>
-            <thead>
-              <tr>
-                <th scope="col">{sourceColumn}</th>
-                <th scope="col">Found</th>
-                <th scope="col">Filtered out</th>
-                <th scope="col">Already seen</th>
-                <th scope="col">New</th>
-                <th scope="col">Over limit</th>
-                <th scope="col">Result</th>
-              </tr>
-            </thead>
-            <tbody>
-              {run.source_results.map((r, i) => (
-                <tr key={r.source_id ?? `${r.provider}-${i}`}>
-                  <th scope="row">
-                    {r.company_name}
-                    <span className="discover-row-meta">
-                      {resultSourceMeta(r)}
-                    </span>
-                  </th>
-                  <td>{r.fetched}</td>
-                  <td>{r.filtered_out}</td>
-                  <td>{r.duplicate}</td>
-                  <td>{r.created}</td>
-                  <td>{r.over_limit}</td>
-                  <td>
-                    {isErrored(r) ? (
-                      <>
-                        <StatusBadge variant="failed">
-                          {errorKindLabel(r.error_kind)}
-                        </StatusBadge>
-                        {r.error && r.error !== errorKindLabel(r.error_kind) ? (
-                          <span className="discover-row-meta">{r.error}</span>
-                        ) : null}
-                      </>
-                    ) : (
-                      "Checked"
-                    )}
-                    {typeof r.skipped === "number" ? (
-                      <span className="discover-row-meta">
-                        Skipped (no title): {r.skipped}
-                      </span>
-                    ) : null}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-            <tfoot>
-              <tr>
-                <th scope="row">Total</th>
-                <td>{run.totals.fetched}</td>
-                <td>{run.totals.filtered_out}</td>
-                <td>{run.totals.duplicate}</td>
-                <td>{run.totals.created}</td>
-                <td>{run.totals.over_limit}</td>
-                <td>
-                  {run.totals.errors > 0
-                    ? plural(run.totals.errors, "board") + " with errors"
-                    : "No errors"}
-                </td>
-              </tr>
-            </tfoot>
-          </table>
-        </div>
+      {run && run.source_results.length > 0 && !busy ? (
+        <button type="button" className="link-button discover-run-details" onClick={onShowResults}>
+          {isBoardRun(run) ? "See results by board" : "See results by source"}
+        </button>
       ) : null}
-      <RecentRuns {...recentRuns} />
-    </DiscoverSection>
+    </section>
+  );
+}
+
+/** The per-board (or per-source) results of the run started on this visit. */
+export function RunResults({ run }: { run: DiscoveryRun }) {
+  const captionId = useId();
+  const boardRun = isBoardRun(run);
+  const sourceColumn = boardRun ? "Board" : "Source";
+  if (run.source_results.length === 0) return null;
+  return (
+    <div className="discover-table-wrap" role="region" aria-labelledby={captionId} tabIndex={0}>
+      <table className="discover-table">
+        <caption id={captionId}>{boardRun ? "Results by board" : "Results by source"}</caption>
+        <thead>
+          <tr>
+            <th scope="col">{sourceColumn}</th>
+            <th scope="col">Found</th>
+            <th scope="col">Filtered out</th>
+            <th scope="col">Already seen</th>
+            <th scope="col">New</th>
+            <th scope="col">Over limit</th>
+            <th scope="col">Result</th>
+          </tr>
+        </thead>
+        <tbody>
+          {run.source_results.map((r, i) => (
+            <tr key={r.source_id ?? `${r.provider}-${i}`}>
+              <th scope="row">
+                {r.company_name}
+                <span className="discover-row-meta">{resultSourceMeta(r)}</span>
+              </th>
+              <td>{r.fetched}</td>
+              <td>{r.filtered_out}</td>
+              <td>{r.duplicate}</td>
+              <td>{r.created}</td>
+              <td>{r.over_limit}</td>
+              <td>
+                {r.error_kind === "needs_browser" ? (
+                  errorKindLabel(r.error_kind)
+                ) : isErrored(r) ? (
+                  <>
+                    <StatusBadge variant="failed">{errorKindLabel(r.error_kind)}</StatusBadge>
+                    {r.error && r.error !== errorKindLabel(r.error_kind) ? (
+                      <span className="discover-row-meta">{r.error}</span>
+                    ) : null}
+                  </>
+                ) : (
+                  "Checked"
+                )}
+                {typeof r.skipped === "number" ? (
+                  <span className="discover-row-meta">Skipped (no title): {r.skipped}</span>
+                ) : null}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+        <tfoot>
+          <tr>
+            <th scope="row">Total</th>
+            <td>{run.totals.fetched}</td>
+            <td>{run.totals.filtered_out}</td>
+            <td>{run.totals.duplicate}</td>
+            <td>{run.totals.created}</td>
+            <td>{run.totals.over_limit}</td>
+            <td>
+              {run.totals.errors - browserBoards(run) > 0
+                ? plural(run.totals.errors - browserBoards(run), "board") + " with errors"
+                : "No errors"}
+            </td>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
   );
 }

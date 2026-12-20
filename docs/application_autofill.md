@@ -51,8 +51,10 @@ pages. Capturing any other page still needs a press of its button.
   list's own button starts the same check after the server's, for Workday
   jobs with no answer from the browser in the last day: the page asks the
   extension through its bridge script (`extension/src/app_bridge.js`), which
-  runs on the app's address only and passes on two requests, `PING` and
-  `CHECK_WORKDAY_POSTINGS`. Without the extension the list says how to add it.
+  runs on the app's address only and passes on three requests: `PING`,
+  `SCAN_WORKDAY_SOURCES` and `CHECK_WORKDAY_POSTINGS`. Without the
+  extension the list says how to add it. "Find new jobs" on the Discover
+  page uses `SCAN_WORKDAY_SOURCES` the same way for the Workday boards.
 - **Applied:** the applicant submits on the site, so the app cannot see it.
   "Mark as applied" on the job (`POST /jobs/{id}/mark-applied`) records a
   submitted application; "Not applied after all" undoes it.

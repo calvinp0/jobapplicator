@@ -7,7 +7,7 @@
 const FROM_APP = "jobapply-app";
 const FROM_EXTENSION = "jobapply-extension";
 
-export type ExtensionRequest = "PING" | "CHECK_WORKDAY_POSTINGS";
+export type ExtensionRequest = "PING" | "SCAN_WORKDAY_SOURCES" | "CHECK_WORKDAY_POSTINGS";
 
 export class ExtensionMissing extends Error {
   constructor() {
@@ -68,3 +68,17 @@ export interface WorkdayCheckResult {
 /** About 1.5 s per posting in the extension, so allow plenty. */
 export const checkWorkdayPostings = () =>
   askExtension<WorkdayCheckResult>("CHECK_WORKDAY_POSTINGS", 10 * 60 * 1000);
+
+export interface WorkdayScanResult {
+  /** Workday boards on the watchlist. */
+  total: number;
+  listed: number;
+  created: number;
+  /** Companies whose site turned the browser away. */
+  stopped: string[];
+  errors: string[];
+}
+
+/** Reads each Workday board slowly on purpose: minutes for ten companies. */
+export const scanWorkdayBoards = () =>
+  askExtension<WorkdayScanResult>("SCAN_WORKDAY_SOURCES", 30 * 60 * 1000);

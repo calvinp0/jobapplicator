@@ -1,5 +1,6 @@
 // Lets the app's own page ask this extension for the one thing only a browser
-// can do for it: ask Workday which postings are still up. The page posts a
+// can do for it: read Workday, which turns programs away, for new jobs and for
+// whether postings are still up. The page posts a
 // message to its own window; this script, which runs on the app's address
 // only, passes allowed requests to the background and posts the answer back.
 // Nothing else crosses: a request of any other type gets no answer.
@@ -8,7 +9,7 @@ export const FROM_APP = "jobapply-app";
 export const FROM_EXTENSION = "jobapply-extension";
 
 /** What the page may ask for. PING says the extension is installed. */
-export const ALLOWED = new Set(["PING", "CHECK_WORKDAY_POSTINGS"]);
+export const ALLOWED = new Set(["PING", "SCAN_WORKDAY_SOURCES", "CHECK_WORKDAY_POSTINGS"]);
 
 /**
  * Handle one window message. ``send`` passes a request to the background and

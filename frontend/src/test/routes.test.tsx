@@ -70,7 +70,7 @@ describe("route smoke tests", () => {
   });
 
   it("renders /discover with the add-a-company-board empty state", async () => {
-    renderAt("/discover");
+    renderAt("/discover?tab=boards");
     await waitFor(() =>
       expect(
         screen.getByRole("heading", { level: 2, name: "Discover" }),

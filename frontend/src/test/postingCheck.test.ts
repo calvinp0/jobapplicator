@@ -36,8 +36,9 @@ describe("summarizePostingCheck", () => {
     const old = row({ external_url: WD, posting_checked_at: new Date(NOW - 25 * HOUR).toISOString() });
     const never = row({ external_url: WD, posting_checked_at: null, posting_state: "unknown" });
     expect(workdayToAsk([fresh, old, never, row()], NOW)).toEqual([old, never]);
-    const text = summarizePostingCheck([fresh, never], { now: NOW, workdayHint: "Try later." });
-    expect(text).toBe("1 posting is still open and 0 gone. 1 Workday job is not checked yet. Try later.");
+    const text = summarizePostingCheck([fresh, old, never], { now: NOW, workdayHint: "Try later." });
+    // The day-old answer still counts as open; both stale jobs are named.
+    expect(text).toBe("2 postings are still open and 0 gone. 2 Workday jobs have no answer from the last day. Try later.");
   });
 
   it("reports sites that did not answer", () => {

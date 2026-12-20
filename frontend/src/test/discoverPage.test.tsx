@@ -274,6 +274,9 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
+// The tab a test's page opens on; a describe block sets it for its tests.
+let startPath = "/discover";
+
 function setup(
   init?: Parameters<typeof makeBackend>[0],
   configure?: (backend: ReturnType<typeof makeBackend>) => void,
@@ -283,7 +286,7 @@ function setup(
   vi.stubGlobal("fetch", backend.fetchStub);
   const user = userEvent.setup();
   const view = render(
-    <MemoryRouter initialEntries={["/discover"]}>
+    <MemoryRouter initialEntries={[startPath]}>
       <Routes>
         <Route path="/discover" element={<DiscoverPage />} />
         <Route
@@ -310,7 +313,19 @@ async function ready() {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  startPath = "/discover";
 });
+
+/** Opens the page on one tab for every test in the describe block. */
+function onTab(tab: "boards" | "filters" | "history") {
+  beforeEach(() => {
+    startPath = `/discover?tab=${tab}`;
+  });
+}
+
+async function openTab(user: ReturnType<typeof userEvent.setup>, name: RegExp) {
+  await user.click(screen.getByRole("tab", { name }));
+}
 
 beforeEach(() => {
   vi.restoreAllMocks();
@@ -319,45 +334,60 @@ beforeEach(() => {
 // ---------------------------------------------------------------------------
 
 describe("DiscoverPage structure", () => {
-  it("has a page heading, named section regions and labelled inputs", async () => {
-    setup({ sources: [source()] });
+  it("has a page heading, the run bar on top and one tab per view", async () => {
+    const { user } = setup({ sources: [source()] });
     await ready();
 
-    for (const name of [
-      "Watched boards",
-      "Filters",
-      "Find new jobs",
-      "Jobs to review",
-    ]) {
-      const region = screen.getByRole("region", { name });
-      expect(
-        within(region).getByRole("heading", { level: 3, name }),
-      ).toBeInTheDocument();
-    }
+    const run = screen.getByRole("region", { name: "Find new jobs" });
+    expect(within(run).getByRole("heading", { level: 3, name: "Find new jobs" })).toBeInTheDocument();
+    expect(within(run).getByText(/reads all 1 board you have switched on/i)).toBeInTheDocument();
 
-    // Every text input / textarea has an accessible name.
-    for (const el of [
-      ...screen.getAllByRole("textbox"),
-      ...screen.getAllByRole("checkbox"),
-    ]) {
-      expect(el).toHaveAccessibleName();
+    const tabs = screen.getAllByRole("tab");
+    expect(tabs.map((t) => t.textContent)).toEqual(["To review0", "Boards1", "Filters", "Run history"]);
+    expect(screen.getByRole("tab", { name: /to review/i })).toHaveAttribute("aria-selected", "true");
+
+    for (const [tab, region] of [
+      [/to review/i, "Jobs to review"],
+      [/boards/i, "Watched boards"],
+      [/filters/i, "Filters"],
+    ] as const) {
+      await openTab(user, tab);
+      const panel = screen.getByRole("tabpanel");
+      expect(within(panel).getByRole("region", { name: region })).toBeInTheDocument();
+      expect(within(panel).getByRole("heading", { level: 3, name: region })).toBeInTheDocument();
+      for (const el of [
+        ...within(panel).queryAllByRole("textbox"),
+        ...within(panel).queryAllByRole("checkbox"),
+      ]) {
+        expect(el).toHaveAccessibleName();
+      }
     }
-    expect(screen.getByLabelText("Board URL")).toBeInTheDocument();
-    expect(screen.getByLabelText(/company name/i)).toBeInTheDocument();
     expect(screen.getByLabelText("Include keywords")).toBeInTheDocument();
     expect(screen.getByLabelText("Exclude keywords")).toBeInTheDocument();
     expect(screen.getByLabelText("Locations")).toBeInTheDocument();
+    await openTab(user, /boards/i);
+    expect(screen.getByLabelText("Board URL")).toBeInTheDocument();
+    expect(screen.getByLabelText(/company name/i)).toBeInTheDocument();
+  });
+
+  it("moves between tabs with the arrow keys", async () => {
+    const { user } = setup({ sources: [source()] });
+    await ready();
+    screen.getByRole("tab", { name: /to review/i }).focus();
+    await user.keyboard("{ArrowRight}");
+    expect(screen.getByRole("tab", { name: /boards/i })).toHaveFocus();
+    expect(screen.getByRole("tab", { name: /boards/i })).toHaveAttribute("aria-selected", "true");
+    await user.keyboard("{End}");
+    expect(screen.getByRole("tab", { name: /run history/i })).toHaveFocus();
+    await user.keyboard("{ArrowRight}");
+    expect(screen.getByRole("tab", { name: /to review/i })).toHaveFocus();
   });
 });
 
 describe("empty states", () => {
-  it("tells the user to add a company board first in every section", async () => {
-    setup();
+  it("tells the user to add a company board first in every view", async () => {
+    const { user } = setup();
     await ready();
-
-    const watch = screen.getByRole("region", { name: "Watched boards" });
-    expect(within(watch).getByText(/no company boards yet/i)).toBeInTheDocument();
-    expect(within(watch).getByText(/add a company board/i)).toBeInTheDocument();
 
     const run = screen.getByRole("region", { name: "Find new jobs" });
     const button = within(run).getByRole("button", { name: /find new jobs/i });
@@ -367,6 +397,11 @@ describe("empty states", () => {
     const inbox = screen.getByRole("region", { name: "Jobs to review" });
     expect(within(inbox).getByText(/nothing to review yet/i)).toBeInTheDocument();
     expect(within(inbox).getByText(/add a company board/i)).toBeInTheDocument();
+
+    await openTab(user, /boards/i);
+    const watch = screen.getByRole("region", { name: "Watched boards" });
+    expect(within(watch).getByText(/no company boards yet/i)).toBeInTheDocument();
+    expect(within(watch).getByText(/add a company board/i)).toBeInTheDocument();
   });
 
   it("does not post a run from the unavailable button", async () => {
@@ -395,6 +430,8 @@ describe("empty states", () => {
 });
 
 describe("watchlist", () => {
+  onTab("boards");
+
   it("shows each board with its last check, error and paused state as text", async () => {
     setup({
       sources: [
@@ -715,6 +752,8 @@ describe("watchlist", () => {
 });
 
 describe("filters", () => {
+  onTab("filters");
+
   it("loads the stored filters into labelled fields", async () => {
     setup({
       filters: {
@@ -887,8 +926,11 @@ describe("run discovery", () => {
       }),
     });
 
-    await within(run).findByRole("table");
-    const table = within(run).getByRole("table");
+    // The run bar sums it up; the table is on the run history tab.
+    await user.click(await within(run).findByRole("button", { name: "See results by board" }));
+    expect(screen.getByRole("tab", { name: /run history/i })).toHaveAttribute("aria-selected", "true");
+    const panel = screen.getByRole("tabpanel");
+    const table = within(panel).getByRole("table");
     expect(
       within(table).getAllByRole("columnheader").map((h) => h.textContent),
     ).toEqual([
@@ -903,7 +945,7 @@ describe("run discovery", () => {
 
     // The table scrolls sideways on narrow screens, so its wrapper is a named,
     // focusable region.
-    const tableRegion = within(run).getByRole("region", { name: "Results by board" });
+    const tableRegion = within(panel).getByRole("region", { name: "Results by board" });
     expect(tableRegion).toHaveAttribute("tabindex", "0");
     expect(tableRegion).toContainElement(table);
 
@@ -934,6 +976,7 @@ describe("run discovery", () => {
         capturesBefore + 1,
       );
     });
+    await openTab(user, /to review/i);
     const inbox = screen.getByRole("region", { name: "Jobs to review" });
     expect(await within(inbox).findByText("Platform Engineer")).toBeInTheDocument();
 
@@ -1194,6 +1237,7 @@ describe("inbox", () => {
 
 describe("load failures and retries", () => {
   it("names each retry button after what it reloads and moves focus to the heading", async () => {
+    startPath = "/discover?tab=boards";
     let failing = true;
     const { backend, user } = setup({ sources: [source()] }, (b) => {
       b.on("GET", /^\/discovery\/sources$/, () =>
@@ -1217,13 +1261,14 @@ describe("load failures and retries", () => {
   });
 
   it("uses distinct reload names for filters and jobs", async () => {
-    setup(undefined, (b) => {
+    const { user } = setup(undefined, (b) => {
       b.on("GET", /^\/discovery\/filters$/, () => ({ status: 500, body: { detail: "no filters" } }));
       b.on("GET", /^\/captures$/, () => ({ status: 500, body: { detail: "no captures" } }));
     });
     await screen.findByRole("heading", { level: 2, name: "Discover" });
-    expect(await screen.findByRole("button", { name: "Reload filters" })).toBeInTheDocument();
     expect(await screen.findByRole("button", { name: "Reload jobs to review" })).toBeInTheDocument();
+    await openTab(user, /filters/i);
+    expect(await screen.findByRole("button", { name: "Reload filters" })).toBeInTheDocument();
   });
 
   it("does not tell the user to run discovery when the boards could not be loaded", async () => {
@@ -1245,6 +1290,7 @@ describe("load failures and retries", () => {
 
 describe("pending labels and reasons", () => {
   it("changes the label of Add board while the request is pending", async () => {
+    startPath = "/discover?tab=boards";
     const gate = deferred<Reply>();
     const { user } = setup(undefined, (b) =>
       b.on("POST", /^\/discovery\/sources$/, () => gate.promise),
@@ -1259,6 +1305,7 @@ describe("pending labels and reasons", () => {
   });
 
   it("changes the label of Save filters while saving", async () => {
+    startPath = "/discover?tab=filters";
     const gate = deferred<Reply>();
     const { user } = setup(undefined, (b) =>
       b.on("PUT", /^\/discovery\/filters$/, () => gate.promise),
@@ -1274,6 +1321,7 @@ describe("pending labels and reasons", () => {
   });
 
   it("explains why Save filters is unavailable when the filters did not load", async () => {
+    startPath = "/discover?tab=filters";
     setup(undefined, (b) =>
       b.on("GET", /^\/discovery\/filters$/, () => ({
         status: 500,
@@ -1438,6 +1486,12 @@ const CHECK = "Check job-alert emails";
 
 function runRegion() {
   return screen.getByRole("region", { name: "Find new jobs" });
+}
+
+/** Opens the run's results from the run bar and returns the history panel. */
+async function resultsPanel(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(await within(runRegion()).findByRole("button", { name: /^See results by/ }));
+  return screen.getByRole("tabpanel");
 }
 
 describe("check job-alert emails", () => {
@@ -1649,8 +1703,8 @@ describe("check job-alert emails", () => {
     }));
     await ready();
     await user.click(screen.getByRole("button", { name: CHECK }));
-    const run = runRegion();
-    const table = await within(run).findByRole("table");
+    const run = await resultsPanel(user);
+    const table = within(run).getByRole("table");
     expect(within(run).getByRole("region", { name: "Results by source" })).toContainElement(table);
     expect(
       within(table).getAllByRole("columnheader").map((h) => h.textContent)[0],
@@ -1686,8 +1740,9 @@ describe("check job-alert emails", () => {
     }));
     await ready();
     await user.click(screen.getByRole("button", { name: "Find new jobs" }));
-    const table = await within(runRegion()).findByRole("table");
-    expect(within(runRegion()).getByRole("region", { name: "Results by board" })).toBeInTheDocument();
+    const panel = await resultsPanel(user);
+    const table = within(panel).getByRole("table");
+    expect(within(panel).getByRole("region", { name: "Results by board" })).toBeInTheDocument();
     expect(within(table).getByRole("row", { name: /example corp/i })).toHaveTextContent(
       "Greenhouse · example-co",
     );
@@ -1722,7 +1777,7 @@ describe("check job-alert emails", () => {
     }));
     await ready();
     await user.click(screen.getByRole("button", { name: "Find new jobs" }));
-    const table = await within(runRegion()).findByRole("table");
+    const table = within(await resultsPanel(user)).getByRole("table");
     const row = within(table).getByRole("row", { name: /example corp/i });
     expect(row).toHaveTextContent("Comeet · ZZ.001");
     expect(row).toHaveTextContent("Invalid board");
@@ -1824,6 +1879,8 @@ describe("inbox sources", () => {
 });
 
 describe("recent runs", () => {
+  onTab("history");
+
   it("labels each run by its trigger, with its status in words", async () => {
     setup({
       sources: [source()],
@@ -1840,7 +1897,7 @@ describe("recent runs", () => {
       ],
     });
     await ready();
-    const recent = within(runRegion()).getByRole("list", { name: "Recent runs" });
+    const recent = within(screen.getByRole("tabpanel")).getByRole("list", { name: "Recent runs" });
     const items = within(recent).getAllByRole("listitem");
     expect(items).toHaveLength(4);
     expect(items[0]).toHaveTextContent("Job-alert check");
@@ -1860,12 +1917,109 @@ describe("recent runs", () => {
       })),
     );
     await ready();
-    expect(within(runRegion()).getByRole("alert")).toHaveTextContent(/could not load recent runs/i);
+    expect(within(screen.getByRole("tabpanel")).getByRole("alert")).toHaveTextContent(/could not load recent runs/i);
     const before = backend.callsTo("GET", /\/discovery\/runs$/).length;
-    await user.click(within(runRegion()).getByRole("button", { name: /reload recent runs/i }));
-    expect(within(runRegion()).getByRole("heading", { name: "Recent runs" })).toHaveFocus();
+    await user.click(within(screen.getByRole("tabpanel")).getByRole("button", { name: /reload recent runs/i }));
+    expect(within(screen.getByRole("tabpanel")).getByRole("heading", { name: "Recent runs" })).toHaveFocus();
     await waitFor(() =>
       expect(backend.callsTo("GET", /\/discovery\/runs$/)).toHaveLength(before + 1),
     );
+  });
+});
+
+describe("boards only the browser can read, and the cap", () => {
+  const greenhouse = source();
+  const workday = source({
+    id: "src-wd",
+    provider: "workday",
+    board_token: "acme.wd5.myworkdayjobs.com/Careers",
+    company_name: "Acme",
+  });
+  const result = (over: Record<string, unknown> = {}) => ({
+    source_id: "src-1",
+    provider: "greenhouse",
+    board_token: "example-co",
+    company_name: "Example Corp",
+    fetched: 9,
+    filtered_out: 2,
+    duplicate: 0,
+    created: 3,
+    over_limit: 4,
+    error_kind: null,
+    error: null,
+    ...over,
+  });
+  const runWithWorkday = () =>
+    emptyRun({
+      source_results: [
+        result(),
+        result({
+          source_id: "src-wd",
+          provider: "workday",
+          company_name: "Acme",
+          fetched: 0,
+          filtered_out: 0,
+          created: 0,
+          over_limit: 0,
+          error_kind: "needs_browser",
+          error: "Read from the browser extension.",
+        }),
+      ],
+      totals: { fetched: 9, filtered_out: 2, duplicate: 0, created: 3, over_limit: 4, sources: 2, errors: 1 },
+    });
+
+  const listeners: Array<(e: MessageEvent) => void> = [];
+  afterEach(() => listeners.splice(0).forEach((l) => window.removeEventListener("message", l)));
+  function fakeExtension(scan: Record<string, unknown>) {
+    const asked: string[] = [];
+    const listener = (event: MessageEvent) => {
+      const data = event.data as { source?: string; type: string; id: string };
+      if (data?.source !== "jobapply-app") return;
+      asked.push(data.type);
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          data: { source: "jobapply-extension", id: data.id, ok: true, data: data.type === "PING" ? {} : scan },
+          source: window,
+        }),
+      );
+    };
+    window.addEventListener("message", listener);
+    listeners.push(listener);
+    return asked;
+  }
+
+  it("says how many boards it reads, and which through the extension", async () => {
+    setup({ sources: [greenhouse, workday] });
+    await ready();
+    expect(
+      within(runRegion()).getByText(/reads all 2 boards you have switched on: 1 from here and 1 workday board through the browser extension/i),
+    ).toBeInTheDocument();
+  });
+
+  it("reads the Workday boards through the extension after the run", async () => {
+    const asked = fakeExtension({ total: 1, listed: 6, created: 2, stopped: [], errors: [] });
+    const { backend, user } = setup({ sources: [greenhouse, workday] });
+    backend.on("POST", /^\/discovery\/run$/, () => ({ status: 201, body: runWithWorkday() }));
+    await ready();
+    await user.click(within(runRegion()).getByRole("button", { name: "Find new jobs" }));
+    expect(
+      await within(runRegion()).findByText(
+        "Found 3 new jobs from 1 board. 4 more matching jobs wait for the next run, which takes turns across boards. The browser extension read 1 Workday board and found 2 new jobs.",
+      ),
+    ).toBeInTheDocument();
+    expect(asked).toEqual(["PING", "SCAN_WORKDAY_SOURCES"]);
+    // A Workday board is not counted as an error in the table.
+    const panel = await resultsPanel(user);
+    expect(within(panel).getByRole("row", { name: /total/i })).toHaveTextContent("No errors");
+  });
+
+  it("says how to read the Workday boards when the extension is not there", async () => {
+    const { backend, user } = setup({ sources: [greenhouse, workday] });
+    backend.on("POST", /^\/discovery\/run$/, () => ({ status: 201, body: runWithWorkday() }));
+    await ready();
+    await user.click(within(runRegion()).getByRole("button", { name: "Find new jobs" }));
+    expect(
+      await within(runRegion()).findByText(/1 Workday board was not read: Workday answers only your browser\. Install or reload the browser extension/, undefined, { timeout: 3000 }),
+    ).toBeInTheDocument();
   });
 });

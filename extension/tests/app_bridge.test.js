@@ -29,6 +29,15 @@ describe("handleAppMessage", () => {
     });
   });
 
+  it("passes the Workday board scan to the background", async () => {
+    const send = vi.fn(async () => ({ ok: true, data: { total: 2, created: 1, listed: 5, stopped: [], errors: [] } }));
+    const post = vi.fn();
+    handleAppMessage(event({ source: FROM_APP, type: "SCAN_WORKDAY_SOURCES", id: "9" }), { window: win, send, post });
+    await flush();
+    expect(send).toHaveBeenCalledWith({ type: "SCAN_WORKDAY_SOURCES" });
+    expect(post.mock.calls[0][0]).toMatchObject({ id: "9", ok: true, data: { created: 1 } });
+  });
+
   it("reports a background failure", async () => {
     const post = vi.fn();
     handleAppMessage(event({ source: FROM_APP, type: "CHECK_WORKDAY_POSTINGS", id: "3" }), {

@@ -170,6 +170,34 @@ export function runSummaryText(totals: {
   return `${found}; ${errors}.`;
 }
 
+/** Boards a board run leaves to the browser extension (Workday). */
+export function browserBoards(run: Pick<DiscoveryRun, "source_results">): number {
+  return run.source_results.filter((r) => r.error_kind === "needs_browser").length;
+}
+
+/**
+ * What a board run found: new jobs, what the cap left for the next run, and
+ * boards with real errors. Workday boards, which only the browser extension
+ * can read, are not errors; ``workday`` says what the extension did with them.
+ */
+export function boardRunSummary(run: DiscoveryRun, workday: string | null): string {
+  const inBrowser = browserBoards(run);
+  const parts = [
+    runSummaryText({
+      created: run.totals.created,
+      sources: run.totals.sources - inBrowser,
+      errors: run.totals.errors - inBrowser,
+    }),
+  ];
+  if (run.totals.over_limit > 0) {
+    parts.push(
+      `${plural(run.totals.over_limit, "more matching job")} ${run.totals.over_limit === 1 ? "waits" : "wait"} for the next run, which takes turns across boards.`,
+    );
+  }
+  if (workday) parts.push(workday);
+  return parts.join(" ");
+}
+
 /** The sentence announced when an alert check finishes. */
 export function alertCheckSummaryText(run: DiscoveryRun): string {
   const found = `Found ${plural(run.totals.created, "new job")} in job-alert emails`;

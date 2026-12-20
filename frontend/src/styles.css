@@ -7132,3 +7132,129 @@ h3 .status-badge {
   font-size: 12px;
   border-radius: 6px;
 }
+
+/* ----- Tabs (Discover and any page with views of one subject) ----- */
+
+.tabs {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.tabs-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  border-bottom: 1px solid var(--border);
+}
+
+.tabs-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: -1px;
+  padding: var(--space-2) var(--space-3);
+  background: none;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  font: inherit;
+  font-size: 14px;
+  color: var(--graphite);
+  cursor: pointer;
+}
+
+.tabs-tab:hover {
+  color: var(--ink);
+}
+
+.tabs-tab-active {
+  color: var(--ink);
+  font-weight: 600;
+  border-bottom-color: var(--accent-strong);
+}
+
+.tabs-tab:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+}
+
+.tabs-count {
+  min-width: 1.6em;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--surface-muted);
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.6;
+  text-align: center;
+  color: var(--graphite);
+}
+
+.tabs-tab-active .tabs-count {
+  background: var(--mark-bg);
+  color: var(--ink);
+}
+
+/* ----- Discover: the run bar at the top of the page ----- */
+
+.discover-run-bar {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--card-shadow);
+  padding: var(--space-4) var(--space-6);
+}
+
+.discover-run-bar-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3) var(--space-6);
+}
+
+.discover-run-bar-text {
+  flex: 1 1 380px;
+  min-width: 0;
+}
+
+.discover-run-bar h3 {
+  margin: 0 0 var(--space-1);
+  font-size: 16px;
+}
+
+.discover-run-bar-scope {
+  margin: 0;
+  font-size: 13px;
+  color: var(--graphite);
+  max-width: 70ch;
+}
+
+.discover-run-bar .discover-form-actions {
+  margin-bottom: 0;
+}
+
+.discover-run-bar .discover-hint {
+  margin: var(--space-2) 0 0;
+}
+
+.discover-run-details {
+  font-size: 13px;
+}
+
+.discover-history {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--card-shadow);
+  padding: var(--space-5) var(--space-6);
+}
+
+.discover-history .discover-subheading {
+  margin-top: 0;
+}

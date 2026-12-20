@@ -1,14 +1,20 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
+import { useSearchParams } from "react-router-dom";
 import { listCaptures, listDiscoveryRuns, listDiscoverySources } from "../api";
 import type { DiscoveryRun, DiscoverySource, JobCapture } from "../api";
 import {
+  discoveredInbox,
   FiltersSection,
   InboxSection,
-  RunSection,
+  RecentRuns,
+  RunBar,
+  RunResults,
+  useDiscoveryRun,
   WatchlistSection,
 } from "../components/discover";
-import { PageHeader } from "../components/ui";
+import { PageHeader, Tabs } from "../components/ui";
+import type { TabItem } from "../components/ui";
 import { extractApiDetail } from "../lib/api-errors";
 
 // Holds one list fetched from the API. Each list only takes the answer of its
@@ -61,13 +67,34 @@ function useLatestList<T>(fetchRows: () => Promise<T[]>) {
 
 const fetchRecentRuns = () => listDiscoveryRuns();
 
+type DiscoverTab = "review" | "boards" | "filters" | "history";
+const TAB_KEYS: DiscoverTab[] = ["review", "boards", "filters", "history"];
+
 export function DiscoverPage() {
   const sourcesList = useLatestList<DiscoverySource>(listDiscoverySources);
   const capturesList = useLatestList<JobCapture>(listCaptures);
   const runsList = useLatestList<DiscoveryRun>(fetchRecentRuns);
   const { rows: sources, load: loadSources } = sourcesList;
-  const { load: loadCaptures } = capturesList;
+  const { rows: captures, load: loadCaptures } = capturesList;
   const { load: loadRuns } = runsList;
+
+  // The tab lives in the address, so a link or a reload opens the same one.
+  const [params, setParams] = useSearchParams();
+  const asked = params.get("tab") as DiscoverTab | null;
+  const tab: DiscoverTab = asked && TAB_KEYS.includes(asked) ? asked : "review";
+  const setTab = useCallback(
+    (next: DiscoverTab) =>
+      setParams(
+        (current) => {
+          const out = new URLSearchParams(current);
+          if (next === "review") out.delete("tab");
+          else out.set("tab", next);
+          return out;
+        },
+        { replace: true },
+      ),
+    [setParams],
+  );
 
   // After a run: last-checked times and errors on the boards, the new
   // postings in the inbox and the run history.
@@ -76,6 +103,15 @@ export function DiscoverPage() {
     void loadCaptures();
     void loadRuns();
   }, [loadSources, loadCaptures, loadRuns]);
+  const runState = useDiscoveryRun(sources, sourcesList.error, refresh);
+
+  const toReview = useMemo(() => (captures ? discoveredInbox(captures).length : null), [captures]);
+  const tabs: TabItem<DiscoverTab>[] = [
+    { key: "review", label: "To review", count: toReview },
+    { key: "boards", label: "Boards", count: sources ? sources.length : null },
+    { key: "filters", label: "Filters" },
+    { key: "history", label: "Run history" },
+  ];
 
   return (
     <div className="discover-page">
@@ -83,30 +119,36 @@ export function DiscoverPage() {
         title="Discover"
         description="Watch company job boards and review what they post. Nothing is applied to automatically."
       />
-      <WatchlistSection
-        sources={sources}
-        loadError={sourcesList.error}
-        onRetry={() => void loadSources()}
-        setSources={sourcesList.change}
-      />
-      <FiltersSection />
-      <RunSection
-        sources={sources}
-        sourcesError={sourcesList.error}
-        recentRuns={{
-          runs: runsList.rows,
-          error: runsList.error,
-          onRetry: () => void loadRuns(),
-        }}
-        onCompleted={refresh}
-      />
-      <InboxSection
-        captures={capturesList.rows}
-        loadError={capturesList.error}
-        hasSources={sources === null ? null : sources.length > 0}
-        onRetry={() => void loadCaptures()}
-        setCaptures={capturesList.change}
-      />
+      <RunBar state={runState} onShowResults={() => setTab("history")} />
+      <Tabs label="Discover" idPrefix="discover" tabs={tabs} active={tab} onChange={setTab}>
+        {tab === "review" ? (
+          <InboxSection
+            captures={captures}
+            loadError={capturesList.error}
+            hasSources={sources === null ? null : sources.length > 0}
+            onRetry={() => void loadCaptures()}
+            setCaptures={capturesList.change}
+          />
+        ) : tab === "boards" ? (
+          <WatchlistSection
+            sources={sources}
+            loadError={sourcesList.error}
+            onRetry={() => void loadSources()}
+            setSources={sourcesList.change}
+          />
+        ) : tab === "filters" ? (
+          <FiltersSection />
+        ) : (
+          <div className="discover-history">
+            {runState.run ? <RunResults run={runState.run} /> : null}
+            <RecentRuns
+              runs={runsList.rows}
+              error={runsList.error}
+              onRetry={() => void loadRuns()}
+            />
+          </div>
+        )}
+      </Tabs>
     </div>
   );
 }

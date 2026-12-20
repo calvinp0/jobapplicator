@@ -9,3 +9,5 @@ export type { ButtonVariant, ButtonSize } from "./Button";
 export { Toolbar, ToolbarGroup, FilterChips } from "./Toolbar";
 export { SettingInfo } from "./SettingInfo";
 export type { SettingInfoProps } from "./SettingInfo";
+export { Tabs } from "./Tabs";
+export type { TabItem } from "./Tabs";

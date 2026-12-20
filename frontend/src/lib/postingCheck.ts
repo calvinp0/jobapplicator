@@ -41,13 +41,13 @@ export function summarizePostingCheck(
   const open = rows.filter((row) => !row.applied_at);
   const linkedIn = open.filter((row) => isLinkedIn(row.external_url));
   const rest = open.filter((row) => !isLinkedIn(row.external_url));
+  // An older Workday answer still counts; the extension refreshes it.
   const stale = workdayToAsk(rest, now);
   const staleSet = new Set(stale);
-  const known = rest.filter((row) => !staleSet.has(row));
-  const up = known.filter((row) => row.posting_state === "open").length;
-  const gone = known.filter((row) => row.posting_state === "closed").length;
-  const unreachable = known.filter(
-    (row) => row.posting_state !== "open" && row.posting_state !== "closed",
+  const up = rest.filter((row) => row.posting_state === "open").length;
+  const gone = rest.filter((row) => row.posting_state === "closed").length;
+  const unreachable = rest.filter(
+    (row) => !staleSet.has(row) && row.posting_state !== "open" && row.posting_state !== "closed",
   ).length;
 
   const parts = [`${count(up, "posting is", "postings are")} still open and ${gone} gone.`];
@@ -56,7 +56,7 @@ export function summarizePostingCheck(
   }
   if (stale.length) {
     parts.push(
-      `${count(stale.length, "Workday job is", "Workday jobs are")} not checked yet. ${workdayHint}`,
+      `${count(stale.length, "Workday job has", "Workday jobs have")} no answer from the last day. ${workdayHint}`,
     );
   }
   if (linkedIn.length) {
