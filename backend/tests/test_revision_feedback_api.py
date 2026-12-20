@@ -881,3 +881,40 @@ def test_revision_feedback_keeps_the_feedback_when_the_run_cannot_start(
     run = client.get(f"/runs/{resp.json()['followup_claude_run_id']}").json()
     assert run["status"] == "failed"
     assert "could not start" in run["error_message"]
+
+
+def test_a_revision_carries_the_first_drafts_writing_brief(client, tmp_path, monkeypatch):
+    draft = _seed_draft(client, tmp_path, monkeypatch)
+    first_run = client.get(f"/runs/{draft['claude_run_id']}").json()
+    brief = "# Writing brief\n\n- **Tone:** plain.\n"
+    (Path(first_run["run_dir"]) / "input" / "writing_brief.md").write_text(brief, encoding="utf-8")
+
+    body = client.post(
+        f"/resume-versions/{draft['id']}/revision-feedback",
+        json={"feedback_markdown": "Shorten the summary."},
+    ).json()
+    assert body["origin"] is None  # asked by the user
+    run = client.get(f"/runs/{body['followup_claude_run_id']}").json()
+    carried = Path(run["run_dir"]) / "input" / "writing_brief.md"
+    assert carried.read_text(encoding="utf-8") == brief
+
+
+def test_a_revision_without_a_brief_stages_none(client, tmp_path, monkeypatch):
+    draft = _seed_draft(client, tmp_path, monkeypatch)
+    body = client.post(
+        f"/resume-versions/{draft['id']}/revision-feedback",
+        json={"feedback_markdown": "Shorten the summary."},
+    ).json()
+    run = client.get(f"/runs/{body['followup_claude_run_id']}").json()
+    assert not (Path(run["run_dir"]) / "input" / "writing_brief.md").exists()
+
+
+def test_revision_feedbacks_list_filters_by_job(client, tmp_path, monkeypatch):
+    draft = _seed_draft(client, tmp_path, monkeypatch)
+    created = client.post(
+        f"/resume-versions/{draft['id']}/revision-feedback",
+        json={"feedback_markdown": "Shorten the summary."},
+    ).json()
+    mine = client.get("/revision-feedbacks", params={"job_id": draft["job_id"]}).json()
+    assert [f["id"] for f in mine] == [created["id"]]
+    assert client.get("/revision-feedbacks", params={"job_id": "nope"}).json() == []

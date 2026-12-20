@@ -56,9 +56,30 @@ describe("RefineChat", () => {
       "/resume-versions/v2",
     );
     expect(await within(turns[1]).findByText(/did not finish: Claude timed out/)).toBeInTheDocument();
+    expect(api.listRevisionFeedbacks).toHaveBeenCalledWith("job-1");
     // Only the run without a draft was looked up.
     expect(api.getRun).toHaveBeenCalledTimes(1);
     expect(api.getRun).toHaveBeenCalledWith("run-3");
+  });
+
+  it("labels the automatic pass and never leaves an ended run writing", async () => {
+    api.listRevisionFeedbacks.mockImplementation(async () => [
+      { ...feedback("auto", "run-4", "Fix the summary length.", "2026-12-18T09:00:00Z"), origin: "quality_gate" },
+      { ...feedback("old", "run-5", "Earlier ask", "2026-12-18T09:30:00Z"), status: "superseded" },
+    ]);
+    api.getRun.mockImplementation(async (id: string) => ({ id, status: "imported", error_message: null }));
+    render(
+      <MemoryRouter>
+        <RefineChat versionId="v1" jobId="job-1" approved={false} />
+      </MemoryRouter>,
+    );
+    const turns = await within(
+      await screen.findByRole("list", { name: "Refine conversation" }),
+    ).findAllByRole("listitem");
+    expect(turns[0]).toHaveTextContent(/^Automatic check/);
+    expect(await within(turns[0]).findByText(/finished without a new draft/)).toBeInTheDocument();
+    expect(turns[1]).toHaveTextContent("A newer request replaced this one.");
+    expect(screen.queryByText(/writing a revised draft/i)).toBeNull();
   });
 
   it("invites a first request when there is no thread yet", async () => {

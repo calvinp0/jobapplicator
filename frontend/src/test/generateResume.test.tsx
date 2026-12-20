@@ -243,7 +243,7 @@ describe("JobDetailPage generate draft flow", () => {
     );
   });
 
-  it("sends the before-writing brief with the run, and keeps it for the job", async () => {
+  it("sends the writing brief with the run, and keeps it for the job", async () => {
     const user = userEvent.setup();
     createRunMock.mockResolvedValue(newRun);
     startRunMock.mockResolvedValue(invokedRun);
@@ -253,7 +253,7 @@ describe("JobDetailPage generate draft flow", () => {
     const { unmount } = renderJob("job-1");
     await screen.findByRole("heading", { level: 2, name: /senior engineer/i });
 
-    const brief = screen.getByRole("group", { name: "Before writing" });
+    const brief = screen.getByRole("group", { name: "Writing brief" });
     await user.click(screen.getByRole("radio", { name: "Warm" }));
     await user.type(screen.getByLabelText("Language"), "Hebrew");
     await user.type(

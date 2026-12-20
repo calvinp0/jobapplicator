@@ -387,7 +387,7 @@ export interface CreateRunPayload {
   evidence_bank_id?: string | null;
   evidence_source_ids?: string[];
   llm_provider?: string;
-  /** "Before writing": tone, language and notes for this draft. */
+  /** The writing brief: tone, language and notes for this draft. */
   writing_brief?: {
     tone?: "plain" | "warm" | "formal";
     language?: string;
@@ -532,8 +532,11 @@ export function submitRevisionFeedback(
   });
 }
 
-export function listRevisionFeedbacks(): Promise<RevisionFeedback[]> {
-  return apiRequest("/revision-feedbacks");
+/** Revision requests, oldest first; only one job's when ``jobId`` is given. */
+export function listRevisionFeedbacks(jobId?: string): Promise<RevisionFeedback[]> {
+  return apiRequest(
+    jobId ? `/revision-feedbacks?job_id=${encodeURIComponent(jobId)}` : "/revision-feedbacks",
+  );
 }
 
 // ---- Resume suggestion review (task 113) ----

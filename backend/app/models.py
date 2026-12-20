@@ -487,6 +487,9 @@ class RevisionFeedback(Base):
     )
     feedback_markdown: Mapped[str] = mapped_column(Text, nullable=False)
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="created")
+    # Who asked: NULL or "user" for the person, "quality_gate" for the one
+    # automatic revision of a faulted first draft.
+    origin: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_now)
 
     job: Mapped[Job] = relationship()

@@ -374,6 +374,7 @@ def create_app() -> FastAPI:
     app.include_router(evidence_banks.router)
     app.include_router(evidence_sources.router)
     app.include_router(applications.router)
+    app.include_router(resume_versions.feedback_router)
     app.include_router(application_form.router)
     app.include_router(runs.router)
     app.include_router(word_handoff_router)

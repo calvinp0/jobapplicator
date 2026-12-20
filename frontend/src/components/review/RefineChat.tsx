@@ -22,6 +22,7 @@ const POLL_MS = 4000;
 type Reply =
   | { kind: "ready"; version: ResumeVersion }
   | { kind: "writing" }
+  | { kind: "replaced" }
   | { kind: "failed"; message: string | null };
 
 /** What came of one request: the draft it produced, or how its run is doing. */
@@ -33,9 +34,15 @@ function replyFor(
   const runId = feedback.followup_claude_run_id;
   const version = runId ? versionsByRun.get(runId) : undefined;
   if (version) return { kind: "ready", version };
+  if (feedback.status === "superseded") return { kind: "replaced" };
   const run = runId ? runs[runId] : undefined;
   if (!runId || run?.status === "failed") {
     return { kind: "failed", message: run?.error_message ?? null };
+  }
+  // Imported yet no draft on record: the run ended without one. Calling it
+  // writing would poll forever.
+  if (run?.status === "imported") {
+    return { kind: "failed", message: "the run finished without a new draft" };
   }
   return { kind: "writing" };
 }
@@ -83,11 +90,11 @@ export function RefineChat({
   );
 
   const refresh = useCallback(async () => {
-    const [allFeedback, allVersions] = await Promise.all([
-      listRevisionFeedbacks(),
+    const [jobFeedback, allVersions] = await Promise.all([
+      listRevisionFeedbacks(jobId),
       listResumeVersions(),
     ]);
-    const mine = allFeedback
+    const mine = jobFeedback
       .filter((f) => f.job_id === jobId)
       .sort((a, b) => a.created_at.localeCompare(b.created_at));
     const jobVersions = allVersions.filter((v) => v.job_id === jobId);
@@ -165,7 +172,8 @@ export function RefineChat({
               <li key={f.id} className="refine-turn">
                 <div className="refine-ask">
                   <p className="refine-meta">
-                    You{fromDraft ? `, on draft v${fromDraft}` : ""} ·{" "}
+                    {f.origin === "quality_gate" ? "Automatic check" : "You"}
+                    {fromDraft ? `, on draft v${fromDraft}` : ""} ·{" "}
                     {when(f.created_at)}
                   </p>
                   <p className="refine-text">{f.feedback_markdown}</p>
@@ -185,6 +193,8 @@ export function RefineChat({
                         </Link>
                       )}
                     </p>
+                  ) : reply.kind === "replaced" ? (
+                    <p>A newer request replaced this one.</p>
                   ) : reply.kind === "writing" ? (
                     <p>
                       <span className="tailoring-spinner" aria-hidden="true" />{" "}
@@ -193,8 +203,10 @@ export function RefineChat({
                   ) : (
                     <p>
                       That revision did not finish
-                      {reply.message ? `: ${reply.message}` : "."} Ask again to
-                      retry.
+                      {reply.message
+                        ? `: ${reply.message.replace(/[.!?]?\s*$/, ".")}`
+                        : "."}{" "}
+                      Ask again to retry.
                     </p>
                   )}
                 </div>

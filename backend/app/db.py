@@ -120,6 +120,16 @@ def ensure_runtime_columns() -> None:
                         "ADD COLUMN previous_status VARCHAR(32)"
                     )
                 )
+    if "revision_feedbacks" in table_names:
+        existing_feedback_cols = {
+            col["name"] for col in inspector.get_columns("revision_feedbacks")
+        }
+        # Who asked for a revision; NULL reads as the user.
+        if "origin" not in existing_feedback_cols:
+            with engine.begin() as conn:
+                conn.execute(
+                    text("ALTER TABLE revision_feedbacks ADD COLUMN origin VARCHAR(32)")
+                )
     if "discovery_sources" in table_names:
         existing_source_cols = {
             col["name"] for col in inspector.get_columns("discovery_sources")

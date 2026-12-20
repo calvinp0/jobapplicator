@@ -21,6 +21,7 @@ are:
 
 ```text
 input/revision_feedback.md
+input/writing_brief.md               (when the user set a tone, language or notes)
 input/current_tailored_resume.md
 input/current_tailored_resume.json   (when the prior draft has structured JSON)
 input/current_tailored_resume.docx   (when the prior draft was a DOCX)
@@ -45,6 +46,13 @@ Always read `input/evidence_sources_index.md` before revising. The
 index lists every evidence source staged for this revision run,
 including any extra sources the user added specifically for this
 revision.
+
+## Writing Brief
+
+`input/writing_brief.md`, when present, is the tone, language and notes the
+user chose for this job before the first draft. Keep the revision in that
+tone and language. Where the revision feedback asks for something else, the
+feedback wins: it is newer. Like the feedback, the brief is never evidence.
 
 ## Revision Request
 

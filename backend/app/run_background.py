@@ -256,13 +256,15 @@ def _auto_revise(run_id: str, version_id: str, db: Session) -> None:
         # Imported here: the router imports this module.
         from .routers.resume_versions import create_revision_feedback
 
-        create_revision_feedback(
+        feedback = create_revision_feedback(
             version_id,
             RevisionFeedbackCreate(
                 feedback_markdown=revision_feedback_markdown(report, review)
             ),
             db,
         )
+        feedback.origin = "quality_gate"
+        db.commit()
         logger.info("run %s: automatic revision requested", run_id)
     except Exception:  # noqa: BLE001 - the first draft is imported either way
         db.rollback()

@@ -98,6 +98,7 @@ def test_table_and_columns_exist_on_fresh_db(session):
         "followup_claude_run_id",
         "feedback_markdown",
         "status",
+        "origin",
         "created_at",
     }
 

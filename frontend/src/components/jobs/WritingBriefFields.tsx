@@ -52,7 +52,7 @@ export function useWritingBrief(jobId: string | undefined) {
 }
 
 /**
- * "Before writing": how this job's draft should read. It steers wording
+ * The writing brief: how this job's draft should read. It steers wording
  * only; the draft's facts still come from the candidate's own files.
  */
 export function WritingBriefFields({
@@ -69,7 +69,7 @@ export function WritingBriefFields({
   const hint = TONES.find((t) => t.id === tone)?.hint;
   return (
     <fieldset className="writing-brief" disabled={disabled}>
-      <legend>Before writing</legend>
+      <legend>Writing brief</legend>
       <div className="writing-brief-row">
         <span className="writing-brief-label" id={`${id}-tone`}>
           Tone
@@ -105,7 +105,6 @@ export function WritingBriefFields({
         />
         <datalist id={`${id}-langs`}>
           <option value="English" />
-          <option value="Hebrew" />
           <option value="German" />
           <option value="French" />
         </datalist>

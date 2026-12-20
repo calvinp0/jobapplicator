@@ -382,12 +382,14 @@ degraded, not from a run that never tried the local provider.
 
 ### `writing_brief.md`
 
-The job page's "Before writing" step: an optional tone (`plain`, `warm` or
+The job page's writing brief: an optional tone (`plain`, `warm` or
 `formal`), a language, and free-text notes, sent as `writing_brief` on
 `POST /runs`. Staged only when at least one is set, and counted in the input
 hash. It steers wording, emphasis and language; it is never evidence
 (ADR-004), and where it disagrees with `tailoring_preferences.md` the brief
-wins because it was written for this job.
+wins because it was written for this job. A revision run (ADR-008) carries the source
+run's `writing_brief.md` over verbatim, and `resume_revision.md` names it;
+the revision feedback wins where the two disagree, because it is newer.
 
 ### `revision_feedback.md`
 

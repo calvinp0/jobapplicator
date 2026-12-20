@@ -8,7 +8,7 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Optional, Union
 
 from .resume_facts import FIXED_FACTS_FILENAME, load_resume_facts
 from .llm_providers import (
@@ -280,7 +280,7 @@ def create_run_directory(
     current_tailored_resume_markdown: Optional[str] = None,
     current_tailored_resume_json: Optional[str] = None,
     current_tailored_resume_docx_path: Optional[Path] = None,
-    writing_brief: Optional[WritingBriefInput] = None,
+    writing_brief: Optional[Union[WritingBriefInput, str]] = None,
 ) -> RunDirectoryInfo:
     """Create a Claude Code run directory for the given inputs.
 
@@ -389,7 +389,12 @@ def create_run_directory(
             _render_revision_feedback(revision_feedback),
         )
 
-    if writing_brief is not None and not writing_brief.is_empty():
+    # A brief is either chosen now (first draft) or carried over verbatim
+    # from the run a revision starts from.
+    if isinstance(writing_brief, str):
+        if writing_brief.strip():
+            _write_text(input_dir / WRITING_BRIEF_FILENAME, writing_brief)
+    elif writing_brief is not None and not writing_brief.is_empty():
         _write_text(input_dir / WRITING_BRIEF_FILENAME, render_writing_brief(writing_brief))
 
     if current_tailored_resume_markdown is not None:

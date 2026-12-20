@@ -636,6 +636,8 @@ export interface RevisionFeedback {
   followup_claude_run_id: string | null;
   feedback_markdown: string;
   status: string;
+  /** null or "user" for the person; "quality_gate" for the automatic pass. */
+  origin?: string | null;
   created_at: string;
 }
 

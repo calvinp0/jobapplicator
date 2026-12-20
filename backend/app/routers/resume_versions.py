@@ -36,6 +36,7 @@ from ..run_directory import (
     EvidenceSourceInput,
     RevisionFeedbackInput,
     RunDirectoryError,
+    WRITING_BRIEF_FILENAME,
     create_run_directory,
     default_candidate_context_root,
     default_runs_root,
@@ -62,6 +63,18 @@ from datetime import datetime, timezone
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/resume-versions", tags=["resume-versions"])
+feedback_router = APIRouter(prefix="/revision-feedbacks", tags=["resume-versions"])
+
+
+@feedback_router.get("", response_model=list[RevisionFeedbackRead])
+def list_revision_feedbacks(
+    job_id: Optional[str] = None, db: Session = Depends(get_db)
+) -> list[RevisionFeedback]:
+    """Revision requests, oldest first; only one job's with ``job_id``."""
+    query = db.query(RevisionFeedback)
+    if job_id is not None:
+        query = query.filter(RevisionFeedback.job_id == job_id)
+    return list(query.order_by(RevisionFeedback.created_at.asc()).all())
 
 
 @router.get("", response_model=list[ResumeVersionRead])
@@ -589,6 +602,14 @@ def create_revision_feedback(
         if candidate.is_file():
             current_docx_path = candidate
 
+    # The tone, language and notes chosen before the first draft carry over
+    # to every revision of it.
+    carried_brief: Optional[str] = None
+    if prior_run is not None and prior_run.run_dir:
+        brief_path = Path(prior_run.run_dir) / "input" / WRITING_BRIEF_FILENAME
+        if brief_path.is_file():
+            carried_brief = brief_path.read_text(encoding="utf-8", errors="replace")
+
     feedback_input = RevisionFeedbackInput(
         source_resume_version_id=version_id,
         feedback_markdown=payload.feedback_markdown,
@@ -611,6 +632,7 @@ def create_revision_feedback(
             current_tailored_resume_markdown=current_md,
             current_tailored_resume_json=current_json,
             current_tailored_resume_docx_path=current_docx_path,
+            writing_brief=carried_brief,
         )
     except RunDirectoryError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

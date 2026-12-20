@@ -784,6 +784,7 @@ class RevisionFeedbackRead(_ORMModel):
     followup_claude_run_id: Optional[str]
     feedback_markdown: str
     status: str
+    origin: Optional[str] = None
     created_at: datetime
 
 

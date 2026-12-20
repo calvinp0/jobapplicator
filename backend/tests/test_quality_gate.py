@@ -313,6 +313,13 @@ def test_first_draft_with_review_edits_gets_one_revision(
     )
     assert "Remove the last summary sentence." in feedback
     assert "Skills has 8 groups" in feedback
+    # The refine chat shows this request as the quality gate's, not the user's.
+    origins = [
+        f["origin"]
+        for f in client.get("/revision-feedbacks").json()
+        if f["followup_claude_run_id"] == followup["id"]
+    ]
+    assert origins == ["quality_gate"]
 
     # The revision is imported without asking for another one.
     _write_outputs(
