@@ -51,6 +51,8 @@ def client() -> Iterator:
         "app.routers.activity",
         "app.routers.application_form",
         "app.routers.applications",
+        "app.routers.application_tracking",
+        "app.cover_letter",
         "app.routers.captures",
         "app.routers.evidence_banks",
         "app.routers.evidence_sources",

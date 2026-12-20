@@ -54,6 +54,10 @@ const {
 });
 
 vi.mock("../api", () => ({
+  // Phase 4 panels: nothing recorded yet.
+  listInterviews: () => Promise.resolve([]),
+  getOffer: () => Promise.resolve(null),
+  getCoverLetter: () => Promise.resolve(null),
   getApplication: getApplicationMock,
   getJob: getJobMock,
   getResumeVersion: getResumeVersionMock,

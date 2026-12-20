@@ -4,6 +4,15 @@ import {
   triggerBrowserDownload,
 } from "../lib/downloads";
 import type {
+  CoverLetter,
+  Interview,
+  InterviewInput,
+  InterviewKind,
+  InterviewState,
+  Offer,
+  OfferDecision,
+  OfferInput,
+  UpcomingItem,
   ActivityItem,
   ActivityResponse,
   ActivitySummary,
@@ -101,6 +110,15 @@ import type {
 
 export { API_BASE, ApiError } from "./client";
 export type {
+  CoverLetter,
+  Interview,
+  InterviewInput,
+  InterviewKind,
+  InterviewState,
+  Offer,
+  OfferDecision,
+  OfferInput,
+  UpcomingItem,
   ActivityItem,
   ActivityResponse,
   ActivitySummary,
@@ -1089,4 +1107,75 @@ export function launchApplicationFill(jobId: string): Promise<ApplicationFill> {
 export function listApplicationFills(jobId?: string): Promise<ApplicationFill[]> {
   const query = jobId ? `?job_id=${encodeURIComponent(jobId)}` : "";
   return apiRequest(`/application-form/fills${query}`);
+}
+
+// ---- Phase 4: cover letters, interviews, offers ----
+
+export function getCoverLetter(applicationId: string): Promise<CoverLetter> {
+  return apiRequest(`/applications/${applicationId}/cover-letter`);
+}
+
+/** Write the letter and email (one model call). Never sends anything. */
+export function writeCoverLetter(
+  applicationId: string,
+  replaceEdits = false,
+): Promise<CoverLetter> {
+  return apiRequest(`/applications/${applicationId}/cover-letter`, {
+    method: "POST",
+    body: { replace_edits: replaceEdits },
+  });
+}
+
+export function saveCoverLetter(
+  applicationId: string,
+  changes: Partial<Pick<CoverLetter, "letter_markdown" | "email_subject" | "email_body">>,
+): Promise<CoverLetter> {
+  return apiRequest(`/applications/${applicationId}/cover-letter`, {
+    method: "PATCH",
+    body: changes,
+  });
+}
+
+export function listInterviews(applicationId: string): Promise<Interview[]> {
+  return apiRequest(`/applications/${applicationId}/interviews`);
+}
+
+export function addInterview(applicationId: string, input: InterviewInput): Promise<Interview> {
+  return apiRequest(`/applications/${applicationId}/interviews`, {
+    method: "POST",
+    body: input,
+  });
+}
+
+export function updateInterview(
+  applicationId: string,
+  interviewId: string,
+  changes: Partial<InterviewInput> & { state?: InterviewState },
+): Promise<Interview> {
+  return apiRequest(`/applications/${applicationId}/interviews/${interviewId}`, {
+    method: "PATCH",
+    body: changes,
+  });
+}
+
+export function deleteInterview(applicationId: string, interviewId: string): Promise<void> {
+  return apiRequest(`/applications/${applicationId}/interviews/${interviewId}`, {
+    method: "DELETE",
+  });
+}
+
+export function getOffer(applicationId: string): Promise<Offer> {
+  return apiRequest(`/applications/${applicationId}/offer`);
+}
+
+export function saveOffer(applicationId: string, input: OfferInput): Promise<Offer> {
+  return apiRequest(`/applications/${applicationId}/offer`, { method: "PUT", body: input });
+}
+
+export function deleteOffer(applicationId: string): Promise<void> {
+  return apiRequest(`/applications/${applicationId}/offer`, { method: "DELETE" });
+}
+
+export function listUpcoming(days = 14): Promise<UpcomingItem[]> {
+  return apiRequest(`/applications/upcoming?days=${days}`);
 }

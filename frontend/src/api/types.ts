@@ -1285,3 +1285,74 @@ export interface ApplicationInsights {
   funnel: ApplicationFunnel;
   weeks: ApplicationInsightsWeek[];
 }
+
+// ---- Phase 4: cover letters, interviews, offers ----
+
+export interface CoverLetter {
+  id: string;
+  application_id: string;
+  resume_version_id: string | null;
+  letter_markdown: string;
+  email_subject: string;
+  email_body: string;
+  model: string | null;
+  dry_run: boolean;
+  generated_at: string;
+  edited_at: string | null;
+}
+
+export type InterviewKind = "phone" | "video" | "onsite" | "take_home" | "other";
+export type InterviewState = "scheduled" | "done" | "cancelled";
+
+export interface Interview {
+  id: string;
+  application_id: string;
+  title: string;
+  kind: InterviewKind;
+  scheduled_at: string | null;
+  with_whom: string | null;
+  notes: string | null;
+  state: InterviewState;
+  created_at: string;
+}
+
+export interface InterviewInput {
+  title: string;
+  kind: InterviewKind;
+  scheduled_at: string | null;
+  with_whom?: string | null;
+  notes?: string | null;
+}
+
+export type OfferDecision = "pending" | "accepted" | "declined";
+
+export interface Offer {
+  id: string;
+  application_id: string;
+  salary: string | null;
+  equity: string | null;
+  start_date: string | null;
+  respond_by: string | null;
+  notes: string | null;
+  decision: OfferDecision;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface OfferInput {
+  salary: string | null;
+  equity: string | null;
+  start_date: string | null;
+  respond_by: string | null;
+  notes: string | null;
+  decision: OfferDecision;
+}
+
+export interface UpcomingItem {
+  kind: "interview" | "offer_deadline";
+  application_id: string;
+  job_title: string;
+  company: string | null;
+  when: string;
+  title: string;
+}

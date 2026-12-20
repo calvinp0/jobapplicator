@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Annotated, Any, Dict, Literal, Optional, Union
 from urllib.parse import urlsplit
 
@@ -1006,3 +1006,96 @@ class DiscoveryImportRequest(BaseModel):
     postings: list[DiscoveryImportItem] = Field(
         min_length=1, max_length=IMPORT_MAX_POSTINGS
     )
+
+
+# ---- Phase 4: cover letters, interviews, offers ----
+
+
+class CoverLetterRead(_ORMModel):
+    id: str
+    application_id: str
+    resume_version_id: Optional[str]
+    letter_markdown: str
+    email_subject: str
+    email_body: str
+    model: Optional[str]
+    dry_run: bool
+    generated_at: datetime
+    edited_at: Optional[datetime]
+
+
+class CoverLetterGenerate(BaseModel):
+    # A regenerate over a draft the user edited must say so.
+    replace_edits: bool = False
+
+
+class CoverLetterUpdate(BaseModel):
+    letter_markdown: Optional[str] = Field(default=None, min_length=1, max_length=20000)
+    email_subject: Optional[str] = Field(default=None, min_length=1, max_length=200)
+    email_body: Optional[str] = Field(default=None, min_length=1, max_length=10000)
+
+
+InterviewKind = Literal["phone", "video", "onsite", "take_home", "other"]
+InterviewState = Literal["scheduled", "done", "cancelled"]
+
+
+class InterviewCreate(BaseModel):
+    title: str = Field(min_length=1, max_length=120)
+    kind: InterviewKind = "video"
+    scheduled_at: Optional[datetime] = None
+    with_whom: Optional[str] = Field(default=None, max_length=300)
+    notes: Optional[str] = Field(default=None, max_length=10000)
+
+
+class InterviewUpdate(BaseModel):
+    title: Optional[str] = Field(default=None, min_length=1, max_length=120)
+    kind: Optional[InterviewKind] = None
+    scheduled_at: Optional[datetime] = None
+    with_whom: Optional[str] = Field(default=None, max_length=300)
+    notes: Optional[str] = Field(default=None, max_length=10000)
+    state: Optional[InterviewState] = None
+
+
+class InterviewRead(_ORMModel):
+    id: str
+    application_id: str
+    title: str
+    kind: str
+    scheduled_at: Optional[datetime]
+    with_whom: Optional[str]
+    notes: Optional[str]
+    state: str
+    created_at: datetime
+
+
+class OfferWrite(BaseModel):
+    salary: Optional[str] = Field(default=None, max_length=120)
+    equity: Optional[str] = Field(default=None, max_length=200)
+    start_date: Optional[date] = None
+    respond_by: Optional[date] = None
+    notes: Optional[str] = Field(default=None, max_length=10000)
+    decision: Literal["pending", "accepted", "declined"] = "pending"
+
+
+class OfferRead(_ORMModel):
+    id: str
+    application_id: str
+    salary: Optional[str]
+    equity: Optional[str]
+    start_date: Optional[date]
+    respond_by: Optional[date]
+    notes: Optional[str]
+    decision: str
+    created_at: datetime
+    updated_at: datetime
+
+
+class UpcomingItem(BaseModel):
+    """One dated thing ahead: an interview, or an offer's reply-by date."""
+
+    kind: Literal["interview", "offer_deadline"]
+    application_id: str
+    job_title: str
+    company: Optional[str]
+    when: datetime
+    title: str

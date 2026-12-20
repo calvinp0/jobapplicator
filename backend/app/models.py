@@ -2,11 +2,12 @@ from __future__ import annotations
 
 import json
 import uuid
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Any, Dict, Optional
 
 from sqlalchemy import (
     Boolean,
+    Date,
     DateTime,
     Float,
     ForeignKey,
@@ -420,6 +421,15 @@ class Application(Base):
     email_links: Mapped[list["EmailLink"]] = relationship(
         back_populates="application", cascade="all, delete-orphan"
     )
+    cover_letter: Mapped[Optional["CoverLetterDraft"]] = relationship(
+        back_populates="application", cascade="all, delete-orphan", uselist=False
+    )
+    interviews: Mapped[list["Interview"]] = relationship(
+        back_populates="application", cascade="all, delete-orphan"
+    )
+    offer: Mapped[Optional["Offer"]] = relationship(
+        back_populates="application", cascade="all, delete-orphan", uselist=False
+    )
 
 
 class ApplicationEvent(Base):
@@ -438,6 +448,82 @@ class ApplicationEvent(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_now)
 
     application: Mapped[Application] = relationship(back_populates="events")
+
+
+INTERVIEW_KINDS = ("phone", "video", "onsite", "take_home", "other")
+INTERVIEW_STATES = ("scheduled", "done", "cancelled")
+OFFER_DECISIONS = ("pending", "accepted", "declined")
+
+
+class CoverLetterDraft(Base):
+    """A cover letter and covering email drafted for one application.
+
+    Drafts only (ADR-003): nothing here is ever sent. Written from the
+    application's resume version and the job description, so its claims
+    rest on a draft that was already evidence-checked (ADR-004).
+    ``edited_at`` is set once the user changes the text, and a regenerate
+    then needs ``replace_edits``.
+    """
+
+    __tablename__ = "cover_letter_drafts"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    application_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("applications.id"), nullable=False, unique=True
+    )
+    resume_version_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
+    letter_markdown: Mapped[str] = mapped_column(Text, nullable=False)
+    email_subject: Mapped[str] = mapped_column(String(200), nullable=False)
+    email_body: Mapped[str] = mapped_column(Text, nullable=False)
+    model: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    dry_run: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    generated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_now)
+    edited_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    application: Mapped[Application] = relationship(back_populates="cover_letter")
+
+
+class Interview(Base):
+    """One interview round the user records for an application."""
+
+    __tablename__ = "interviews"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    application_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("applications.id"), nullable=False
+    )
+    title: Mapped[str] = mapped_column(String(120), nullable=False)
+    kind: Mapped[str] = mapped_column(String(32), nullable=False, default="video")
+    scheduled_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    with_whom: Mapped[Optional[str]] = mapped_column(String(300), nullable=True)
+    notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    state: Mapped[str] = mapped_column(String(32), nullable=False, default="scheduled")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_now)
+
+    application: Mapped[Application] = relationship(back_populates="interviews")
+
+
+class Offer(Base):
+    """The offer an application received, and what the user decided."""
+
+    __tablename__ = "offers"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    application_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("applications.id"), nullable=False, unique=True
+    )
+    salary: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    equity: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+    start_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    respond_by: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    decision: Mapped[str] = mapped_column(String(32), nullable=False, default="pending")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_now, onupdate=_now
+    )
+
+    application: Mapped[Application] = relationship(back_populates="offer")
 
 
 class ApplicationFill(Base):

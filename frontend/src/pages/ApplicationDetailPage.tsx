@@ -26,6 +26,9 @@ import {
 } from "../lib/workflow";
 import { GmailEvidence } from "../components/GmailEvidence";
 import { ResumeDownloadActions } from "../components/ResumeDownloadActions";
+import { CoverLetterPanel } from "../components/applications/CoverLetterPanel";
+import { InterviewsPanel } from "../components/applications/InterviewsPanel";
+import { OfferPanel } from "../components/applications/OfferPanel";
 
 function formatTimestamp(value: string | null): string {
   if (!value) return "—";
@@ -79,6 +82,17 @@ function datetimeLocalToIso(value: string): string | null {
   const parsed = new Date(value);
   if (Number.isNaN(parsed.getTime())) return null;
   return parsed.toISOString();
+}
+
+function fileStem(job: Job | null): string {
+  const raw = job ? `${job.company ?? ""} ${job.title}` : "application";
+  return (
+    raw
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 60) || "application"
+  );
 }
 
 function gatingReason(
@@ -167,6 +181,21 @@ export function ApplicationDetailPage() {
     if (!applicationId) return;
     const rows = await listApplicationEvents(applicationId);
     setEvents(rows);
+  }
+
+  /** An interview or offer can move the status on the server: re-read it. */
+  async function refreshStatus() {
+    if (!applicationId) return;
+    try {
+      const [app, rows] = await Promise.all([
+        getApplication(applicationId),
+        listApplicationEvents(applicationId),
+      ]);
+      setApplication(app);
+      setEvents(rows);
+    } catch {
+      // The panel already saved; a stale badge is fixed by the next load.
+    }
   }
 
   async function handleMarkSubmitted() {
@@ -363,6 +392,25 @@ export function ApplicationDetailPage() {
           {actionError}
         </p>
       ) : null}
+
+      {application.status !== "draft" && application.status !== "generated" && application.status !== "approved" ? (
+        <div className="tracking-grid">
+          <InterviewsPanel
+            applicationId={application.id}
+            onStatusMaybeChanged={() => void refreshStatus()}
+          />
+          <OfferPanel
+            applicationId={application.id}
+            onStatusMaybeChanged={() => void refreshStatus()}
+          />
+        </div>
+      ) : null}
+
+      <CoverLetterPanel
+        applicationId={application.id}
+        hasResumeVersion={Boolean(application.resume_version_id)}
+        fileStem={fileStem(job)}
+      />
 
       <GmailEvidence
         application={application}

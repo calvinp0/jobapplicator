@@ -29,6 +29,8 @@ const {
 });
 
 vi.mock("../api", () => ({
+  // Phase 4 section: nothing coming up.
+  listUpcoming: () => Promise.resolve([]),
   listJobs: listJobsMock,
   listApplications: listApplicationsMock,
   listRuns: listRunsMock,

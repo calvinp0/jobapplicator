@@ -269,6 +269,28 @@ dashboard funnel and week-by-week counts, computed in
   time, from the week of the first sent application, between 4 and 52 weeks.
   `heard` counts each application once, in the week of its first dated reply.
 
+## Interviews, Offers and Cover Letters
+
+Recorded by the user on the application page. None of them sends anything
+(ADR-003).
+
+| Endpoint | What it does |
+| --- | --- |
+| `GET/POST /applications/{id}/interviews` | List (dated first) or add a round: `title`, `kind` (`phone`, `video`, `onsite`, `take_home`, `other`), optional `scheduled_at` (UTC; a naive time is read as UTC), `with_whom`, `notes`. |
+| `PATCH/DELETE /applications/{id}/interviews/{iid}` | Change a round, including `state` (`scheduled`, `done`, `cancelled`), or remove it. |
+| `GET/PUT/DELETE /applications/{id}/offer` | One offer per application: `salary`, `equity`, `start_date`, `respond_by`, `notes`, `decision` (`pending`, `accepted`, `declined`). `PUT` replaces the whole record. |
+| `GET /applications/upcoming?days=14` | Scheduled interviews in the window (and up to two hours past), plus pending offers whose `respond_by` is in the window or overdue; soonest first. |
+| `GET/POST/PATCH /applications/{id}/cover-letter` | One cover letter and covering email per application, written from the application's resume version and the job description (ADR-004, ADR-013). `POST` answers 422 without a resume version, 409 while one is being written, and 409 (`edited`) over the user's edits unless `replace_edits` is true. |
+
+Adding the first interview to a `submitted` or `response_received`
+application moves it to `interview`; saving an offer on a `submitted`,
+`response_received` or `interview` application moves it to `offer`. Both go
+through the same step as `mark-interview` and `mark-offer`, so they record
+the same events, count in the insights, and can be taken back with
+`undo-move`. `undo-move` reads the latest event in recorded order
+(`created_at`), not by `event_time`, because an email event can carry the
+email's own earlier date.
+
 ## Side Effects When an EmailLink Is Created
 
 Creating an `EmailLink` may transition `Application.status` and always

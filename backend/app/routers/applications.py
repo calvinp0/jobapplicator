@@ -476,7 +476,9 @@ def undo_move(application_id: str, db: Session = Depends(get_db)) -> Application
     last = (
         db.query(ApplicationEvent)
         .filter(ApplicationEvent.application_id == application_id)
-        .order_by(ApplicationEvent.event_time.desc(), ApplicationEvent.created_at.desc())
+        # Recorded order, not event_time: an email event can carry the
+        # email's own (earlier) date yet arrive after the move.
+        .order_by(ApplicationEvent.created_at.desc())
         .first()
     )
     if (

@@ -13,6 +13,7 @@ from . import run_background
 from .db import Base, engine, ensure_runtime_columns, get_db
 from .models import ClaudeRun
 from .routers import (
+    application_tracking,
     activity,
     admin_local_llm,
     application_form,
@@ -373,6 +374,9 @@ def create_app() -> FastAPI:
     app.include_router(master_resumes.router)
     app.include_router(evidence_banks.router)
     app.include_router(evidence_sources.router)
+    # Before applications.router: /applications/upcoming must not be read
+    # as an application id.
+    app.include_router(application_tracking.router)
     app.include_router(applications.router)
     app.include_router(resume_versions.feedback_router)
     app.include_router(application_form.router)

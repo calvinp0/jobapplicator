@@ -21,7 +21,11 @@ import {
   type JobStage,
 } from "../lib/workflow";
 import { buildJobView, type JobView } from "../lib/dashboardJobs";
-import { DashboardActiveJobs, DashboardInsights } from "../components/dashboard";
+import {
+  DashboardActiveJobs,
+  DashboardComingUp,
+  DashboardInsights,
+} from "../components/dashboard";
 import { QUIET_AFTER_DAYS, stageBucket } from "../lib/applicationStages";
 import { summarizeStanding } from "../lib/dashboardSummary";
 
@@ -386,6 +390,8 @@ export function DashboardPage() {
           </p>
         )}
       </section>
+
+      <DashboardComingUp />
 
       <DashboardInsights />
 
