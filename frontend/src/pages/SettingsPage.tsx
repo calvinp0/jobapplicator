@@ -2125,7 +2125,20 @@ function GmailIntegrationCard() {
             >
               {isConnecting ? "Opening…" : "Connect Gmail"}
             </button>
-          ) : null}
+          ) : (
+            // A saved login can expire or be revoked while its file stays,
+            // so "connected" may be stale: signing in again replaces it.
+            <button
+              type="button"
+              className="button button-secondary"
+              onClick={handleConnect}
+              disabled={isConnecting}
+              data-testid="gmail-reconnect-button"
+              title="Sign in to Google again and replace the saved Gmail login"
+            >
+              {isConnecting ? "Opening…" : "Reconnect Gmail"}
+            </button>
+          )}
           <button
             type="button"
             className="button button-secondary"

@@ -458,6 +458,25 @@ describe("SettingsPage", () => {
     expect(screen.getByTestId("gmail-connect-button")).toBeInTheDocument();
   });
 
+  it("offers Reconnect Gmail when a login is saved, since it may have expired", async () => {
+    getGmailStatusMock.mockResolvedValue({
+      connected: true,
+      configured: true,
+      missing_config: [],
+      email: "someone@example.com",
+      scopes: ["https://www.googleapis.com/auth/gmail.readonly"],
+      token_path_configured: true,
+      last_checked_at: null,
+    });
+
+    renderPage();
+
+    expect(await screen.findByTestId("gmail-reconnect-button")).toHaveTextContent(
+      "Reconnect Gmail",
+    );
+    expect(screen.queryByTestId("gmail-connect-button")).not.toBeInTheDocument();
+  });
+
   it("renders the output budget fieldset in Local LLM Settings (task 163)", async () => {
     renderPage();
 
