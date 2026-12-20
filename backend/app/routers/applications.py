@@ -877,13 +877,18 @@ def search_application_gmail(
         raw_messages: list[dict[str, Any]] = gmail_client.search_messages(
             query, capped
         )
-    except gmail_client.GmailNotConnectedError:
-        # Status check above said connected but the token disappeared.
+    except gmail_client.GmailNotConnectedError as exc:
+        # Status check above said connected but the token disappeared or
+        # Google refused it.
         return GmailApplicationSearchResponse(
             application_id=app_obj.id,
             gmail_connected=False,
             gmail_query=query,
-            message="Connect Gmail before searching for application emails",
+            message=(
+                str(exc)
+                if isinstance(exc, gmail_client.GmailLoginExpiredError)
+                else "Connect Gmail before searching for application emails"
+            ),
         )
     except gmail_client.GmailDependencyError as exc:
         # Surface the dependency issue cleanly; do not change email_status.
@@ -1275,12 +1280,16 @@ def list_gmail_candidates(
         raw_messages: list[dict[str, Any]] = gmail_client.search_messages(
             query, capped
         )
-    except gmail_client.GmailNotConnectedError:
+    except gmail_client.GmailNotConnectedError as exc:
         return GmailCandidatesResponse(
             application_id=app_obj.id,
             gmail_connected=False,
             query_used=query,
-            message="Connect Gmail before reviewing application emails",
+            message=(
+                str(exc)
+                if isinstance(exc, gmail_client.GmailLoginExpiredError)
+                else "Connect Gmail before reviewing application emails"
+            ),
         )
     except gmail_client.GmailDependencyError as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc

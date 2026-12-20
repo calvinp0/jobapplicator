@@ -411,6 +411,8 @@ def sync_applications(
             raw_messages: list[dict[str, Any]] = gmail_client.search_messages(
                 query, max_per_app
             )
+        except gmail_client.GmailLoginExpiredError as exc:
+            return GmailSyncApplicationsResponse(gmail_connected=False, message=str(exc))
         except gmail_client.GmailNotConnectedError:
             return GmailSyncApplicationsResponse(
                 gmail_connected=False,

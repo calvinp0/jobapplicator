@@ -548,7 +548,9 @@ def check_alerts(
             status_code=status.HTTP_409_CONFLICT,
             detail={
                 "message": (
-                    "Gmail is not connected. Connect Gmail in Settings before "
+                    str(exc)
+                    if isinstance(exc, gmail_client.GmailLoginExpiredError)
+                    else "Gmail is not connected. Connect Gmail in Settings before "
                     "checking job alerts."
                 )
             },

@@ -643,3 +643,24 @@ def test_sync_works_without_real_google_credentials(sync_app, monkeypatch):
     _make_application(client)
     r = client.post("/gmail/sync-applications", json={})
     assert r.status_code == 200
+
+
+# ---- An expired login --------------------------------------------------
+
+
+def test_sync_says_the_login_expired_instead_of_failing(sync_app, monkeypatch):
+    client, gmail_client = sync_app
+    _connect(gmail_client)
+
+    def refused(query, n):
+        raise gmail_client.GmailLoginExpiredError(gmail_client.LOGIN_EXPIRED_MESSAGE)
+
+    monkeypatch.setattr(gmail_client, "search_messages", refused)
+    _make_application(client)
+
+    r = client.post("/gmail/sync-applications", json={})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["gmail_connected"] is False
+    assert "expired" in body["message"]
+    assert "Reconnect Gmail in Settings" in body["message"]

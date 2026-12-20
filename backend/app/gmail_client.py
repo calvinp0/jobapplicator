@@ -103,6 +103,22 @@ class GmailNotConnectedError(RuntimeError):
     """Raised when an operation needs a stored token but none exists."""
 
 
+class GmailLoginExpiredError(GmailNotConnectedError):
+    """The stored login was refused by Google (expired or revoked).
+
+    A subclass of :class:`GmailNotConnectedError`, so every caller that
+    already answers "connect Gmail" answers this too; its message says the
+    login expired and how to renew it.
+    """
+
+
+LOGIN_EXPIRED_MESSAGE = (
+    "Your Gmail login has expired or was revoked. Reconnect Gmail in Settings. "
+    "If it keeps expiring after a week, your Google OAuth app is in Testing: "
+    "publish it in Google Cloud Console under OAuth consent screen."
+)
+
+
 class GmailScopeError(RuntimeError):
     """Raised when a non-readonly scope appears on an OAuth request or token."""
 
@@ -548,14 +564,51 @@ def _credentials_from_token(token_blob: dict[str, Any]):
             "google-auth is not installed; install the Gmail extras with "
             "`pip install -e .[gmail]`"
         ) from exc
-    return Credentials(
+    creds = Credentials(
         token=token_blob.get("token"),
         refresh_token=token_blob.get("refresh_token"),
         token_uri=token_blob.get("token_uri"),
         client_id=token_blob.get("client_id"),
         client_secret=token_blob.get("client_secret"),
         scopes=token_blob.get("scopes") or list(GMAIL_SCOPES),
+        expiry=_stored_expiry(token_blob.get("expiry")),
     )
+    _renew_if_expired(creds)
+    return creds
+
+
+def _stored_expiry(value: Any) -> Optional[datetime]:
+    """The access token's expiry as google-auth keeps it: naive UTC."""
+    if not isinstance(value, str) or not value.strip():
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.strip())
+    except ValueError:
+        return None
+    if parsed.tzinfo is not None:
+        parsed = parsed.astimezone(timezone.utc).replace(tzinfo=None)
+    return parsed
+
+
+def _renew_if_expired(creds) -> None:
+    """Renew an expired access token now, so a refused login is reported
+    as :class:`GmailLoginExpiredError` instead of failing deep inside a
+    Gmail call. The renewed token lives in memory for this call only."""
+    if creds.valid or not creds.refresh_token:
+        return
+    try:
+        from google.auth.exceptions import RefreshError  # type: ignore
+        from google.auth.transport.requests import Request  # type: ignore
+    except ImportError as exc:  # pragma: no cover
+        raise GmailDependencyError(
+            "google-auth is not installed; install the Gmail extras with "
+            "`pip install -e .[gmail]`"
+        ) from exc
+    try:
+        creds.refresh(Request())
+    except RefreshError:
+        # Google's text can quote request details; keep only our own words.
+        raise GmailLoginExpiredError(LOGIN_EXPIRED_MESSAGE) from None
 
 
 def _fetch_profile_email(creds) -> str | None:

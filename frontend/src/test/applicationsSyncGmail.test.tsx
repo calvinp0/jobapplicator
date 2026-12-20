@@ -323,6 +323,22 @@ describe("ApplicationsPage Sync Gmail", () => {
     );
   });
 
+  it("shows the backend's reason when the sync fails, not the status code", async () => {
+    syncApplicationsGmailMock.mockRejectedValue(
+      new ApiErrorMock("Request to /gmail/sync-applications failed with status 500", 500, {
+        detail: "google-api-python-client is not installed; install the Gmail extras with `pip install -e .[gmail]`",
+      }),
+    );
+    renderPage();
+    await userEvent.click(
+      await screen.findByRole("button", { name: /sync gmail/i }),
+    );
+    expect(
+      await screen.findByText(/google-api-python-client is not installed/i),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/failed with status 500/i)).not.toBeInTheDocument();
+  });
+
   it("refreshes the applications list after a successful sync", async () => {
     syncApplicationsGmailMock.mockResolvedValue({
       gmail_connected: true,

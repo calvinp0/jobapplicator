@@ -1,3 +1,4 @@
+import { extractApiDetail } from "../lib/api-errors";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import {
@@ -289,9 +290,9 @@ export function ApplicationsPage() {
         }
       }
     } catch (err: unknown) {
-      const message =
-        err instanceof ApiError ? err.message : "Failed to sync Gmail";
-      setSyncError(message);
+      // The backend's own words say what to fix (a missing library, an
+      // expired login); the bare status code does not.
+      setSyncError(extractApiDetail(err));
     } finally {
       setSyncing(false);
     }
