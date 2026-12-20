@@ -1359,3 +1359,39 @@ export interface UpcomingItem {
   day?: string | null;
   title: string;
 }
+
+// ----- Past applications found in Gmail -----
+
+/** One email a past-application proposal found; only Gmail metadata. */
+export interface PastApplicationEmail {
+  message_id: string;
+  thread_id: string | null;
+  subject: string | null;
+  sender: string | null;
+  snippet: string | null;
+  received_at: string | null;
+  /** The classifier's label, for example `submission_confirmation`. */
+  classification: string;
+}
+
+export interface PastApplicationProposal {
+  company: string;
+  /** Null when the mail does not say which of the company's jobs it is. */
+  job_id: string | null;
+  job_title: string | null;
+  candidate_jobs: { id: string; title: string }[];
+  applied_on: string | null;
+  emails: PastApplicationEmail[];
+}
+
+export interface PastApplicationsResponse {
+  gmail_connected: boolean;
+  proposals: PastApplicationProposal[];
+  messages_read: number;
+  message: string | null;
+}
+
+export interface PastApplicationRecord {
+  applied_at: string;
+  emails: PastApplicationEmail[];
+}

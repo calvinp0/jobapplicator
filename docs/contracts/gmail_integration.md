@@ -2168,3 +2168,67 @@ The "no full bodies" statements in the sections for tasks 082, 083, 084,
 086, 088 and 093 describe application tracking. They still hold there. The
 alert check is a separate flow with its own limits, and it persists no body
 either.
+
+## Past applications found in Gmail
+
+An applicant who applied outside the app and never marked the job applied
+gets no Gmail sync for it: the sync reads only applications. These two
+endpoints find such applications from the replies and record one only when
+the applicant confirms it.
+
+### `POST /gmail/past-applications`
+
+Body `{ "window_days": 365 }` (1 to 730, optional). Reads Gmail and records
+nothing.
+
+- **Jobs considered:** jobs with no application at all. A company name of
+  fewer than three letters and digits is skipped.
+- **Queries:** one per 25 companies:
+  `("<Company A>" OR "<Company B>" …) newer_than:<window>d (from:<ATS domain> … OR from:<company slug> …)`.
+  At most 100 messages per query, newest first, metadata only (subject,
+  sender, date, snippet), with the read-only scope.
+- **Matching:**
+  - The company is the one named in the subject, the snippet or the
+    sender, or the one whose slug is in the sender's domain. The longest
+    name wins a tie.
+  - Each message is classified with the deterministic classifier.
+    Messages whose label maps to no `EmailLink.classified_status`
+    (`newsletter_or_unrelated`, `unknown`) are left out, and so are
+    messages already linked to an application.
+  - A message names a job when the job's title appears in the subject or
+    snippet (case and dash style ignored). The longest title wins.
+  - A message that names no job is kept only when it comes from a hiring
+    system (an ATS domain). The company's own address also sends account
+    mail, rewards and course replies.
+  - Unnamed hiring-system mail goes to the company's only open job.
+    Otherwise it forms a proposal with `job_id: null` and the company's
+    open jobs in `candidate_jobs`, for the applicant to choose from.
+- **Proposals:**
+  - Each proposal lists its emails oldest first.
+  - `applied_on` is the earliest confirmation's date, else the earliest
+    email's.
+  - Proposals that name a job come first, then the rest, each group newest
+    first.
+- **Errors:** Gmail not connected, or a login Google refused, answers
+  `gmail_connected: false` with a `message`.
+
+### `POST /jobs/{job_id}/record-past-application`
+
+Body `{ "applied_at": <datetime>, "emails": [<email from a proposal>, …] }`
+(at most 50 emails).
+
+- **Refused when:**
+  - The job is already applied: 409.
+  - `applied_at` is in the future, or an email's `classification` is not a
+    classifier label: 422. Nothing is written.
+- **The application:**
+  - An open draft is reused, else a new application is made.
+  - It is `submitted` with `submitted_at = applied_at`, and a `submitted`
+    event at that time (`source: "user"`, `notes: "recorded from Gmail"`).
+- **The emails:**
+  - Emails are linked in the order they arrived: `match_method:
+    "past_application"`, `linked_by_user: true`.
+  - Each applies the `_EMAIL_SIDE_EFFECTS` rule for its status and adds its
+    event at the email's own time, so a confirmation then a rejection
+    leaves the application `rejected`.
+  - Emails whose label maps to no link status are skipped.

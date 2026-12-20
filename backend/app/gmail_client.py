@@ -796,6 +796,42 @@ def list_message_ids(query: str, max_results: int) -> list[str]:
     return ids[:capped]
 
 
+#: Messages one metadata search reads (finding past applications).
+MAX_METADATA_SEARCH_RESULTS = 100
+
+
+def search_message_metadata(query: str, max_results: int) -> list[dict[str, Any]]:
+    """Like :func:`search_messages`, for up to 100 messages: one list call,
+    then one ``format=metadata`` get per message. No body is fetched."""
+    capped = max(0, min(int(max_results), MAX_METADATA_SEARCH_RESULTS))
+    if capped == 0:
+        return []
+    service = _readonly_service()
+    listed = (
+        service.users()
+        .messages()
+        .list(userId="me", q=query, maxResults=capped)
+        .execute()
+    )
+    out: list[dict[str, Any]] = []
+    for msg in (listed.get("messages") or [])[:capped]:
+        if not isinstance(msg, dict) or not isinstance(msg.get("id"), str):
+            continue
+        detail = (
+            service.users()
+            .messages()
+            .get(
+                userId="me",
+                id=msg["id"],
+                format="metadata",
+                metadataHeaders=["Subject", "From", "Date"],
+            )
+            .execute()
+        )
+        out.append(_metadata_from_message(detail))
+    return out
+
+
 def get_message_content(message_id: str) -> GmailMessageContent:
     """Fetch one message (one ``get`` call, ``format=full``) and keep its bodies."""
     if not isinstance(message_id, str) or not message_id:

@@ -6,12 +6,12 @@ from datetime import datetime, timezone
 from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from .. import job_fit, posting_check
 from ..db import get_db
-from ..models import Application, ApplicationEvent, Job
+from ..models import Application, ApplicationEvent, EmailLink, Job
 from ..schemas import JobCreate, JobEvidenceSelectionRead, JobEvidenceSelectionUpdate, JobRead
 
 router = APIRouter(prefix="/jobs", tags=["jobs"])
@@ -193,6 +193,118 @@ def mark_applied(job_id: str, db: Session = Depends(get_db)) -> Job:
         )
         db.commit()
         db.refresh(job)
+    return job
+
+
+class PastEmail(BaseModel):
+    """One email a past-application proposal found (``POST /gmail/past-applications``)."""
+
+    message_id: str = Field(..., min_length=1, max_length=128)
+    thread_id: Optional[str] = Field(default=None, max_length=128)
+    subject: Optional[str] = Field(default=None, max_length=1024)
+    sender: Optional[str] = Field(default=None, max_length=512)
+    snippet: Optional[str] = Field(default=None, max_length=2000)
+    received_at: Optional[datetime] = None
+    classification: str
+
+
+class PastApplicationRecord(BaseModel):
+    applied_at: datetime
+    emails: list[PastEmail] = Field(default_factory=list, max_length=50)
+
+
+def _utc(value: datetime) -> datetime:
+    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
+
+
+@router.post("/{job_id}/record-past-application", response_model=JobRead)
+def record_past_application(
+    job_id: str, payload: PastApplicationRecord, db: Session = Depends(get_db)
+) -> Job:
+    """Record an application the user made earlier, with the replies Gmail found.
+
+    The application is submitted on ``applied_at``. Each email is linked in
+    the order it arrived and moves the status the way a synced email would,
+    so a confirmation then a rejection leaves the application rejected. Every
+    event carries the email's own time, not today's.
+    """
+    from ..gmail_application_classifier import CLASSIFIER_LABELS, LABEL_TO_EMAIL_LINK_STATUS
+    from .applications import _EMAIL_SIDE_EFFECTS
+
+    job = _require(db, job_id)
+    if job.applied_at is not None:
+        raise HTTPException(status_code=409, detail="This job is already marked applied.")
+    applied_at = _utc(payload.applied_at)
+    now = datetime.now(timezone.utc)
+    if applied_at > now:
+        raise HTTPException(status_code=422, detail="The application date is in the future.")
+    for email in payload.emails:
+        if email.classification not in CLASSIFIER_LABELS:
+            raise HTTPException(status_code=422, detail=f"Unknown email label: {email.classification}")
+
+    open_ones = [a for a in job.applications if a.status in ("draft", "generated", "approved")]
+    application = max(open_ones, key=lambda a: a.updated_at) if open_ones else Application(job_id=job.id)
+    application.status = "submitted"
+    application.submitted_at = applied_at
+    db.add(application)
+    db.flush()
+    db.add(
+        ApplicationEvent(
+            application_id=application.id,
+            event_type="submitted",
+            event_time=applied_at,
+            source="user",
+            notes="recorded from Gmail",
+        )
+    )
+
+    linked = {link.gmail_message_id for link in application.email_links}
+    emails = sorted(
+        payload.emails,
+        key=lambda e: (e.received_at is None, _utc(e.received_at) if e.received_at else now),
+    )
+    for email in emails:
+        link_status = LABEL_TO_EMAIL_LINK_STATUS.get(email.classification)
+        if link_status is None or email.message_id in linked:
+            continue
+        linked.add(email.message_id)
+        received = _utc(email.received_at) if email.received_at else None
+        db.add(
+            EmailLink(
+                application_id=application.id,
+                gmail_message_id=email.message_id,
+                gmail_thread_id=email.thread_id,
+                subject=email.subject,
+                sender=email.sender,
+                snippet=email.snippet,
+                received_at=received,
+                classified_status=link_status,
+                match_method="past_application",
+                linked_by_user=True,
+                evidence_json=json.dumps(
+                    [{"field": "snippet", "text": (email.snippet or "")[:240],
+                      "reason": "User confirmed this email belongs to a past application"}]
+                ),
+            )
+        )
+        rules = _EMAIL_SIDE_EFFECTS[link_status]
+        if rules["target_status"] is not None and application.status not in rules["blocked_by"]:
+            application.status = rules["target_status"]
+        db.add(
+            ApplicationEvent(
+                application_id=application.id,
+                event_type=rules["event_type"],
+                event_time=received or applied_at,
+                source="email",
+                notes=f"past_application:{email.classification}",
+            )
+        )
+
+    if payload.emails:
+        application.email_search_state = "email_received"
+        application.last_gmail_check_at = now
+    db.commit()
+    db.refresh(job)
     return job
 
 

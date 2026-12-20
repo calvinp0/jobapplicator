@@ -7258,3 +7258,137 @@ h3 .status-badge {
 .discover-history .discover-subheading {
   margin-top: 0;
 }
+
+/* ---- Past applications found in Gmail ---- */
+
+.past-apps {
+  margin: 0 0 var(--space-4);
+}
+
+.past-apps-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-md);
+}
+
+.past-apps-lead {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted-fg);
+}
+
+.past-apps-status {
+  margin: var(--space-2) 0 0;
+  font-size: 13px;
+  color: var(--content-fg);
+}
+
+.past-apps-status:empty {
+  display: none;
+}
+
+.past-apps-list {
+  list-style: none;
+  margin: var(--space-3) 0 0;
+  padding: 0 var(--space-4);
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--card-shadow);
+}
+
+.past-apps-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.past-apps-item:last-child {
+  border-bottom: none;
+}
+
+.past-apps-main {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+
+.past-apps-title,
+.past-apps-meta {
+  margin: 0;
+}
+
+.past-apps-title span {
+  color: var(--muted-fg);
+}
+
+.past-apps-meta {
+  margin-top: 2px;
+  font-size: 13px;
+  color: var(--muted-fg);
+}
+
+.past-apps-choose {
+  margin-top: var(--space-2);
+  max-width: 360px;
+}
+
+.past-apps-emails {
+  list-style: none;
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 13px;
+  color: var(--content-fg);
+}
+
+.past-apps-subject {
+  color: var(--muted-fg);
+}
+
+/* The stage the email points at, as a dot; the word carries the meaning. */
+.past-apps-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.past-apps-tag::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--stage-sent);
+}
+
+.past-apps-tag-rejection::before {
+  background: var(--stage-closed);
+}
+
+.past-apps-tag-interview_request::before,
+.past-apps-tag-recruiter_followup::before,
+.past-apps-tag-assessment::before {
+  background: var(--stage-interview);
+}
+
+.past-apps-tag-offer::before {
+  background: var(--stage-offer);
+}
+
+.past-apps-actions {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+}

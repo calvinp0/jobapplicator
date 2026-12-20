@@ -84,6 +84,9 @@ _PHRASES: dict[str, tuple[str, ...]] = {
     "rejection": (
         "not moving forward",
         "will not be moving forward",
+        # Workday's wording: "have decided not to move forward for the <job>".
+        "not to move forward",
+        "move forward with other candidates",
         "decided not to proceed",
         "not selected",
         "pursue other candidates",
@@ -143,6 +146,10 @@ _PHRASES: dict[str, tuple[str, ...]] = {
         "received your application",
         "thanks for applying",
         "thank you for your application",
+        # Workday's wording: "We want to confirm that your application for
+        # the <job> role has been received."
+        "confirm that your application",
+        "application has been received",
     ),
     "offer": (
         "pleased to offer",

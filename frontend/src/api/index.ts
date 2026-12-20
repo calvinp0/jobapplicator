@@ -63,6 +63,10 @@ import type {
   GmailSyncApplicationsResponse,
   GmailUnlinkResponse,
   GmailOAuthSettings,
+  PastApplicationEmail,
+  PastApplicationProposal,
+  PastApplicationsResponse,
+  PastApplicationRecord,
   GmailOAuthSettingsUpdate,
   Job,
   JobCapture,
@@ -169,6 +173,10 @@ export type {
   GmailSyncApplicationsResponse,
   GmailUnlinkResponse,
   GmailOAuthSettings,
+  PastApplicationEmail,
+  PastApplicationProposal,
+  PastApplicationsResponse,
+  PastApplicationRecord,
   GmailOAuthSettingsUpdate,
   Job,
   JobCapture,
@@ -335,6 +343,19 @@ export function markJobPostingGone(jobId: string): Promise<Job> {
     method: "POST",
     body: { status: 404 },
   });
+}
+
+/** Reads hiring mail (metadata only) and proposes applications; records nothing. */
+export function findPastApplications(windowDays?: number): Promise<PastApplicationsResponse> {
+  return apiRequest("/gmail/past-applications", {
+    method: "POST",
+    body: windowDays ? { window_days: windowDays } : {},
+  });
+}
+
+/** Records a confirmed proposal: applied on its date, with its emails linked. */
+export function recordPastApplication(jobId: string, record: PastApplicationRecord): Promise<Job> {
+  return apiRequest(`/jobs/${jobId}/record-past-application`, { method: "POST", body: record });
 }
 
 export function markJobApplied(jobId: string): Promise<Job> {

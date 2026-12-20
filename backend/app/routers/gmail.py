@@ -553,3 +553,109 @@ def sync_applications(
         needs_review_count=needs_review_count,
         results=results,
     )
+
+
+# ---- Past applications -------------------------------------------------
+
+
+class PastApplicationsRequest(BaseModel):
+    """Body for ``POST /gmail/past-applications``: how far back to read."""
+
+    window_days: int = Field(default=365, ge=1, le=730)
+
+
+class PastApplicationJob(BaseModel):
+    id: str
+    title: str
+
+
+class PastApplicationEmail(BaseModel):
+    message_id: str
+    thread_id: str | None = None
+    subject: str | None = None
+    sender: str | None = None
+    snippet: str | None = None
+    received_at: datetime | None = None
+    #: The classifier's label, for example ``submission_confirmation``.
+    classification: str
+
+
+class PastApplicationProposal(BaseModel):
+    company: str
+    #: Null when the mail does not say which of the company's jobs it is.
+    job_id: str | None = None
+    job_title: str | None = None
+    candidate_jobs: list[PastApplicationJob] = Field(default_factory=list)
+    applied_on: datetime | None = None
+    emails: list[PastApplicationEmail]
+
+
+class PastApplicationsResponse(BaseModel):
+    gmail_connected: bool
+    proposals: list[PastApplicationProposal] = Field(default_factory=list)
+    #: Messages read, so the page can say when the newest ones filled a query.
+    messages_read: int = 0
+    message: str | None = None
+
+
+@router.post("/past-applications", response_model=PastApplicationsResponse)
+def find_past_applications(
+    payload: PastApplicationsRequest | None = None,
+    db: Session = Depends(get_db),
+) -> PastApplicationsResponse:
+    """Propose applications from hiring mail for jobs with no application.
+
+    Reads Gmail metadata only, and records nothing: the user confirms each
+    proposal through ``POST /jobs/{job_id}/record-past-application``.
+    """
+    from .. import gmail_client, past_applications
+
+    window = (payload or PastApplicationsRequest()).window_days
+    if not gmail_client.get_status().get("connected"):
+        return PastApplicationsResponse(
+            gmail_connected=False, message="Connect Gmail in Settings first."
+        )
+
+    jobs = [
+        past_applications.OpenJob(id=j.id, company=j.company or "", title=j.title or "")
+        for j in db.query(Job).all()
+        if j.applied_at is None and not j.applications
+    ]
+    if not jobs:
+        return PastApplicationsResponse(gmail_connected=True)
+    linked = [row[0] for row in db.query(EmailLink.gmail_message_id).all()]
+
+    messages: list[dict[str, Any]] = []
+    try:
+        for query in past_applications.build_queries(jobs, window):
+            messages.extend(
+                gmail_client.search_message_metadata(
+                    query, past_applications.MESSAGES_PER_QUERY
+                )
+            )
+    except gmail_client.GmailNotConnectedError as exc:
+        return PastApplicationsResponse(
+            gmail_connected=False,
+            message=str(exc)
+            if isinstance(exc, gmail_client.GmailLoginExpiredError)
+            else "Connect Gmail in Settings first.",
+        )
+    except gmail_client.GmailDependencyError as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+    proposals = past_applications.match_messages(messages, jobs, linked)
+    return PastApplicationsResponse(
+        gmail_connected=True,
+        messages_read=len(messages),
+        proposals=[
+            PastApplicationProposal(
+                company=p.company,
+                job_id=p.job_id,
+                job_title=p.job_title,
+                candidate_jobs=[PastApplicationJob(id=j.id, title=j.title) for j in p.candidate_jobs],
+                applied_on=p.applied_on,
+                emails=[PastApplicationEmail(**vars(e)) for e in p.emails],
+            )
+            for p in proposals
+        ],
+    )

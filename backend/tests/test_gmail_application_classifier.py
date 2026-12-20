@@ -44,6 +44,34 @@ def test_rejection_phrase_classifies_as_rejection():
     )
 
 
+@pytest.mark.parametrize(
+    "subject, snippet, label",
+    [
+        (
+            "Thank you for your interest in Example Co",
+            "Dear Applicant - We want to confirm that your application for the JR2000001 "
+            "Software Engineer role has been received. We are always looking for amazing people",
+            "submission_confirmation",
+        ),
+        (
+            "Thank you from Example Co",
+            "Dear Applicant - Thank you for your interest in working at Example Co. We have "
+            "reviewed your application and have decided not to move forward for the JR2000001 "
+            "Software Engineer role",
+            "rejection",
+        ),
+    ],
+)
+def test_workday_wording_is_classified(subject, snippet, label):
+    """Workday's own wording, as Workday-hosted employers send it."""
+    from app.gmail_application_classifier import classify_candidate
+
+    result = classify_candidate(
+        _make_candidate(subject=subject, from_="Example Co HR <exampleco@myworkday.com>", snippet=snippet)
+    )
+    assert result.classification == label
+
+
 def test_interview_phrase_classifies_as_interview_request():
     from app.gmail_application_classifier import classify_candidate
 

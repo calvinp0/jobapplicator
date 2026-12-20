@@ -1,4 +1,5 @@
 import { extractApiDetail } from "../lib/api-errors";
+import { PastApplicationsFinder } from "../components/PastApplicationsFinder";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import {
@@ -505,6 +506,20 @@ export function ApplicationsPage() {
             );
           })}
         </ul>
+      ) : null}
+      {gmailStatus && gmailStatus.connected ? (
+        <PastApplicationsFinder
+          onRecorded={() => {
+            Promise.all([listApplications(), listJobs()])
+              .then(([apps, js]) => {
+                setApplications(apps);
+                setJobs(js);
+              })
+              .catch(() => {
+                // The record went through; the list catches up on reload.
+              });
+          }}
+        />
       ) : null}
       {actionError ? (
         <p role="alert" className="error">

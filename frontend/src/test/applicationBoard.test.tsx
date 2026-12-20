@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import type { Application, Job } from "../api";
@@ -192,7 +192,14 @@ describe("Applications board", () => {
       "rejected",
     );
     expect(api.markApplicationRejected).toHaveBeenCalledWith("fresh");
-    const bar = await screen.findByRole("status");
+    // The page has other live regions (the Gmail finder's); pick the undo bar.
+    const bar = await waitFor(() => {
+      const found = screen
+        .getAllByRole("status")
+        .find((el) => el.textContent?.includes("Moved ML Engineer"));
+      if (!found) throw new Error("no undo bar yet");
+      return found;
+    });
     expect(bar).toHaveTextContent("Moved ML Engineer to Rejected.");
 
     api.undoApplicationMove.mockResolvedValue(apps[0]);
