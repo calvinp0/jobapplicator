@@ -6991,6 +6991,16 @@ h3 .status-badge {
   font-size: 13px;
 }
 
+.cover-letter-tools a.link-button:hover {
+  color: var(--ink);
+}
+
+.cover-letter-hint {
+  margin: var(--space-1) 0 0;
+  font-size: 12.5px;
+  color: var(--graphite);
+}
+
 .cover-letter-part input,
 .cover-letter-part textarea {
   width: 100%;

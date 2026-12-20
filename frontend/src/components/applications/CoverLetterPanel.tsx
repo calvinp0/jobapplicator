@@ -2,6 +2,7 @@ import { useEffect, useId, useState } from "react";
 import { ApiError, getCoverLetter, saveCoverLetter, writeCoverLetter } from "../../api";
 import type { CoverLetter } from "../../api";
 import { extractApiDetail } from "../../lib/api-errors";
+import { MAILTO_SAFE_LENGTH, mailtoHref } from "../../lib/mailDraft";
 
 interface Fields {
   letter_markdown: string;
@@ -32,8 +33,8 @@ function downloadText(filename: string, text: string) {
 
 /**
  * A cover letter and covering email for one application, written from its
- * resume draft. Drafts only: the app never sends them. The user copies or
- * downloads the text into their own mail.
+ * resume draft. Drafts only: the app never sends them. The user opens the
+ * email in their own mail app (a mailto: link), or copies or downloads it.
  */
 export function CoverLetterPanel({
   applicationId,
@@ -129,6 +130,9 @@ export function CoverLetterPanel({
   const set = (key: keyof Fields, value: string) =>
     setFields((f) => (f ? { ...f, [key]: value } : f));
 
+  // Built from what is on screen, unsaved edits included.
+  const mailHref = fields ? mailtoHref(fields.email_subject, fields.email_body) : "mailto:";
+
   if (draft === undefined && !error) return null;
 
   return (
@@ -147,7 +151,8 @@ export function CoverLetterPanel({
         ) : null}
       </div>
       <p className="cover-letter-note">
-        Drafts only. Nothing here is sent: copy the text into your own email.
+        Drafts only. Nothing here is sent: open the email in your mail app, attach your resume and
+        letter, and send it yourself.
       </p>
 
       {!draft ? (
@@ -238,6 +243,9 @@ export function CoverLetterPanel({
             <div className="cover-letter-part-head">
               <label htmlFor={`${id}-body`}>Email</label>
               <span className="cover-letter-tools">
+                <a className="link-button" href={mailHref}>
+                  Open in email
+                </a>
                 <button
                   type="button"
                   className="link-button"
@@ -247,6 +255,12 @@ export function CoverLetterPanel({
                 </button>
               </span>
             </div>
+            {mailHref.length > MAILTO_SAFE_LENGTH ? (
+              <p className="cover-letter-hint">
+                This email is long, so some mail apps may open it cut short. If yours does, copy it
+                instead.
+              </p>
+            ) : null}
             <textarea
               id={`${id}-body`}
               className="cover-letter-text"

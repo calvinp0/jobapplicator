@@ -220,6 +220,28 @@ describe("CoverLetterPanel", () => {
     expect(await screen.findByDisplayValue("Fresh subject")).toBeInTheDocument();
   });
 
+  it("opens the email in the user's mail app, with unsaved edits", async () => {
+    api.getCoverLetter.mockResolvedValue(letter());
+    const user = userEvent.setup();
+    render(<CoverLetterPanel applicationId="app-1" hasResumeVersion fileStem="acme" />);
+
+    const subject = await screen.findByLabelText("Email subject");
+    await user.clear(subject);
+    await user.type(subject, "Edited subject");
+    const link = screen.getByRole("link", { name: "Open in email" });
+    const href = link.getAttribute("href") ?? "";
+    expect(href.startsWith("mailto:?")).toBe(true);
+    expect(new URL(href).searchParams.get("subject")).toBe("Edited subject");
+    expect(api.saveCoverLetter).not.toHaveBeenCalled();
+    expect(screen.queryByText(/some mail apps may open it cut short/)).not.toBeInTheDocument();
+  });
+
+  it("warns when the email is too long for some mail apps", async () => {
+    api.getCoverLetter.mockResolvedValue(letter({ email_body: "word ".repeat(600) }));
+    render(<CoverLetterPanel applicationId="app-1" hasResumeVersion fileStem="acme" />);
+    expect(await screen.findByText(/some mail apps may open it cut short/)).toBeInTheDocument();
+  });
+
   it("copies a part to the clipboard", async () => {
     api.getCoverLetter.mockResolvedValue(letter());
     const user = userEvent.setup();
