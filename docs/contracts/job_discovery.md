@@ -63,6 +63,7 @@ its own method (for example `browser_extension_current_page`).
 | `lever` | `https://jobs.lever.co/<board_token>` |
 | `ashby` | `https://jobs.ashbyhq.com/<board_token>` |
 | `comeet` | `https://www.comeet.com/jobs/<slug>/<company_uid>` (the company's hosted page; a position path may follow) |
+| `amazon` | `https://www.amazon.jobs/en/search?country=<ISO3>`; `board_token` is one to ten three-letter country codes, `ISR` or `ISR,AUS` (see below) |
 | `jsearch` | Not a board: a search. `board_token` is `<country>:<query>` (ADR-016; see below) |
 
 The provider ids are lowercase and stable. They are stored in
@@ -81,7 +82,7 @@ One row per watched company board.
 | Field | Type | Rules |
 | --- | --- | --- |
 | `id` | string (36-char uuid) | Server-assigned. |
-| `provider` | string | One of `greenhouse`, `lever`, `ashby`, `comeet`, `workday`, `eightfold`, `jsearch`. |
+| `provider` | string | One of `greenhouse`, `lever`, `ashby`, `comeet`, `workday`, `eightfold`, `amazon`, `jsearch`. |
 | `board_token` | string | The vendor's identifier for the company board. Trimmed, non-empty. Unique together with `provider`. For `comeet` it is the company uid, upper case, such as `E6.001`. |
 | `company_name` | string | Display name. Required. When a source is created from a board URL without a name, it defaults to `board_token`. |
 | `enabled` | boolean | Default `true`. A disabled source is skipped by runs. |
@@ -864,7 +865,9 @@ manual run in that state returns `409`.
   record or error text, or returned unmasked.
 - Adding a Comeet source by URL makes one extra `GET` to the company's hosted
   page on `www.comeet.com`, at add time only. No other host is contacted.
-- One request per board per run. No follow-up request per posting.
+- One request per board per run. No follow-up request per posting. The
+  exceptions are the careers sites and Amazon, which page through their list
+  one request a second under a fixed cap (see their sections).
 - An alert check makes Gmail API calls under the existing `gmail.readonly`
   scope and nothing else. An import makes no outbound request.
 - The backend sends no data about the user to a vendor. A board token is the
@@ -908,6 +911,29 @@ manual run in that state returns `409`.
   Descriptions are read only for postings that are filed. A posting whose id
   is already held from Workday is a duplicate. These sites also limit request
   volume: a second scan soon after the first is refused.
+
+## Amazon (added 2026-12-20)
+
+Amazon hires through its own careers site, amazon.jobs, not an applicant
+tracking system the other providers cover. Like the Eightfold careers sites it
+is the employer's own public site, read the way its search page reads it:
+
+- `GET https://www.amazon.jobs/en/search.json?normalized_country_code[]=<ISO3>&result_limit=100&offset=<n>&sort=recent`,
+  one country parameter per code in `board_token`. Amazon lists tens of
+  thousands of jobs, so a board is the countries you want; the filter's places
+  and keywords then narrow them as for any board.
+- At most 10 requests of 100 postings a run, one second apart. A refusal after
+  the first page keeps what was read.
+- Each posting carries its description and its basic and preferred
+  qualifications, so no request is made per posting. They are joined into
+  `description_text` under the headings "Basic qualifications" and
+  "Preferred qualifications". `external_job_id` is `id_icims`; the URL is
+  `https://www.amazon.jobs` plus the posting's own `/en/jobs/<id>/...` path,
+  and anything else is dropped. Amazon writes a place as "Haifa, Haifa, ISR";
+  for common countries the name is added ("..., ISR (Israel)") so a filter
+  place such as `israel` still matches.
+- Adding by URL takes the country from the address's `country` or
+  `normalized_country_code[]` parameter; an address with neither is refused.
 
 ## JSearch searches (ADR-016, added 2026-12-20)
 

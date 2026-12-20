@@ -1149,6 +1149,8 @@ export type DiscoveryProvider =
   | "comeet"
   | "workday"
   | "eightfold"
+  // amazon.jobs: board_token is three-letter country codes, "ISR" or "ISR,AUS".
+  | "amazon"
   // A JSearch search (ADR-016): board_token is "<country>:<query>".
   | "jsearch";
 

@@ -71,6 +71,7 @@ const PROVIDER_LABELS: Record<DiscoveryProvider, string> = {
   workday: "Workday",
   comeet: "Comeet",
   eightfold: "Careers site",
+  amazon: "Amazon jobs",
   jsearch: "JSearch",
 };
 

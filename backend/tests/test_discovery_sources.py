@@ -369,3 +369,27 @@ def test_workday_source_by_fields_is_checked_and_a_bad_site_is_refused(discovery
         {"provider": "workday", "board_token": "evil.com/External", "company_name": "Evil"},
     ):
         assert discovery_client.post("/discovery/sources", json=payload).status_code == 422, payload
+
+
+def test_create_an_amazon_board_from_its_search_address(discovery_client):
+    r = discovery_client.post(
+        "/discovery/sources",
+        json={"board_url": "https://www.amazon.jobs/en/search?country=isr"},
+    )
+    assert r.status_code == 201, r.text
+    body = r.json()
+    assert (body["provider"], body["board_token"], body["company_name"]) == ("amazon", "ISR", "Amazon")
+
+
+def test_create_an_amazon_board_by_hand_checks_the_countries(discovery_client):
+    bad = discovery_client.post(
+        "/discovery/sources",
+        json={"provider": "amazon", "board_token": "Israel", "company_name": "Amazon"},
+    )
+    assert bad.status_code == 422
+    good = discovery_client.post(
+        "/discovery/sources",
+        json={"provider": "amazon", "board_token": "isr, aus", "company_name": "Amazon"},
+    )
+    assert good.status_code == 201, good.text
+    assert good.json()["board_token"] == "ISR,AUS"

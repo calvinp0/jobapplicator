@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import re
 from typing import Optional
-from urllib.parse import unquote, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel, Field
@@ -81,6 +81,20 @@ def parse_board_url(url: str) -> tuple[str, str]:
             return "workday", job_boards.normalize_workday_token(f"{host}/{names[0] if names else ''}")
         except ValueError as exc:
             raise ValueError(f"Unsupported Workday URL: {exc}") from exc
+    if parts.scheme.lower() == "https" and host in ("www.amazon.jobs", "amazon.jobs"):
+        query = parse_qs(parts.query)
+        codes = query.get("country") or query.get("normalized_country_code[]") or query.get(
+            "normalized_country_code"
+        )
+        if not codes:
+            raise ValueError(
+                "Add the country to an amazon.jobs address, for example "
+                "https://www.amazon.jobs/en/search?country=ISR"
+            )
+        try:
+            return "amazon", job_boards.normalize_amazon_token(",".join(codes))
+        except ValueError as exc:
+            raise ValueError(f"Unsupported amazon.jobs address: {exc}") from exc
     if parts.scheme.lower() == "https" and host in job_boards.EIGHTFOLD_SITES:
         return "eightfold", job_boards.normalize_eightfold_token(
             f"{host}/{job_boards.EIGHTFOLD_SITES[host]}"
@@ -270,6 +284,8 @@ def create_source(
                 company_name = company_name or board_token.split(".")[0].capitalize()
             elif provider == "eightfold":
                 company_name = company_name or board_token.split("/")[1].split(".")[0].capitalize()
+            elif provider == "amazon":
+                company_name = company_name or "Amazon"
             company_name = company_name or board_token
     else:
         provider = payload.provider
@@ -305,6 +321,11 @@ def create_source(
         elif provider == "eightfold":
             try:
                 board_token = job_boards.normalize_eightfold_token(board_token)
+            except ValueError as exc:
+                raise _unprocessable(str(exc)) from exc
+        elif provider == "amazon":
+            try:
+                board_token = job_boards.normalize_amazon_token(board_token)
             except ValueError as exc:
                 raise _unprocessable(str(exc)) from exc
 

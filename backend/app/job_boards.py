@@ -1334,7 +1334,140 @@ _FETCHERS: dict[str, tuple[Callable, Callable, Callable]] = {
     "lever": (_lever_url, _lever_jobs, _lever_posting),
     "ashby": (_ashby_url, _jobs_key_list, _ashby_posting),
 }
-PROVIDERS = (*_FETCHERS, "comeet", "workday", "eightfold", "jsearch")
+# ---- Amazon (amazon.jobs, Amazon's own careers site) ----
+#
+# The search feed the careers site itself reads:
+#   GET https://www.amazon.jobs/en/search.json?normalized_country_code[]=ISR
+#       &result_limit=100&offset=<n>&sort=recent
+# A hundred postings a page, each with its description and qualifications.
+# ``board_token`` is one or more three-letter country codes, for example
+# ``ISR`` or ``ISR,AUS``: Amazon lists tens of thousands of jobs, so a board
+# is the countries you want, and your filter's places narrow it further.
+
+AMAZON_SEARCH_URL = "https://www.amazon.jobs/en/search.json"
+AMAZON_SITE = "https://www.amazon.jobs"
+AMAZON_PAGE_SIZE = 100
+AMAZON_MAX_LIST_REQUESTS = 10
+AMAZON_PAUSE_SECONDS = 1.0
+_AMAZON_TOKEN = re.compile(r"^[A-Z]{3}(?:,[A-Z]{3}){0,9}$")
+# Amazon writes a place as "Haifa, Haifa, ISR": the country's name is added
+# for the common codes, so a filter place such as "israel" still matches.
+_AMAZON_COUNTRY_NAMES = {
+    "ISR": "Israel", "AUS": "Australia", "USA": "United States", "CAN": "Canada",
+    "GBR": "United Kingdom", "IRL": "Ireland", "DEU": "Germany", "FRA": "France",
+    "NLD": "Netherlands", "ESP": "Spain", "ITA": "Italy", "POL": "Poland",
+    "LUX": "Luxembourg", "IND": "India", "SGP": "Singapore", "JPN": "Japan",
+    "NZL": "New Zealand", "ZAF": "South Africa", "ROU": "Romania", "CZE": "Czechia",
+}
+_AMAZON_JOB_PATH = re.compile(r"^/[a-z]{2}(?:-[a-z]{2})?/jobs/\d{1,12}(?:/[A-Za-z0-9._~%-]{0,200})?$")
+
+
+def normalize_amazon_token(value: Any) -> str:
+    """Country codes in upper case, comma-separated, no spaces."""
+    text = value if isinstance(value, str) else ""
+    token = ",".join(part.strip().upper() for part in text.split(",") if part.strip())
+    if not _AMAZON_TOKEN.match(token):
+        raise ValueError(
+            "an Amazon board is one or more three-letter country codes, "
+            "for example ISR or ISR,AUS"
+        )
+    return token
+
+
+def _amazon_section(title: str, markup: Any) -> str:
+    text = _html_or_plain(markup, None) if isinstance(markup, str) else ""
+    return f"{title}\n{text}" if text.strip() else ""
+
+
+def _amazon_location(job: dict) -> Optional[str]:
+    place = _clean_str(job.get("normalized_location")) or _clean_str(job.get("location"))
+    code = _clean_str(job.get("country_code"))
+    name = _AMAZON_COUNTRY_NAMES.get(code.upper()) if code else None
+    if name is None or (place and name.lower() in place.lower()):
+        return place
+    return f"{place} ({name})" if place else name
+
+
+def _amazon_posting(job: dict) -> Optional[NormalizedPosting]:
+    raw_id = _clean_str(job.get("id_icims"))
+    title = _clean_str(job.get("title"))
+    path = job.get("job_path")
+    if (
+        raw_id is None
+        or title is None
+        or not re.fullmatch(r"\d{1,12}", raw_id)
+        or not isinstance(path, str)
+        or not _AMAZON_JOB_PATH.match(path)
+    ):
+        return None
+    url = _usable_url(AMAZON_SITE + path)
+    if url is None:
+        return None
+    parts = [
+        _amazon_section("", job.get("description")).strip(),
+        _amazon_section("Basic qualifications", job.get("basic_qualifications")),
+        _amazon_section("Preferred qualifications", job.get("preferred_qualifications")),
+    ]
+    posted = None
+    stamp = _clean_str(job.get("posted_date"))
+    if stamp:
+        try:
+            posted = datetime.strptime(stamp, "%B %d, %Y").replace(tzinfo=timezone.utc)
+        except ValueError:
+            posted = None
+    return NormalizedPosting(
+        provider="amazon",
+        external_job_id=raw_id,
+        title=title,
+        company_name=_clean_str(job.get("company_name")),
+        location=_amazon_location(job),
+        remote=None,
+        url=url,
+        canonical_url=canonicalize_job_url(url).canonical_url,
+        description_text="\n\n".join(p for p in parts if p),
+        posted_at=posted,
+    )
+
+
+def _fetch_amazon(
+    token: str,
+    opener,
+    timeout: float,
+    sleep: Callable[[float], None],
+) -> BoardFetchResult:
+    countries = token.split(",")
+    found: dict[str, NormalizedPosting] = {}
+    requests = 0
+    offset = 0
+    total: Optional[int] = None
+    while requests < AMAZON_MAX_LIST_REQUESTS:
+        if requests:
+            sleep(AMAZON_PAUSE_SECONDS)
+        requests += 1
+        query = urlencode(
+            [("normalized_country_code[]", c) for c in countries]
+            + [("result_limit", AMAZON_PAGE_SIZE), ("offset", offset), ("sort", "recent")]
+        )
+        payload, failure = _get_json(f"{AMAZON_SEARCH_URL}?{query}", opener, timeout)
+        if failure is not None:
+            return failure if not found else _ok(list(found.values()))
+        jobs = payload.get("jobs") if isinstance(payload, dict) else None
+        if not isinstance(jobs, list):
+            return _fail(ERROR_BAD_PAYLOAD, "unexpected amazon response shape")
+        if total is None:
+            hits = payload.get("hits")
+            total = hits if isinstance(hits, int) and not isinstance(hits, bool) else None
+        for job in jobs:
+            posting = _amazon_posting(job) if isinstance(job, dict) else None
+            if posting is not None:
+                found.setdefault(posting.external_job_id, posting)
+        offset += AMAZON_PAGE_SIZE
+        if len(jobs) < AMAZON_PAGE_SIZE or (total is not None and offset >= total):
+            break
+    return _ok(list(found.values()))
+
+
+PROVIDERS = (*_FETCHERS, "comeet", "workday", "eightfold", "amazon", "jsearch")
 
 
 def fetch_postings(
@@ -1392,6 +1525,11 @@ def fetch_postings(
         if opener is None:
             opener = _default_opener()
         return _fetch_eightfold(eightfold_token, opener, timeout, locations, keywords, sleep)
+    if provider == "amazon":
+        amazon_token = normalize_amazon_token(token)
+        if opener is None:
+            opener = _default_opener()
+        return _fetch_amazon(amazon_token, opener, timeout, sleep)
     build_url, extract_jobs, to_posting = _FETCHERS[provider]
     if opener is None:
         opener = _default_opener()
