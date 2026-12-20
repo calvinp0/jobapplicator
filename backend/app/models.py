@@ -433,6 +433,8 @@ class ApplicationEvent(Base):
     event_time: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_now)
     notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     source: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    # The status a user move replaced, so ``undo-move`` can put it back.
+    previous_status: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_now)
 
     application: Mapped[Application] = relationship(back_populates="events")

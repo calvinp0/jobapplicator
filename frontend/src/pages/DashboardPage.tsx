@@ -21,11 +21,11 @@ import {
   type JobStage,
 } from "../lib/workflow";
 import { buildJobView, type JobView } from "../lib/dashboardJobs";
-import { DashboardActiveJobs } from "../components/dashboard";
-import { stageBucket } from "../lib/applicationStages";
+import { DashboardActiveJobs, DashboardInsights } from "../components/dashboard";
+import { QUIET_AFTER_DAYS, stageBucket } from "../lib/applicationStages";
 import { summarizeStanding } from "../lib/dashboardSummary";
 
-const QUIET_AFTER_MS = 7 * 24 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** Today's date as the page title, like the head of a ledger page. */
 function todayTitle(now: Date = new Date()): string {
@@ -284,7 +284,11 @@ export function DashboardPage() {
     quiet: waitingApps.filter((a) => {
       const last =
         parseTimestamp(a.last_email_at) ?? parseTimestamp(a.submitted_at);
-      return last !== null && nowMs - last.getTime() > QUIET_AFTER_MS;
+      // Whole days, the same rule the board uses for "No news for N days".
+      return (
+        last !== null &&
+        Math.floor((nowMs - last.getTime()) / DAY_MS) > QUIET_AFTER_DAYS
+      );
     }).length,
     interviews: applications.filter((a) => a.timeline_stage === "interview")
       .length,
@@ -382,6 +386,8 @@ export function DashboardPage() {
           </p>
         )}
       </section>
+
+      <DashboardInsights />
 
       <DashboardActiveJobs views={activeJobViews} />
 

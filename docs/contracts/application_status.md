@@ -216,6 +216,59 @@ equals `last_email_link` when the list is non-empty.
 
 Error responses: `404 Not Found` when `application_id` does not exist.
 
+## Status Moves by the User
+
+The board and the application page move an application with one-step
+endpoints. Each is idempotent: moving to the current status returns the row
+unchanged and records no event.
+
+| Endpoint | New `status` | Event recorded |
+| --- | --- | --- |
+| `POST /applications/{id}/submit` | `submitted` (sets `submitted_at`) | `submitted` |
+| `POST /applications/{id}/mark-response` | `response_received` | `marked_response` |
+| `POST /applications/{id}/mark-interview` | `interview` | `marked_interview` |
+| `POST /applications/{id}/mark-offer` | `offer` | `marked_offer` |
+| `POST /applications/{id}/mark-rejected` | `rejected` | `marked_rejected` |
+| `POST /applications/{id}/mark-withdrawn` | `withdrawn` | `marked_withdrawn` |
+
+None of these sends anything to an employer (ADR-003): they record what the
+user did or heard elsewhere.
+
+Each `mark-*` event stores the status it replaced (`previous_status`).
+`POST /applications/{id}/undo-move` takes the last such move back: it
+restores `previous_status` and deletes the move's event, so the timeline and
+the insights read as if it never happened. It answers 409 unless that move
+is still the application's latest event and its status is unchanged. A
+submission is undone with `POST /jobs/{job_id}/unmark-applied` instead.
+
+## Insights
+
+`GET /applications/insights?days=N` (omit `days` for all time) returns the
+dashboard funnel and week-by-week counts, computed in
+`backend/app/application_insights.py`:
+
+```json
+{
+  "days": 30,
+  "funnel": {"sent": 7, "heard": 5, "interview": 2, "offer": 1,
+             "no_reply": 2, "rejected": 2, "withdrawn": 0},
+  "weeks": [{"week_start": "2026-12-14", "sent": 2, "heard": 1}]
+}
+```
+
+- Only applications with `submitted_at` set take part (an application
+  un-marked with `unmark-applied` drops out, even though its old
+  `submitted` event stays); `days` filters on when they were sent, for the
+  funnel and the weeks alike.
+- `heard`, `interview` and `offer` count the furthest stage an application
+  ever reached, from its status, its events and its classified emails. An
+  interview that ended in a rejection still counts as an interview.
+- A `confirmation` or `other` email is not a reply (neither changes the
+  status). A rejection is.
+- `weeks` covers the weeks the range touches (Monday starts, UTC); for all
+  time, from the week of the first sent application, between 4 and 52 weeks.
+  `heard` counts each application once, in the week of its first dated reply.
+
 ## Side Effects When an EmailLink Is Created
 
 Creating an `EmailLink` may transition `Application.status` and always

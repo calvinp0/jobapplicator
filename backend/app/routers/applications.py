@@ -4,10 +4,11 @@ import json
 from datetime import datetime, timezone
 from typing import Any, Iterable, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session, selectinload
 
+from ..application_insights import build_insights
 from ..db import get_db
 from ..models import (
     Application,
@@ -363,6 +364,24 @@ def list_applications(db: Session = Depends(get_db)) -> list[ApplicationRead]:
     return _dashboard_sort_key(reads)
 
 
+@router.get("/insights")
+def application_insights(
+    days: Optional[int] = Query(default=None, ge=1, le=3650),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Funnel and week-by-week counts for the dashboard.
+
+    ``days`` limits the funnel to applications sent in that many days; leave
+    it out for all time. See ``app/application_insights.py``.
+    """
+    rows = (
+        db.query(Application)
+        .options(selectinload(Application.events), selectinload(Application.email_links))
+        .all()
+    )
+    return build_insights(rows, days=days)
+
+
 @router.get("/{application_id}", response_model=ApplicationRead)
 def get_application(
     application_id: str, db: Session = Depends(get_db)
@@ -418,6 +437,7 @@ def _mark_status(
         return _build_application_read(app_obj, db)
 
     now = _utcnow()
+    previous_status = app_obj.status
     app_obj.status = new_status
     db.add(
         ApplicationEvent(
@@ -425,8 +445,52 @@ def _mark_status(
             event_type=event_type,
             event_time=now,
             source="user",
+            previous_status=previous_status,
         )
     )
+    db.commit()
+    db.refresh(app_obj)
+    return _build_application_read(app_obj, db)
+
+
+# The user moves ``undo-move`` can take back, and the status each one set.
+_UNDOABLE_MOVES = {
+    "marked_response": "response_received",
+    "marked_interview": "interview",
+    "marked_offer": "offer",
+    "marked_rejected": "rejected",
+    "marked_withdrawn": "withdrawn",
+}
+
+
+@router.post("/{application_id}/undo-move", response_model=ApplicationRead)
+def undo_move(application_id: str, db: Session = Depends(get_db)) -> ApplicationRead:
+    """Take back the last status move while nothing has happened since.
+
+    Puts back the status the move replaced and removes the move's event, so
+    the timeline and the insights read as if the move never happened.
+    """
+    app_obj = db.get(Application, application_id)
+    if app_obj is None:
+        raise HTTPException(status_code=404, detail="application not found")
+    last = (
+        db.query(ApplicationEvent)
+        .filter(ApplicationEvent.application_id == application_id)
+        .order_by(ApplicationEvent.event_time.desc(), ApplicationEvent.created_at.desc())
+        .first()
+    )
+    if (
+        last is None
+        or last.source != "user"
+        or last.previous_status is None
+        or _UNDOABLE_MOVES.get(last.event_type) != app_obj.status
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail="Something has happened since that move, so it can't be undone here. Change it on the application's page.",
+        )
+    app_obj.status = last.previous_status
+    db.delete(last)
     db.commit()
     db.refresh(app_obj)
     return _build_application_read(app_obj, db)
@@ -444,6 +508,29 @@ def mark_interview(
     application_id: str, db: Session = Depends(get_db)
 ) -> ApplicationRead:
     return _mark_status(db, application_id, "interview", "marked_interview")
+
+
+@router.post("/{application_id}/mark-response", response_model=ApplicationRead)
+def mark_response(
+    application_id: str, db: Session = Depends(get_db)
+) -> ApplicationRead:
+    """The company replied, but it is not yet an interview, offer or no."""
+    return _mark_status(db, application_id, "response_received", "marked_response")
+
+
+@router.post("/{application_id}/mark-offer", response_model=ApplicationRead)
+def mark_offer(
+    application_id: str, db: Session = Depends(get_db)
+) -> ApplicationRead:
+    return _mark_status(db, application_id, "offer", "marked_offer")
+
+
+@router.post("/{application_id}/mark-withdrawn", response_model=ApplicationRead)
+def mark_withdrawn(
+    application_id: str, db: Session = Depends(get_db)
+) -> ApplicationRead:
+    """The applicant pulled out."""
+    return _mark_status(db, application_id, "withdrawn", "marked_withdrawn")
 
 
 @router.post(

@@ -1,6 +1,12 @@
 import type { Application } from "../api";
 
 /**
+ * A sent application with no news for more than this many whole days is
+ * "quiet": the board suggests a follow-up and the dashboard counts it.
+ */
+export const QUIET_AFTER_DAYS = 7;
+
+/**
  * Pipeline buckets the sidebar counts and the Applications page filters by.
  *
  * Each bucket groups the server-computed ``timeline_stage`` values

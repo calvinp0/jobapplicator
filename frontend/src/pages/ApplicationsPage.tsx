@@ -36,6 +36,8 @@ import {
 import type { ApplicationMutationKey } from "../lib/applicationActions";
 import { ApplicationPipelineStatus } from "../components/applications/ApplicationPipelineStatus";
 import { ApplicationsRowActions } from "../components/applications/ApplicationsRowActions";
+import { ApplicationBoard } from "../components/applications/ApplicationBoard";
+import type { BoardMove } from "../lib/boardMoves";
 import {
   Button,
   EmptyState,
@@ -155,6 +157,10 @@ export function ApplicationsPage() {
   const [error, setError] = useState<string | null>(null);
   const [pendingActionId, setPendingActionId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [lastMove, setLastMove] = useState<{
+    before: Application;
+    move: BoardMove;
+  } | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [syncError, setSyncError] = useState<string | null>(null);
   const [syncResult, setSyncResult] =
@@ -168,6 +174,44 @@ export function ApplicationsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const stageParam = searchParams.get("stage");
   const stage = isStageBucketId(stageParam) ? stageParam : null;
+  const view = searchParams.get("view") === "board" ? "board" : "list";
+
+  function setView(next: "list" | "board") {
+    const params = new URLSearchParams(searchParams);
+    if (next === "board") {
+      params.set("view", "board");
+      // The board shows every stage at once.
+      params.delete("stage");
+    } else {
+      params.delete("view");
+    }
+    setSearchParams(params);
+  }
+
+  async function onBoardMove(app: Application, move: BoardMove) {
+    const ok = await runAction(app.id, move.run);
+    // Every move can be taken back from the bar this shows, so a slip of
+    // the mouse never needs a trip to the application's page.
+    setLastMove(ok ? { before: app, move } : null);
+  }
+
+  async function undoLastMove() {
+    if (!lastMove) return;
+    const { before, move } = lastMove;
+    setPendingActionId(before.id);
+    setActionError(null);
+    try {
+      await move.undo(before);
+      setApplications(await listApplications());
+      setLastMove(null);
+    } catch (err: unknown) {
+      setActionError(
+        err instanceof ApiError ? err.message : "Could not undo that move",
+      );
+    } finally {
+      setPendingActionId(null);
+    }
+  }
 
   // A stage link narrows the list on its own: drop any chip filter so the
   // rows always match the sidebar count the user clicked.
@@ -210,7 +254,7 @@ export function ApplicationsPage() {
   async function runAction(
     appId: string,
     action: (id: string) => Promise<Application>,
-  ) {
+  ): Promise<boolean> {
     setPendingActionId(appId);
     setActionError(null);
     try {
@@ -218,10 +262,12 @@ export function ApplicationsPage() {
       setApplications((prev) =>
         prev ? prev.map((a) => (a.id === updated.id ? updated : a)) : prev,
       );
+      return true;
     } catch (err: unknown) {
       const message =
         err instanceof ApiError ? err.message : "Failed to update application";
       setActionError(message);
+      return false;
     } finally {
       setPendingActionId(null);
     }
@@ -331,9 +377,29 @@ export function ApplicationsPage() {
       <PageHeader
         title="Applications"
         description="Track drafts, submissions, email evidence, and outcomes."
+        actions={
+          <div className="view-switch" role="group" aria-label="View">
+            <button
+              type="button"
+              className="view-switch-option"
+              aria-pressed={view === "list"}
+              onClick={() => setView("list")}
+            >
+              List
+            </button>
+            <button
+              type="button"
+              className="view-switch-option"
+              aria-pressed={view === "board"}
+              onClick={() => setView("board")}
+            >
+              Board
+            </button>
+          </div>
+        }
       />
 
-      {stage ? (
+      {stage && view === "list" ? (
         <p className="applications-stage-note" role="status">
           Showing{" "}
           <span className={`stage-dot stage-dot-${stage}`} aria-hidden="true" />{" "}
@@ -345,15 +411,21 @@ export function ApplicationsPage() {
       ) : null}
 
       <Toolbar aria-label="Applications toolbar">
-        <FilterChips
-          ariaLabel="Filter applications"
-          value={filter}
-          options={filterOptions}
-          onChange={(next) => {
-            setFilter(next);
-            if (stage) clearStage();
-          }}
-        />
+        {view === "list" ? (
+          <FilterChips
+            ariaLabel="Filter applications"
+            value={filter}
+            options={filterOptions}
+            onChange={(next) => {
+              setFilter(next);
+              if (stage) clearStage();
+            }}
+          />
+        ) : (
+          <p className="applications-toolbar-hint">
+            Drag a card to the stage it reached, or use its Move to menu.
+          </p>
+        )}
         <ToolbarGroup align="end">
           {gmailNotConfigured ? (
             <p
@@ -439,7 +511,50 @@ export function ApplicationsPage() {
         </p>
       ) : null}
 
-      {applications.length === 0 ? (
+      {view === "board" && lastMove ? (
+        <div className="board-undo" role="status">
+          <span>
+            Moved{" "}
+            <strong>
+              {jobsById.get(lastMove.before.job_id)?.title ?? "the application"}
+            </strong>{" "}
+            to {lastMove.move.label}.
+          </span>
+          <button
+            type="button"
+            className="link-button"
+            onClick={() => void undoLastMove()}
+            disabled={pendingActionId !== null}
+          >
+            Undo
+          </button>
+          <button
+            type="button"
+            className="board-undo-dismiss"
+            aria-label="Dismiss"
+            onClick={() => setLastMove(null)}
+          >
+            ×
+          </button>
+        </div>
+      ) : null}
+
+      {view === "board" ? (
+        <ApplicationBoard
+          applications={applications}
+          jobsById={jobsById}
+          pendingId={pendingActionId}
+          onMove={onBoardMove}
+          preparingCount={
+            jobs.filter(
+              (j) =>
+                !applications.some(
+                  (a) => a.job_id === j.id && a.submitted_at !== null,
+                ),
+            ).length
+          }
+        />
+      ) : applications.length === 0 ? (
         <EmptyState
           title="No applications yet."
           description="Create or generate a draft from a job to start tracking applications."

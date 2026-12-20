@@ -8,6 +8,9 @@ import type {
   ActivityResponse,
   ActivitySummary,
   Application,
+  ApplicationFunnel,
+  ApplicationInsights,
+  ApplicationInsightsWeek,
   ApplicationCreate,
   ApplicationEvent,
   ApplicationEventCreate,
@@ -102,6 +105,9 @@ export type {
   ActivityResponse,
   ActivitySummary,
   Application,
+  ApplicationFunnel,
+  ApplicationInsights,
+  ApplicationInsightsWeek,
   ApplicationCreate,
   ApplicationEvent,
   ApplicationEventCreate,
@@ -804,6 +810,18 @@ export function submitApplication(
   });
 }
 
+/**
+ * Take back the last status move (``mark-*``) while nothing has happened
+ * since. Answers 409 otherwise.
+ */
+export function undoApplicationMove(
+  applicationId: string,
+): Promise<Application> {
+  return apiRequest(`/applications/${applicationId}/undo-move`, {
+    method: "POST",
+  });
+}
+
 export function markApplicationRejected(
   applicationId: string,
 ): Promise<Application> {
@@ -824,6 +842,39 @@ export function listApplicationEvents(
   applicationId: string,
 ): Promise<ApplicationEvent[]> {
   return apiRequest(`/applications/${applicationId}/events`);
+}
+
+export function markApplicationResponse(
+  applicationId: string,
+): Promise<Application> {
+  return apiRequest(`/applications/${applicationId}/mark-response`, {
+    method: "POST",
+  });
+}
+
+export function markApplicationOffer(
+  applicationId: string,
+): Promise<Application> {
+  return apiRequest(`/applications/${applicationId}/mark-offer`, {
+    method: "POST",
+  });
+}
+
+export function markApplicationWithdrawn(
+  applicationId: string,
+): Promise<Application> {
+  return apiRequest(`/applications/${applicationId}/mark-withdrawn`, {
+    method: "POST",
+  });
+}
+
+/** Dashboard funnel and weekly counts; leave ``days`` out for all time. */
+export function getApplicationInsights(
+  days?: number,
+): Promise<ApplicationInsights> {
+  return apiRequest(
+    days === undefined ? "/applications/insights" : `/applications/insights?days=${days}`,
+  );
 }
 
 export function createApplicationEvent(

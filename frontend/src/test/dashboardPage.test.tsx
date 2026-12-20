@@ -33,6 +33,12 @@ vi.mock("../api", () => ({
   listApplications: listApplicationsMock,
   listRuns: listRunsMock,
   listResumeVersions: listResumeVersionsMock,
+  getApplicationInsights: () =>
+    Promise.resolve({
+      days: 30,
+      funnel: { sent: 0, heard: 0, interview: 0, offer: 0, no_reply: 0, rejected: 0, withdrawn: 0 },
+      weeks: [],
+    }),
   ApiError: ApiErrorMock,
 }));
 

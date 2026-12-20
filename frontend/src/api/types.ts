@@ -1260,3 +1260,26 @@ export interface DiscoveryRun {
   source_results: DiscoverySourceResult[];
   totals: DiscoveryRunTotals;
 }
+
+// GET /applications/insights (docs/contracts/application_status.md#insights).
+export interface ApplicationFunnel {
+  sent: number;
+  heard: number;
+  interview: number;
+  offer: number;
+  no_reply: number;
+  rejected: number;
+  withdrawn: number;
+}
+
+export interface ApplicationInsightsWeek {
+  week_start: string;
+  sent: number;
+  heard: number;
+}
+
+export interface ApplicationInsights {
+  days: number | null;
+  funnel: ApplicationFunnel;
+  weeks: ApplicationInsightsWeek[];
+}

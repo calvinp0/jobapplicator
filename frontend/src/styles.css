@@ -50,6 +50,10 @@
   --stage-offer: #3f8a4f;
   --stage-closed: #a46a6f;
 
+  /* Chart series (validated: dataviz validate_palette.js, light on --sheet) */
+  --series-sent: #3d6db5;
+  --series-heard: #c0791c;
+
   /* Buttons */
   --btn-bg: var(--ink);
   --btn-bg-hover: #000000;
@@ -175,6 +179,9 @@
   --stage-interview: #d6a24a;
   --stage-offer: #6bb07b;
   --stage-closed: #c48a8f;
+
+  --series-sent: #6f9ad8;
+  --series-heard: #c98d38;
 
   --btn-bg: #e4e8e2;
   --btn-bg-hover: #ffffff;
@@ -5962,4 +5969,497 @@ h3 .status-badge {
   align-items: center;
   flex-wrap: wrap;
   gap: var(--space-2);
+}
+
+/* =============================================================
+ * Applications board
+ * ============================================================= */
+
+.view-switch {
+  display: inline-flex;
+  padding: 2px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-md);
+  background: var(--sheet-sunk);
+}
+
+.view-switch-option {
+  border: 0;
+  background: transparent;
+  color: var(--graphite);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  padding: 5px 14px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.view-switch-option[aria-pressed="true"] {
+  background: var(--sheet);
+  color: var(--ink);
+  box-shadow: 0 0 0 1px var(--rule);
+}
+
+.view-switch-option:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.board {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(168px, 1fr));
+  gap: var(--space-3);
+  overflow-x: auto;
+  padding-bottom: var(--space-3);
+  align-items: start;
+}
+
+.board-column {
+  background: var(--sheet-sunk);
+  border: 1px solid var(--rule-soft);
+  border-radius: var(--radius-md);
+  padding: var(--space-3) var(--space-2) var(--space-2);
+  min-height: 220px;
+  transition: border-color 120ms ease, background 120ms ease;
+}
+
+.board-column-droppable {
+  border-style: dashed;
+  border-color: var(--rule-strong);
+}
+
+.board-column-over {
+  border-color: var(--ink);
+  background: var(--highlight-soft);
+}
+
+.board-column-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 var(--space-2) var(--space-2);
+}
+
+.board-column-title {
+  margin: 0;
+  flex: 1;
+  font-family: var(--font-body);
+  font-size: 13px;
+  font-weight: 600;
+  font-variation-settings: normal;
+  letter-spacing: 0;
+  word-spacing: normal;
+}
+
+.board-column-count {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--graphite);
+}
+
+.board-cards {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.board-card {
+  background: var(--sheet);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-md);
+  padding: var(--space-3);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.board-card[draggable="true"] {
+  cursor: grab;
+}
+
+.board-card-dragging {
+  opacity: 0.45;
+}
+
+.board-card[aria-busy="true"] {
+  opacity: 0.6;
+}
+
+.board-card-title {
+  font-weight: 600;
+  font-size: 13.5px;
+  line-height: 1.3;
+  color: var(--ink);
+}
+
+.board-card-company {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--graphite);
+}
+
+.board-card-age {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--graphite);
+}
+
+.board-card-quiet {
+  align-self: flex-start;
+  color: var(--mark-fg);
+  background: var(--mark-bg);
+  padding: 0 5px;
+  border-radius: 2px 6px 3px 5px;
+  font-weight: 500;
+}
+
+.board-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: var(--space-2);
+}
+
+.board-card-actions .ui-button {
+  flex: 1;
+}
+
+.board-card-move {
+  font-size: 12px;
+  padding: 4px 6px;
+  max-width: 96px;
+}
+
+.board-column-empty {
+  margin: var(--space-2);
+  font-size: 12.5px;
+  color: var(--graphite);
+}
+
+/* =============================================================
+ * Dashboard insights: funnel + week by week
+ * ============================================================= */
+
+.insights-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  margin-bottom: var(--space-3);
+}
+
+.insights-head h3 {
+  margin: 0;
+}
+
+.insights-body {
+  display: grid;
+  grid-template-columns: minmax(280px, 1fr) minmax(320px, 1.4fr);
+  gap: 0;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-md);
+  background: var(--sheet);
+  transition: opacity 150ms ease;
+}
+
+.insights-loading {
+  opacity: 0.55;
+}
+
+.insights-panel {
+  padding: var(--space-5);
+  min-width: 0;
+}
+
+.insights-panel + .insights-panel {
+  border-left: 1px solid var(--rule);
+}
+
+@media (max-width: 900px) {
+  .insights-body {
+    grid-template-columns: 1fr;
+  }
+  .insights-panel + .insights-panel {
+    border-left: 0;
+    border-top: 1px solid var(--rule);
+  }
+}
+
+.insights-panel-title {
+  margin: 0 0 var(--space-4);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--graphite);
+}
+
+.insights-note {
+  margin: var(--space-4) 0 0;
+  font-size: 12.5px;
+  color: var(--graphite);
+}
+
+.funnel {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.funnel-row {
+  display: grid;
+  grid-template-columns: 84px 1fr;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.funnel-label {
+  font-size: 13px;
+  color: var(--ink-soft);
+}
+
+.funnel-track {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.funnel-bar {
+  display: block;
+  height: 18px;
+  min-width: 2px;
+  background: var(--teal);
+  border-radius: 0 4px 4px 0;
+}
+
+.funnel-value {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+
+.week-chart {
+  margin: 0;
+}
+
+.week-chart-legend {
+  display: flex;
+  gap: var(--space-4);
+  font-size: 12px;
+  color: var(--graphite);
+  margin-bottom: var(--space-3);
+}
+
+.week-key {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  vertical-align: -1px;
+}
+
+.week-key-sent {
+  background: var(--series-sent);
+}
+
+.week-key-heard {
+  background: var(--series-heard);
+}
+
+.week-chart-plot {
+  display: grid;
+  grid-template-columns: 24px 1fr;
+  gap: 6px;
+}
+
+.week-chart-axis {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  line-height: 12px;
+  color: var(--graphite);
+  text-align: right;
+  /* 150px of bars plus one label height, pulled up half a label, centres
+     each tick label on its gridline. */
+  height: 162px;
+  margin-top: -6px;
+}
+
+.week-chart-area {
+  position: relative;
+}
+
+/* Same height as .week-bars so a tick's % lands on the bar scale. */
+.week-chart-gridlayer {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 150px;
+  pointer-events: none;
+}
+
+.week-chart-grid {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: var(--rule-soft);
+  pointer-events: none;
+}
+
+.week-chart-weeks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  align-items: stretch;
+  position: relative;
+}
+
+.week {
+  flex: 1;
+  min-width: 0;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  outline: none;
+}
+
+.week-bars {
+  height: 150px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 2px;
+  border-radius: 4px 4px 0 0;
+}
+
+.week-hover .week-bars,
+.week:focus-visible .week-bars {
+  background: var(--sidebar-hover);
+}
+
+.week:focus-visible .week-bars {
+  box-shadow: var(--focus-ring);
+}
+
+.week-bar {
+  width: min(12px, 40%);
+  border-radius: 4px 4px 0 0;
+}
+
+.week-bar-sent {
+  background: var(--series-sent);
+}
+
+.week-bar-heard {
+  background: var(--series-heard);
+}
+
+.week-label {
+  height: 18px;
+  margin-top: 4px;
+  font-size: 10.5px;
+  color: var(--graphite);
+  text-align: center;
+  white-space: nowrap;
+}
+
+.week-tooltip {
+  position: absolute;
+  bottom: calc(100% - 20px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  background: var(--sheet);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-float);
+  font-size: 12px;
+  color: var(--graphite);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.week-tooltip strong {
+  color: var(--ink);
+  font-family: var(--font-mono);
+}
+
+.week-tooltip .week-key {
+  width: 10px;
+  height: 2px;
+  vertical-align: 3px;
+}
+
+.week-tooltip-title {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.insights-table {
+  margin-top: var(--space-3);
+  font-size: 12.5px;
+}
+
+.insights-table summary {
+  cursor: pointer;
+  color: var(--accent-strong);
+}
+
+.insights-table table {
+  margin-top: var(--space-2);
+  border-collapse: collapse;
+}
+
+.insights-table th,
+.insights-table td {
+  padding: 3px 12px 3px 0;
+  text-align: left;
+  font-weight: 400;
+}
+
+.insights-table td {
+  font-family: var(--font-mono);
+}
+
+.board-undo {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+  padding: 8px 12px;
+  border: 1px solid var(--rule);
+  border-left: 3px solid var(--teal);
+  border-radius: var(--radius-sm);
+  background: var(--sheet);
+  font-size: 13px;
+  color: var(--ink-soft);
+}
+
+.board-undo-dismiss {
+  margin-left: auto;
+  border: 0;
+  background: none;
+  color: var(--graphite);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 2px 6px;
 }

@@ -106,6 +106,20 @@ def ensure_runtime_columns() -> None:
                         "ADD COLUMN email_search_state VARCHAR(32)"
                     )
                 )
+    if "application_events" in table_names:
+        existing_event_cols = {
+            col["name"] for col in inspector.get_columns("application_events")
+        }
+        # The status a board move replaced, for undo. Nullable: older events
+        # simply cannot be undone.
+        if "previous_status" not in existing_event_cols:
+            with engine.begin() as conn:
+                conn.execute(
+                    text(
+                        "ALTER TABLE application_events "
+                        "ADD COLUMN previous_status VARCHAR(32)"
+                    )
+                )
     if "discovery_sources" in table_names:
         existing_source_cols = {
             col["name"] for col in inspector.get_columns("discovery_sources")
