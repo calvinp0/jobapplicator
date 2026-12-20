@@ -50,6 +50,9 @@ import {
 } from "./RunDetailPage";
 import {
   JobFitCard,
+  WritingBriefFields,
+  briefPayload,
+  useWritingBrief,
   WORK_POLL_INTERVAL_MS,
   fitView,
   isSkipWarning,
@@ -331,6 +334,7 @@ export function JobDetailPage() {
   const [generateError, setGenerateError] = useState<string | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
+  const [writingBrief, setWritingBrief] = useWritingBrief(jobId);
   const [isImporting, setIsImporting] = useState(false);
   const [nowTick, setNowTick] = useState(() => Date.now());
   const trackedRunIdRef = useRef<string | null>(null);
@@ -458,6 +462,8 @@ export function JobDetailPage() {
       ) {
         payload.llm_provider = selectedProviderId;
       }
+      const brief = briefPayload(writingBrief);
+      if (brief) payload.writing_brief = brief;
       const run = await createRun(payload);
       try {
         // The server runs the tailoring and imports the draft; this page only
@@ -1112,6 +1118,11 @@ export function JobDetailPage() {
                 a draft.
               </p>
             ) : null}
+            <WritingBriefFields
+              brief={writingBrief}
+              onChange={setWritingBrief}
+              disabled={isGenerating || latestRunInProgress}
+            />
             <div className="tailoring-method-actions">
               <button
                 type="button"

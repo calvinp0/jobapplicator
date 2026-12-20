@@ -37,6 +37,7 @@ from ..models import ClaudeRun, EvidenceBank, Job, JobCapture, MasterResume
 from ..run_directory import (
     EvidenceSourceInput,
     RunDirectoryError,
+    WritingBriefInput,
     create_run_directory,
     default_candidate_context_root,
     default_runs_root,
@@ -268,6 +269,11 @@ def create_run(payload: ClaudeRunCreate, db: Session = Depends(get_db)) -> Claud
             llm_provider=provider_id,
             master_resume_docx_path=master_resume_docx_path,
             evidence_sources=resolved_evidence_sources,
+            writing_brief=(
+                WritingBriefInput(**payload.writing_brief.model_dump())
+                if payload.writing_brief is not None
+                else None
+            ),
         )
     except RunDirectoryError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

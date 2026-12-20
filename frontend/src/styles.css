@@ -5995,7 +5995,8 @@ h3 .status-badge {
   cursor: pointer;
 }
 
-.view-switch-option[aria-pressed="true"] {
+.view-switch-option[aria-pressed="true"],
+.view-switch-option[aria-checked="true"] {
   background: var(--sheet);
   color: var(--ink);
   box-shadow: 0 0 0 1px var(--rule);
@@ -6462,4 +6463,271 @@ h3 .status-badge {
   line-height: 1;
   cursor: pointer;
   padding: 2px 6px;
+}
+
+/* =============================================================
+ * Job workspace: requirement checklist + before-writing brief
+ * ============================================================= */
+
+.fit-checklist-tally {
+  margin: 0 0 var(--space-2);
+  font-size: 12.5px;
+  color: var(--graphite);
+  font-family: var(--font-mono);
+}
+
+.fit-checklist {
+  list-style: none;
+  margin: 0 0 var(--space-3);
+  padding: 0;
+  border-top: 1px solid var(--rule-soft);
+}
+
+.fit-check {
+  display: grid;
+  grid-template-columns: 44px 1fr;
+  gap: var(--space-3);
+  align-items: baseline;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--rule-soft);
+}
+
+.fit-check-mark {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.fit-check-met .fit-check-mark {
+  color: var(--teal);
+}
+
+.fit-check-gap .fit-check-mark {
+  background: var(--mark-bg);
+  color: var(--mark-fg);
+  padding: 0 4px;
+  border-radius: 2px;
+  justify-self: start;
+}
+
+.fit-check-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.fit-check-text {
+  color: var(--ink);
+  font-size: 13.5px;
+}
+
+.fit-check-skill {
+  color: var(--graphite);
+  font-size: 12px;
+}
+
+.writing-brief {
+  margin: var(--space-4) 0;
+  padding: var(--space-4);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-md);
+  background: var(--sheet);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.writing-brief legend {
+  padding: 0 6px;
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.writing-brief-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+
+.writing-brief-label {
+  min-width: 72px;
+  font-size: 13px;
+  color: var(--ink-soft);
+}
+
+.writing-brief-hint {
+  font-size: 12px;
+  color: var(--graphite);
+  margin: 0;
+}
+
+.writing-brief-language {
+  width: 180px;
+}
+
+.writing-brief-notes {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.writing-brief-notes textarea {
+  width: 100%;
+  resize: vertical;
+  font: inherit;
+}
+
+/* =============================================================
+ * Refine chat (draft page)
+ * ============================================================= */
+
+.refine-chat {
+  margin: var(--space-5) 0;
+  padding: var(--space-5);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-md);
+  background: var(--sheet);
+  max-width: 760px;
+}
+
+.refine-chat h3 {
+  margin: 0 0 var(--space-3);
+}
+
+.refine-empty {
+  margin: 0 0 var(--space-3);
+  color: var(--graphite);
+  font-size: 13.5px;
+}
+
+.refine-thread {
+  list-style: none;
+  margin: 0 0 var(--space-4);
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.refine-turn {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.refine-ask {
+  align-self: flex-end;
+  max-width: 85%;
+  padding: 8px 12px;
+  border-radius: 10px 10px 2px 10px;
+  background: var(--paper);
+  border: 1px solid var(--rule-soft);
+}
+
+.refine-meta {
+  margin: 0 0 2px;
+  font-size: 11.5px;
+  color: var(--graphite);
+}
+
+.refine-text {
+  margin: 0;
+  white-space: pre-wrap;
+  color: var(--ink);
+  font-size: 13.5px;
+}
+
+.refine-reply {
+  align-self: flex-start;
+  max-width: 85%;
+  padding: 6px 12px;
+  border-left: 2px solid var(--teal);
+  font-size: 13.5px;
+  color: var(--ink-soft);
+}
+
+.refine-reply p {
+  margin: 0;
+}
+
+.refine-reply-failed {
+  border-left-color: var(--stage-closed);
+}
+
+.refine-reply-writing .tailoring-spinner {
+  display: inline-block;
+  vertical-align: -2px;
+}
+
+.refine-here {
+  color: var(--graphite);
+}
+
+.refine-composer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border-top: 1px solid var(--rule-soft);
+  padding-top: var(--space-4);
+}
+
+.refine-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.refine-composer textarea {
+  width: 100%;
+  resize: vertical;
+  font: inherit;
+}
+
+.refine-composer-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+
+.refine-asks {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.refine-ask-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  font-size: 12.5px;
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+
+.refine-ask-chip:has(input:checked) {
+  background: var(--mark-bg);
+  color: var(--mark-fg);
+  border-color: transparent;
+}
+
+.refine-ask-chip input {
+  margin: 0;
+}
+
+.refine-hint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--graphite);
 }

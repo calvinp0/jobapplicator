@@ -33,7 +33,7 @@ afterEach(() => {
 });
 
 describe("JobFitCard content", () => {
-  it("shows score, reasons and tagged matched and missing requirements", () => {
+  it("shows score, reasons and a requirement checklist", () => {
     setup(scoredJob());
     expect(
       screen.getByRole("heading", { level: 4, name: "Job fit" }),
@@ -44,20 +44,23 @@ describe("JobFitCard content", () => {
     ).toBeInTheDocument();
     expect(screen.getByText("Seniority lines up.")).toBeInTheDocument();
 
-    const matched = screen.getByRole("list", { name: "Matched requirements" });
-    const matchedItems = within(matched).getAllByRole("listitem");
-    expect(matchedItems).toHaveLength(2);
-    expect(matchedItems[0]).toHaveTextContent("5 years of Python");
-    expect(matchedItems[0]).toHaveTextContent("Required");
-    expect(matchedItems[1]).toHaveTextContent("Preferred");
-
-    // Required items come before preferred ones.
-    const missing = screen.getByRole("list", { name: "Missing requirements" });
-    const missingItems = within(missing).getAllByRole("listitem");
-    expect(missingItems[0]).toHaveTextContent("Security clearance");
-    expect(missingItems[0]).toHaveTextContent("Required");
-    expect(missingItems[1]).toHaveTextContent("Experience with Rust");
-    expect(missingItems[1]).toHaveTextContent("Preferred");
+    // One checklist, grouped by importance, gaps first inside a group.
+    expect(
+      screen.getByText("1 of 2 required met · 1 of 2 preferred met"),
+    ).toBeInTheDocument();
+    const required = within(
+      screen.getByRole("list", { name: "Required requirements" }),
+    ).getAllByRole("listitem");
+    expect(required[0]).toHaveTextContent("Gap");
+    expect(required[0]).toHaveTextContent("Security clearance");
+    expect(required[1]).toHaveTextContent("Met");
+    expect(required[1]).toHaveTextContent("5 years of Python");
+    const preferred = within(
+      screen.getByRole("list", { name: "Preferred requirements" }),
+    ).getAllByRole("listitem");
+    expect(preferred[0]).toHaveTextContent("Experience with Rust");
+    expect(preferred[0]).toHaveTextContent("Gap");
+    expect(preferred[1]).toHaveTextContent("Met");
 
     expect(screen.queryByText(/dealbreaker/i)).toBeNull();
     expect(
@@ -74,6 +77,7 @@ describe("JobFitCard content", () => {
       }),
     );
     expect(screen.getAllByText("None listed").length).toBeGreaterThanOrEqual(2);
+    expect(screen.queryByRole("list", { name: /requirements$/ })).toBeNull();
   });
 
   it("makes a dealbreaker-forced skip prominent and names the model verdict", () => {

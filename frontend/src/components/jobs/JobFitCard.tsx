@@ -7,7 +7,6 @@ import {
   fitView,
   formatScoredAt,
   importanceLabel,
-  requirementsByImportance,
   verdictLabel,
 } from "./fitModel";
 import { useScoreFit } from "./useScoreFit";
@@ -20,34 +19,66 @@ interface JobFitCardProps {
   onBusy?: (job: Job) => void;
 }
 
-function RequirementList({
-  title,
-  items,
-}: {
-  title: string;
-  items: FitRequirement[];
-}) {
+type ChecklistItem = FitRequirement & { met: boolean };
+
+/**
+ * Every requirement the posting asks for, met or not, in one checklist:
+ * required ones first, each marked Met or Gap in words (never colour alone).
+ */
+function RequirementChecklist({ fit }: { fit: JobFit }) {
   const headingId = useId();
+  const items: ChecklistItem[] = [
+    ...fit.matched_requirements.map((r) => ({ ...r, met: true })),
+    ...fit.missing_requirements.map((r) => ({ ...r, met: false })),
+  ];
+  const groups = [
+    { key: "required", label: "Required", items: items.filter((i) => i.importance === "required") },
+    { key: "preferred", label: "Preferred", items: items.filter((i) => i.importance !== "required") },
+  ];
+  const tally = groups
+    .filter((g) => g.items.length > 0)
+    .map((g) => `${g.items.filter((i) => i.met).length} of ${g.items.length} ${g.label.toLowerCase()} met`)
+    .join(" · ");
+
   return (
     <div className="fit-card-section">
       <h5 id={headingId} className="fit-card-subheading">
-        {title}
+        Requirements
       </h5>
       {items.length === 0 ? (
         <p className="muted fit-card-none">None listed</p>
       ) : (
-        <ul aria-labelledby={headingId} className="fit-card-list">
-          {requirementsByImportance(items).map((item, index) => (
-            <li key={`${item.requirement}-${index}`}>
-              <span>
-                {item.requirement} · {item.skill}
-              </span>{" "}
-              <span className="fit-tag">
-                {importanceLabel(item.importance)}
-              </span>
-            </li>
-          ))}
-        </ul>
+        <>
+          <p className="fit-checklist-tally">{tally}</p>
+          {groups.map((group) =>
+            group.items.length === 0 ? null : (
+              <ul
+                key={group.key}
+                aria-label={`${group.label} requirements`}
+                className="fit-checklist"
+              >
+                {/* Gaps first inside a group: they are what to plan for. */}
+                {[...group.items.filter((i) => !i.met), ...group.items.filter((i) => i.met)].map(
+                  (item, index) => (
+                    <li
+                      key={`${item.requirement}-${index}`}
+                      className={item.met ? "fit-check fit-check-met" : "fit-check fit-check-gap"}
+                    >
+                      <span className="fit-check-mark">{item.met ? "Met" : "Gap"}</span>
+                      <span className="fit-check-body">
+                        <span className="fit-check-text">{item.requirement}</span>
+                        <span className="fit-check-skill">
+                          {item.met ? "Shown by " : "Needs "}
+                          {item.skill} · {importanceLabel(item.importance)}
+                        </span>
+                      </span>
+                    </li>
+                  ),
+                )}
+              </ul>
+            ),
+          )}
+        </>
       )}
     </div>
   );
@@ -152,14 +183,7 @@ export function JobFitCard({ job, onScored, onBusy }: JobFitCardProps) {
         <>
           <Dealbreakers fit={view.fit} />
           <Reasons reasons={view.fit.reasons} />
-          <RequirementList
-            title="Matched requirements"
-            items={view.fit.matched_requirements}
-          />
-          <RequirementList
-            title="Missing requirements"
-            items={view.fit.missing_requirements}
-          />
+          <RequirementChecklist fit={view.fit} />
         </>
       ) : null}
 

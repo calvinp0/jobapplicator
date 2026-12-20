@@ -15,6 +15,7 @@ runs/<run_id>/
 │   ├── resume_dos_and_donts.md
 │   ├── tailoring_prompt.md
 │   ├── prompt_snapshot.md        # verbatim snapshot of the effective runtime prompt
+│   ├── writing_brief.md          # only when the user set a tone, language or notes
 │   ├── revision_feedback.md      # only present on follow-up runs
 │   ├── current_tailored_resume.md    # prior draft to revise (follow-up runs)
 │   ├── current_tailored_resume.json  # optional structured prior draft (follow-up runs)
@@ -379,6 +380,15 @@ stable `Local LLM attempted but fell back: <reason>` line (noting *degraded* or
 glance that the deterministic artifacts came from a local attempt that
 degraded, not from a run that never tried the local provider.
 
+### `writing_brief.md`
+
+The job page's "Before writing" step: an optional tone (`plain`, `warm` or
+`formal`), a language, and free-text notes, sent as `writing_brief` on
+`POST /runs`. Staged only when at least one is set, and counted in the input
+hash. It steers wording, emphasis and language; it is never evidence
+(ADR-004), and where it disagrees with `tailoring_preferences.md` the brief
+wins because it was written for this job.
+
 ### `revision_feedback.md`
 
 User-authored feedback on a prior tailored draft, used to drive a follow-up tailoring run.
@@ -554,6 +564,7 @@ input/skills_inventory.md
 input/tailoring_preferences.md
 input/resume_dos_and_donts.md
 input/tailoring_prompt.md
+input/writing_brief.md
 input/revision_feedback.md
 input/current_tailored_resume.md
 input/current_tailored_resume.json

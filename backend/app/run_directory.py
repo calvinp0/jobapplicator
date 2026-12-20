@@ -55,6 +55,14 @@ RUNTIME_PROMPT_FILENAME = "resume_tailoring.md"
 REVISION_RUNTIME_PROMPT_FILENAME = "resume_revision.md"
 PROMPT_SNAPSHOT_FILENAME = "prompt_snapshot.md"
 REVISION_FEEDBACK_FILENAME = "revision_feedback.md"
+WRITING_BRIEF_FILENAME = "writing_brief.md"
+
+# Tones the "before writing" step offers, and what each asks of the model.
+WRITING_TONES = {
+    "plain": "Plain and direct: short sentences, concrete verbs, no flourish.",
+    "warm": "Warm and personable, still factual: first-person energy where the format allows.",
+    "formal": "Formal and measured: complete sentences, conservative word choice.",
+}
 CURRENT_TAILORED_RESUME_MD_FILENAME = "current_tailored_resume.md"
 CURRENT_TAILORED_RESUME_JSON_FILENAME = "current_tailored_resume.json"
 CURRENT_TAILORED_RESUME_DOCX_FILENAME = "current_tailored_resume.docx"
@@ -151,6 +159,40 @@ class RevisionFeedbackInput:
     additional_evidence_source_ids: Optional[list[str]] = field(default=None)
 
 
+@dataclass(frozen=True)
+class WritingBriefInput:
+    """What the user asked for before a first draft: tone, language, notes.
+
+    Staged as ``input/writing_brief.md``. It steers wording and emphasis
+    only; it is never a source of facts (ADR-004).
+    """
+
+    tone: Optional[str] = None
+    language: Optional[str] = None
+    notes: Optional[str] = None
+
+    def is_empty(self) -> bool:
+        return not (self.tone or (self.language or "").strip() or (self.notes or "").strip())
+
+
+def render_writing_brief(brief: WritingBriefInput) -> str:
+    lines = [
+        "# Writing brief",
+        "",
+        "The candidate set these before this draft. They steer wording,",
+        "emphasis and language only. Nothing here is evidence: a claim still",
+        "needs support in the candidate inputs.",
+        "",
+    ]
+    if brief.tone:
+        lines += [f"- **Tone:** {brief.tone}. {WRITING_TONES.get(brief.tone, '')}".rstrip()]
+    if brief.language and brief.language.strip():
+        lines += [f"- **Language:** write the resume in {brief.language.strip()}."]
+    if brief.notes and brief.notes.strip():
+        lines += ["", "## Notes from the candidate", "", brief.notes.strip()]
+    return "\n".join(lines) + "\n"
+
+
 class RunDirectoryError(ValueError):
     """Raised when a run directory cannot be created from the provided inputs."""
 
@@ -238,6 +280,7 @@ def create_run_directory(
     current_tailored_resume_markdown: Optional[str] = None,
     current_tailored_resume_json: Optional[str] = None,
     current_tailored_resume_docx_path: Optional[Path] = None,
+    writing_brief: Optional[WritingBriefInput] = None,
 ) -> RunDirectoryInfo:
     """Create a Claude Code run directory for the given inputs.
 
@@ -345,6 +388,9 @@ def create_run_directory(
             input_dir / REVISION_FEEDBACK_FILENAME,
             _render_revision_feedback(revision_feedback),
         )
+
+    if writing_brief is not None and not writing_brief.is_empty():
+        _write_text(input_dir / WRITING_BRIEF_FILENAME, render_writing_brief(writing_brief))
 
     if current_tailored_resume_markdown is not None:
         _write_text(

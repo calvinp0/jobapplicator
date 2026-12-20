@@ -387,6 +387,12 @@ export interface CreateRunPayload {
   evidence_bank_id?: string | null;
   evidence_source_ids?: string[];
   llm_provider?: string;
+  /** "Before writing": tone, language and notes for this draft. */
+  writing_brief?: {
+    tone?: "plain" | "warm" | "formal";
+    language?: string;
+    notes?: string;
+  };
 }
 
 export function createRun(payload: CreateRunPayload): Promise<ClaudeRun> {

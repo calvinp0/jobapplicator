@@ -461,8 +461,19 @@ class FileOpenRequest(BaseModel):
 
 # ---- ClaudeRun ----
 
+class WritingBrief(BaseModel):
+    """The "before writing" step: how the first draft should read."""
+
+    tone: Optional[Literal["plain", "warm", "formal"]] = None
+    language: Optional[str] = Field(default=None, max_length=40)
+    notes: Optional[str] = Field(default=None, max_length=2000)
+
+
 class ClaudeRunCreate(BaseModel):
     job_id: str
+    # Optional tone, language and notes for this draft. Staged as
+    # ``input/writing_brief.md``; never a source of facts (ADR-004).
+    writing_brief: Optional[WritingBrief] = None
     # Omitted: the run uses the defaults of ``app.tailoring_defaults`` — the
     # resume content file and, unless evidence is named here, every evidence
     # file.

@@ -54,6 +54,8 @@ vi.mock("../api", () => ({
   ),
   listMasterResumes: listMasterResumesMock,
   listEvidenceSources: listEvidenceSourcesMock,
+  listRevisionFeedbacks: vi.fn(() => Promise.resolve([])),
+  listResumeVersions: vi.fn(() => Promise.resolve([])),
   ApiError: ApiErrorMock,
 }));
 
@@ -360,7 +362,7 @@ describe("ResumeVersionDetailPage", () => {
     expect(openResumeVersionFileMock).toHaveBeenCalledTimes(1);
   });
 
-  it("submits revision feedback and navigates to the follow-up run", async () => {
+  it("sends a refine request and shows it in the thread without leaving the page", async () => {
     const user = userEvent.setup();
     getResumeVersionMock.mockResolvedValue({ ...pendingVersion });
     submitRevisionFeedbackMock.mockResolvedValue({
@@ -375,22 +377,12 @@ describe("ResumeVersionDetailPage", () => {
 
     renderVersion("version-1");
 
-    const requestBtn = await screen.findByRole("button", {
-      name: /^request revisions$/i,
-    });
-
-    // The form is not visible until the action is invoked.
-    expect(
-      screen.queryByRole("textbox", { name: /what should change/i }),
-    ).toBeNull();
-
-    await user.click(requestBtn);
-
-    const textarea = screen.getByRole("textbox", {
+    // The composer is always there on a draft still being refined.
+    const textarea = await screen.findByRole("textbox", {
       name: /what should change/i,
     });
     const submitBtn = screen.getByRole("button", {
-      name: /^submit revision request$/i,
+      name: /^send$/i,
     });
 
     // Submit is disabled until the required field has content.
@@ -410,9 +402,13 @@ describe("ResumeVersionDetailPage", () => {
       }),
     );
 
-    await waitFor(() =>
-      expect(screen.getByText(/run detail stub/i)).toBeInTheDocument(),
-    );
+    // The request joins the thread and the page stays put while the new
+    // draft is written.
+    const thread = await screen.findByRole("list", { name: "Refine conversation" });
+    expect(thread).toHaveTextContent("Please shorten the intro.");
+    expect(thread).toHaveTextContent("Writing a revised draft…");
+    expect(screen.queryByText(/run detail stub/i)).toBeNull();
+    expect(textarea).toHaveValue("");
   });
 
   it("omits structured_flags when no checkbox is ticked", async () => {
@@ -430,18 +426,14 @@ describe("ResumeVersionDetailPage", () => {
 
     renderVersion("version-1");
 
-    const requestBtn = await screen.findByRole("button", {
-      name: /^request revisions$/i,
-    });
-    await user.click(requestBtn);
 
     await user.type(
-      screen.getByRole("textbox", { name: /what should change/i }),
+      await screen.findByRole("textbox", { name: /what should change/i }),
       "Tighten the bullets.",
     );
 
     await user.click(
-      screen.getByRole("button", { name: /^submit revision request$/i }),
+      screen.getByRole("button", { name: /^send$/i }),
     );
 
     await waitFor(() => expect(submitRevisionFeedbackMock).toHaveBeenCalled());
@@ -463,18 +455,14 @@ describe("ResumeVersionDetailPage", () => {
 
     renderVersion("version-1");
 
-    const requestBtn = await screen.findByRole("button", {
-      name: /^request revisions$/i,
-    });
-    await user.click(requestBtn);
 
     await user.type(
-      screen.getByRole("textbox", { name: /what should change/i }),
+      await screen.findByRole("textbox", { name: /what should change/i }),
       "Something",
     );
 
     await user.click(
-      screen.getByRole("button", { name: /^submit revision request$/i }),
+      screen.getByRole("button", { name: /^send$/i }),
     );
 
     await waitFor(() =>
@@ -486,16 +474,12 @@ describe("ResumeVersionDetailPage", () => {
   });
 
   it("tells the operator the draft is generated on the server and they can leave", async () => {
-    const user = userEvent.setup();
     getResumeVersionMock.mockResolvedValue({ ...pendingVersion });
     renderVersion("version-1");
 
-    await user.click(
-      await screen.findByRole("button", { name: /^request revisions$/i }),
-    );
 
     expect(
-      screen.getByText(/generated on the server.*You can leave the page/i),
+      await screen.findByText(/generated on the server.*You can leave the page/i),
     ).toBeInTheDocument();
   });
 
@@ -518,15 +502,12 @@ describe("ResumeVersionDetailPage", () => {
     );
     renderVersion("version-1");
 
-    await user.click(
-      await screen.findByRole("button", { name: /^request revisions$/i }),
-    );
     await user.type(
-      screen.getByRole("textbox", { name: /what should change/i }),
+      await screen.findByRole("textbox", { name: /what should change/i }),
       "Something",
     );
     await user.click(
-      screen.getByRole("button", { name: /^submit revision request$/i }),
+      screen.getByRole("button", { name: /^send$/i }),
     );
 
     expect(
@@ -535,7 +516,7 @@ describe("ResumeVersionDetailPage", () => {
     expect(screen.queryByText(/run detail stub/i)).toBeNull();
   });
 
-  it("hides the Request revisions button on an approved draft", async () => {
+  it("shows no composer on an approved draft", async () => {
     getResumeVersionMock.mockResolvedValue({ ...approvedVersion });
 
     renderVersion("version-1");
@@ -545,8 +526,9 @@ describe("ResumeVersionDetailPage", () => {
     );
 
     expect(
-      screen.queryByRole("button", { name: /request revisions/i }),
+      screen.queryByRole("textbox", { name: /what should change/i }),
     ).toBeNull();
+    expect(screen.getByText(/this draft is approved/i)).toBeInTheDocument();
   });
 
   it("disables Open draft file when docx_path is null", async () => {
@@ -665,16 +647,12 @@ describe("ResumeVersionDetailPage", () => {
 
     // The form-driven path still works without the extra ids.
     renderVersion("version-1");
-    const requestBtn = await screen.findByRole("button", {
-      name: /^request revisions$/i,
-    });
-    await user.click(requestBtn);
     await user.type(
-      screen.getByRole("textbox", { name: /what should change/i }),
+      await screen.findByRole("textbox", { name: /what should change/i }),
       "Polish.",
     );
     await user.click(
-      screen.getByRole("button", { name: /^submit revision request$/i }),
+      screen.getByRole("button", { name: /^send$/i }),
     );
     await waitFor(() => expect(submitRevisionFeedbackMock).toHaveBeenCalled());
   });

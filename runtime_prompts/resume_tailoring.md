@@ -42,6 +42,7 @@ input/resume_dos_and_donts.md
 Also read, if present:
 
 ```text
+input/writing_brief.md
 input/revision_feedback.md
 input/current_tailored_resume.md
 input/current_tailored_resume.json
@@ -273,6 +274,11 @@ resume as well as to text you write:
 - No shorthand from inside the candidate's group or project that an
   outside reader would not know (a dataset's nickname, an internal tool
   name). Describe the thing in plain words.
+- Follow `input/writing_brief.md`, when present, for this draft's tone,
+  language and emphasis. Where it disagrees with
+  `input/tailoring_preferences.md`, the brief wins: it was written for this
+  job. Its notes are never evidence; a claim still needs support in the
+  candidate inputs.
 - Follow `input/tailoring_preferences.md` where it states a preference on
   wording or sections; it overrides the master resume's wording.
 - Changing wording never changes a fact, a number or a scope.

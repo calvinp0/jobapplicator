@@ -243,6 +243,43 @@ describe("JobDetailPage generate draft flow", () => {
     );
   });
 
+  it("sends the before-writing brief with the run, and keeps it for the job", async () => {
+    const user = userEvent.setup();
+    createRunMock.mockResolvedValue(newRun);
+    startRunMock.mockResolvedValue(invokedRun);
+    getRunMock.mockReturnValue(new Promise(() => {}));
+    localStorage.removeItem("jobapply.brief.job-1");
+
+    const { unmount } = renderJob("job-1");
+    await screen.findByRole("heading", { level: 2, name: /senior engineer/i });
+
+    const brief = screen.getByRole("group", { name: "Before writing" });
+    await user.click(screen.getByRole("radio", { name: "Warm" }));
+    await user.type(screen.getByLabelText("Language"), "Hebrew");
+    await user.type(
+      screen.getByLabelText("Anything to stress or leave out?"),
+      "Lead with the platform work.",
+    );
+    expect(brief).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /^generate automatically$/i }));
+    await waitFor(() =>
+      expect(createRunMock).toHaveBeenCalledWith({
+        job_id: "job-1",
+        writing_brief: { tone: "warm", language: "Hebrew", notes: "Lead with the platform work." },
+      }),
+    );
+
+    // A reload keeps the brief for this job.
+    unmount();
+    renderJob("job-1");
+    expect(await screen.findByRole("radio", { name: "Warm" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    localStorage.removeItem("jobapply.brief.job-1");
+  });
+
   it("sends no resume or evidence ids and never loads the evidence sources", async () => {
     const user = userEvent.setup();
     createRunMock.mockResolvedValue(newRun);
