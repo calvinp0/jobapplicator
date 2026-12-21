@@ -343,3 +343,35 @@ def test_an_unknown_referral_stage_is_refused(roles_client, monkeypatch):
     roles_client.post("/company-roles/scan", json={"company": "example co"})
     (role,) = roles_client.get("/company-roles?company=example co").json()
     assert roles_client.patch(f"/company-roles/{role['id']}", json={"referral_stage": "hired"}).status_code == 422
+
+
+def test_a_role_becomes_a_job_with_its_fit_and_only_once(roles_client, monkeypatch):
+    _source(company="NVIDIA (careers site)")
+    _fake_board(monkeypatch, [_posting(7, "Senior SRE Engineer", description="Run Slurm clusters.")])
+    roles_client.post("/company-roles/scan", json={"company": "NVIDIA"})
+    (role,) = roles_client.get("/company-roles?company=nvidia").json()
+    install(monkeypatch, fit_payload(score=77))
+    roles_client.post("/company-roles/score", json={"company": "nvidia"})
+    _m("app.fit_batch").get_scorer().wait(10)
+
+    made = roles_client.post(f"/company-roles/{role['id']}/job").json()
+    assert made["made"] is True
+    job = roles_client.get(f"/jobs/{made['job_id']}").json()
+    assert (job["company"], job["title"], job["external_job_id"]) == ("NVIDIA", "Senior SRE Engineer", "JR7")
+    assert "Slurm" in job["description_text"]
+    assert job["fit"]["score"] == 77
+
+    # The role now shows the job as yours, and a second press opens the same one.
+    (again,) = roles_client.get("/company-roles?company=nvidia").json()
+    assert again["history"]["job_id"] == made["job_id"]
+    assert roles_client.post(f"/company-roles/{role['id']}/job").json() == {"job_id": made["job_id"], "made": False}
+
+
+def test_a_role_without_a_description_cannot_become_a_job(roles_client, monkeypatch):
+    _source()
+    _fake_board(monkeypatch, [_posting(1, "Software Engineer")])
+    roles_client.post("/company-roles/scan", json={"company": "example co"})
+    (role,) = roles_client.get("/company-roles?company=example co").json()
+    r = roles_client.post(f"/company-roles/{role['id']}/job")
+    assert r.status_code == 409 and "description" in r.text
+    assert roles_client.post("/company-roles/nope/job").status_code == 404

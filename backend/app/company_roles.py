@@ -27,6 +27,7 @@ from . import job_boards, job_fit
 from .discovery import passes_filters
 from .discovery_settings import get_discovery_filters
 from .models import CompanyRole, DiscoverySource, Job
+from .url_canonicalizer import canonicalize_job_url
 from .schemas import JobFit
 
 #: The longest description kept for a role, as for a filed posting.
@@ -443,3 +444,48 @@ def history(db: Session, key: str) -> dict[str, dict[str, Any]]:
             "applied_at": job.applied_at,
         }
     return out
+
+
+class RoleNotReady(ValueError):
+    """The role cannot become a job yet: its description was not read."""
+
+
+def job_for_role(db: Session, role: CompanyRole) -> tuple[Job, bool]:
+    """The job for this role, made from it when you have none: ``(job, made)``.
+
+    A role you want a referral for goes through the same steps as any job
+    (tailoring, drafts, tracking), so it becomes one. It is the job
+    ``history`` already matches (by posting id, or the one job with the
+    same title), else the job with the same address, else a new job with
+    the role's description and its fit score, so it need not be scored again.
+    """
+    matched = history(db, role.company_key).get(role.id)
+    if matched is not None:
+        return db.get(Job, matched["job_id"]), False
+    canonical = canonicalize_job_url(role.url).canonical_url if role.url else None
+    for url in (canonical, role.url):
+        if url:
+            same = db.query(Job).filter(or_(Job.canonical_url == url, Job.external_url == url)).first()
+            if same is not None:
+                return same, False
+    description = (role.description_text or "").strip()
+    if not description:
+        raise RoleNotReady("its description has not been read yet; scan the company again first")
+    job = Job(
+        source_platform=role.provider or "company_scan",
+        external_url=role.url or None,
+        source_url=role.url or None,
+        canonical_url=canonical,
+        external_job_id=role.external_job_id,
+        company=display_name(role.company),
+        title=role.title,
+        location=role.location,
+        description_text=description,
+        fit_json=role.fit_json,
+        fit_score=role.fit_score,
+        fit_verdict=role.fit_verdict,
+        fit_scored_at=role.fit_scored_at,
+    )
+    db.add(job)
+    db.flush()
+    return job, True

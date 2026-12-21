@@ -149,3 +149,8 @@ export function setRoleIncluded(roleId: string, included: boolean): Promise<Comp
 export function listReferralPicks(): Promise<CompanyRole[]> {
   return apiRequest("/company-roles/picks");
 }
+
+/** Makes the role one of your jobs (or finds the one it already is), to tailor for it. */
+export function makeJobFromRole(roleId: string): Promise<{ job_id: string; made: boolean }> {
+  return apiRequest(`/company-roles/${roleId}/job`, { method: "POST" });
+}

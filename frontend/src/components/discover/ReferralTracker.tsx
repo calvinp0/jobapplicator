@@ -1,5 +1,8 @@
 import { useEffect, useId, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { makeJobFromRole } from "../../api/companyRoles";
 import type { CompanyRole, RoleUpdate } from "../../api/companyRoles";
+import { extractApiDetail } from "../../lib/api-errors";
 import { Button } from "../ui";
 import { REFERRAL_STAGES } from "./referralModel";
 
@@ -66,5 +69,42 @@ export function ReferralTracker({ role, onUpdate, withNote = false }: ReferralTr
         </label>
       ) : null}
     </div>
+  );
+}
+
+/**
+ * A referral still needs a tailored resume to send, so a picked role goes
+ * through the same steps as any job: this opens its job, making it first
+ * from the role (description and fit score included) when you have none.
+ */
+export function RoleJobAction({ role, onError }: { role: CompanyRole; onError: (message: string) => void }) {
+  const navigate = useNavigate();
+  const [busy, setBusy] = useState(false);
+  if (role.history?.job_id) {
+    return (
+      <Link className="ui-button ui-button-secondary ui-button-sm" to={`/jobs/${role.history.job_id}`}>
+        Open job
+      </Link>
+    );
+  }
+  return (
+    <Button
+      size="sm"
+      aria-disabled={busy || !role.has_description ? "true" : undefined}
+      title={role.has_description ? undefined : "Scan the company again to read its description first"}
+      onClick={async () => {
+        if (busy || !role.has_description) return;
+        setBusy(true);
+        try {
+          const { job_id } = await makeJobFromRole(role.id);
+          navigate(`/jobs/${job_id}`);
+        } catch (err: unknown) {
+          onError(extractApiDetail(err));
+          setBusy(false);
+        }
+      }}
+    >
+      {busy ? "Opening…" : "Prepare application"}
+    </Button>
   );
 }

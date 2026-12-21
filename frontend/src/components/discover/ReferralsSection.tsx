@@ -15,7 +15,7 @@ import { ExtensionMissing, scanCompanyWorkday } from "../../lib/extensionBridge"
 import { Dealbreakers, Reasons, RequirementChecklist } from "../jobs/JobFitCard";
 import { Button, EmptyState } from "../ui";
 import { DiscoverSection } from "./DiscoverSection";
-import { ReferralTracker } from "./ReferralTracker";
+import { ReferralTracker, RoleJobAction } from "./ReferralTracker";
 import {
   groupRoles,
   historyText,
@@ -264,6 +264,7 @@ export function ReferralsSection() {
                 </div>
                 <div className="referral-item-actions">
                   <ReferralTracker role={role} onUpdate={track} />
+                  <RoleJobAction role={role} onError={setError} />
                 </div>
               </li>
             ))}
@@ -348,7 +349,7 @@ export function ReferralsSection() {
           {groups.ranked.length > 0 ? (
             <ol className="referral-list">
               {groups.ranked.map((role) => (
-                <RankedRole key={role.id} role={role} onCopy={copy} onTrack={track} />
+                <RankedRole key={role.id} role={role} onCopy={copy} onTrack={track} onError={setError} />
               ))}
             </ol>
           ) : null}
@@ -401,9 +402,10 @@ interface RankedRoleProps {
   role: CompanyRole;
   onCopy: (role: CompanyRole) => void;
   onTrack: (role: CompanyRole, update: RoleUpdate) => Promise<void>;
+  onError: (message: string) => void;
 }
 
-function RankedRole({ role, onCopy, onTrack }: RankedRoleProps) {
+function RankedRole({ role, onCopy, onTrack, onError }: RankedRoleProps) {
   const fit = role.fit!;
   const required = requiredGaps(role);
   const preferred = preferredGaps(role);
@@ -453,6 +455,7 @@ function RankedRole({ role, onCopy, onTrack }: RankedRoleProps) {
       </div>
       <div className="referral-item-actions">
         <ReferralTracker role={role} onUpdate={onTrack} />
+        {role.referral_stage || role.history?.job_id ? <RoleJobAction role={role} onError={onError} /> : null}
         <Button variant="secondary" size="sm" onClick={() => onCopy(role)}>
           Copy for referrer
         </Button>

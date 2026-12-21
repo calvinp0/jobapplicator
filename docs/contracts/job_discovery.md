@@ -1046,6 +1046,14 @@ enters To review or Jobs.
   changes a pick. The Referrals tab shows the picks above the company
   picker, and each scored role opens its full requirement list (met and
   gap, required and preferred) and reasons.
+- **Preparing an application.** A referral still needs a tailored resume,
+  so `POST /company-roles/{id}/job` makes the role one of your jobs and
+  returns `{job_id, made}`: the job `history` already matches, else the job
+  with the same address, else a new job with the role's description and
+  its fit (copied, so it is not scored again). A role whose description was
+  not read is refused with 409. The Referrals tab offers "Prepare
+  application" on picked roles and opens the job; a role that is already
+  one of your jobs shows "Open job".
 - **Nothing is sent to anyone.** "Copy for referrer" copies the company, job
   id, title, place and link to the clipboard; the user sends it themselves.
 

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 
 const api = vi.hoisted(() => ({
   getFitBatch: vi.fn(),
@@ -11,6 +12,7 @@ const api = vi.hoisted(() => ({
   setRoleIncluded: vi.fn(),
   updateRole: vi.fn(),
   listReferralPicks: vi.fn(),
+  makeJobFromRole: vi.fn(),
 }));
 const bridge = vi.hoisted(() => ({ scanCompanyWorkday: vi.fn() }));
 
@@ -23,6 +25,17 @@ vi.mock("../lib/extensionBridge", () => ({
 import type { CompanyRole, FitBatchStatus } from "../api/companyRoles";
 import type { FitVerdict } from "../api/types";
 import { ReferralsSection } from "../components/discover/ReferralsSection";
+
+function renderSection() {
+  return render(
+    <MemoryRouter initialEntries={["/discover"]}>
+      <Routes>
+        <Route path="/discover" element={<ReferralsSection />} />
+        <Route path="/jobs/:jobId" element={<p>Job page</p>} />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
 import {
   groupRoles,
   historyText,
@@ -178,11 +191,11 @@ describe("ReferralsSection", () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
 
-    render(<ReferralsSection />);
+    renderSection();
 
     const items = await screen.findAllByRole("listitem");
     const ranked = items.filter((li) => li.classList.contains("referral-item"));
-    expect(ranked.map((li) => within(li).getByRole("link").textContent)).toEqual([
+    expect(ranked.map((li) => within(li).getAllByRole("link")[0].textContent)).toEqual([
       "Senior SRE Engineer",
       "Software Validation Engineer",
     ]);
@@ -205,7 +218,7 @@ describe("ReferralsSection", () => {
     });
     bridge.scanCompanyWorkday.mockResolvedValue({ total: 1, listed: 41, created: 0, stopped: [], errors: [] });
 
-    render(<ReferralsSection />);
+    renderSection();
     await userEvent.click(await screen.findByRole("button", { name: "Scan NVIDIA" }));
 
     expect(api.scanCompany).toHaveBeenCalledWith("nvidia");
@@ -222,7 +235,7 @@ describe("ReferralsSection", () => {
       current: { kind: "role", id: "r1", title: "Unscored A · NVIDIA" },
     });
 
-    render(<ReferralsSection />);
+    renderSection();
     await userEvent.click(await screen.findByRole("button", { name: "Score 2 roles" }));
 
     expect(api.scoreCompanyRoles).toHaveBeenCalledWith("nvidia");
@@ -234,7 +247,7 @@ describe("ReferralsSection", () => {
     api.listCompanyRoles.mockResolvedValue([chip]);
     api.setRoleIncluded.mockResolvedValue({ ...chip, included: true });
 
-    render(<ReferralsSection />);
+    renderSection();
     await userEvent.click(await screen.findByText("Set aside by title (1)"));
     await userEvent.click(screen.getByRole("button", { name: "Put back" }));
 
@@ -246,7 +259,7 @@ describe("ReferralsSection", () => {
     const best = role({ title: "Senior SRE Engineer", fit: fit(70, ["5+ years"]) });
     api.listCompanyRoles.mockResolvedValue([best]);
 
-    render(<ReferralsSection />);
+    renderSection();
     const summary = await screen.findByText("What the 2 gaps are");
     expect(screen.getByText(/Missing preferred: jenkins/)).toBeInTheDocument();
     await userEvent.click(summary);
@@ -267,7 +280,7 @@ describe("ReferralsSection", () => {
     const picked = { ...sre, referral_stage: "picked" as const, referral_stage_at: "2026-12-21T10:00:00Z" };
     api.updateRole.mockResolvedValueOnce(picked);
 
-    render(<ReferralsSection />);
+    renderSection();
     expect(screen.queryByText(/Your picks/)).not.toBeInTheDocument();
     await userEvent.click(await screen.findByRole("button", { name: "Pick" }));
 
@@ -286,5 +299,37 @@ describe("ReferralsSection", () => {
     await userEvent.tab();
     expect(api.updateRole).toHaveBeenLastCalledWith(sre.id, { referral_note: "Asked Dana" });
     expect(await within(picks).findByText("Asked Dana")).toBeInTheDocument();
+  });
+
+  it("turns a picked role into a job and opens it to tailor for it", async () => {
+    const sre = role({
+      title: "Senior SRE Engineer",
+      fit: fit(82, [], "strong"),
+      referral_stage: "picked",
+      referral_stage_at: "2026-12-21T10:00:00Z",
+    });
+    api.listCompanyRoles.mockResolvedValue([sre]);
+    api.listReferralPicks.mockResolvedValue([sre]);
+    api.makeJobFromRole.mockResolvedValue({ job_id: "j9", made: true });
+
+    renderSection();
+    const picks = await screen.findByRole("region", { name: "Your picks (1)" });
+    await userEvent.click(within(picks).getByRole("button", { name: "Prepare application" }));
+
+    expect(api.makeJobFromRole).toHaveBeenCalledWith(sre.id);
+    expect(await screen.findByText("Job page")).toBeInTheDocument();
+  });
+
+  it("links a role that is already one of your jobs to that job", async () => {
+    const applied = role({
+      title: "System Software Engineer",
+      fit: fit(70),
+      history: { job_id: "j3", application_status: null, applied_at: null },
+    });
+    api.listCompanyRoles.mockResolvedValue([applied]);
+
+    renderSection();
+    expect(await screen.findByRole("link", { name: "Open job" })).toHaveAttribute("href", "/jobs/j3");
+    expect(screen.queryByRole("button", { name: "Prepare application" })).not.toBeInTheDocument();
   });
 });

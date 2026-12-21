@@ -218,6 +218,23 @@ def score(payload: CompanyRequest, db: Session = Depends(get_db)) -> dict:
     return status_view(db)
 
 
+@router.post("/{role_id}/job")
+def make_job(role_id: str, db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Make the role one of your jobs, or find the one it already is.
+
+    Returns ``{job_id, made}``; the app then opens the job to tailor for it.
+    """
+    role = db.get(CompanyRole, role_id)
+    if role is None:
+        raise HTTPException(status_code=404, detail="role not found")
+    try:
+        job, made = company_roles.job_for_role(db, role)
+    except company_roles.RoleNotReady as exc:
+        raise HTTPException(status_code=409, detail=f"{role.title} cannot become a job: {exc}") from exc
+    db.commit()
+    return {"job_id": job.id, "made": made}
+
+
 @router.patch("/{role_id}")
 def update_role(role_id: str, payload: RoleUpdate, db: Session = Depends(get_db)) -> dict:
     """Put a role back on the shortlist or set it aside; pick it and track its referral."""
