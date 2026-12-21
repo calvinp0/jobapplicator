@@ -793,7 +793,7 @@ REVISION_FEEDBACK_STATUS_SET = set(REVISION_FEEDBACK_STATUSES)
 
 # ---- Discovery ----
 
-DiscoveryProvider = Literal["greenhouse", "lever", "ashby", "comeet", "workday", "eightfold", "amazon", "jsearch", "wpjobmanager"]
+DiscoveryProvider = Literal["greenhouse", "lever", "ashby", "comeet", "workday", "eightfold", "amazon", "jsearch", "wpjobmanager", "deloitte"]
 
 
 class DiscoverySourceRead(_ORMModel):

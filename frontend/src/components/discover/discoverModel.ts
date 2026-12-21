@@ -74,6 +74,7 @@ const PROVIDER_LABELS: Record<DiscoveryProvider, string> = {
   amazon: "Amazon jobs",
   jsearch: "JSearch",
   wpjobmanager: "Job board",
+  deloitte: "Careers site",
 };
 
 /** Board providers by name; the two capture-method providers by their source. */

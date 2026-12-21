@@ -66,6 +66,7 @@ its own method (for example `browser_extension_current_page`).
 | `amazon` | `https://www.amazon.jobs/en/search?country=<ISO3>`; `board_token` is one to ten three-letter country codes, `ISR` or `ISR,AUS` (see below) |
 | `jsearch` | Not a board: a search. `board_token` is `<country>:<query>` (ADR-016; see below) |
 | `wpjobmanager` | A WordPress job board on the backend's list, such as `https://www.nbn.org.il/jobboard/`; `board_token` is `<host>/<path>` (see below) |
+| `deloitte` | Deloitte Israel's careers site, `https://careers.deloitte.co.il/`; `board_token` is `careers.deloitte.co.il` (ADR-017, see below) |
 
 The provider ids are lowercase and stable. They are stored in
 `DiscoverySource.provider` and in `JobCapture.source_platform`, and they
@@ -969,6 +970,31 @@ B'Nefesh's board for immigrants to Israel (`www.nbn.org.il/jobboard`). Its
 - **Not kept.** `_application`, the apply contact, is often a person's own
   email address. It is never stored; the posting page shows how to apply.
 - A WP Job Manager board is not a company, so it has no referral shortlist.
+
+## Deloitte Israel's careers site (ADR-017, added 2026-12-21)
+
+Deloitte Israel lists its jobs on its own WordPress site, whose plugin has no
+job list as data. The backend reads the site's sitemap and then each English
+job page. This is the one exception to "discovery does not follow links".
+
+- **Only this site.** The provider is `deloitte`, and `board_token` must be
+  `careers.deloitte.co.il`. Any address on that host adds it, named
+  "Deloitte Israel".
+- **Requests.** One `GET https://careers.deloitte.co.il/wp-sitemap-posts-deloitte_careers-1.xml`,
+  then one `GET` per listed page matching
+  `https://careers.deloitte.co.il/position/<id>-en/`, one second apart, at
+  most 120. A page read in the last 24 hours is taken from the backend
+  process's memory instead; a restart clears it. A `404` page is passed
+  over. Another failure keeps the pages already read, or fails the source
+  when none were.
+- **Mapping.** `title` is the page's `<h1>`; `location` is the text after it
+  that names Israel (else the first, with ", Israel" added); the
+  description is the page text from the "Description" heading to "Share this
+  job"; `external_job_id` is `<id>`; `company_name` is "Deloitte Israel";
+  `posted_at` is empty, since the page shows no date. A page without these
+  parts is skipped and logged; when no page parses, the source fails with
+  "the page layout may have changed".
+- Deloitte Israel is a company, so it has a referral shortlist.
 
 ## JSearch searches (ADR-016, added 2026-12-20)
 

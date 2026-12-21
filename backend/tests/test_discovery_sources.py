@@ -426,4 +426,27 @@ def test_a_wp_job_manager_board_by_hand_must_be_on_the_list(discovery_client):
 def test_the_unsupported_address_message_names_every_kind_of_board(discovery_client):
     r = discovery_client.post("/discovery/sources", json={"board_url": "https://jobs.example.com/careers"})
     assert r.status_code == 422
-    assert "amazon.jobs" in r.text and "nbn.org.il" in r.text
+    assert "amazon.jobs" in r.text and "nbn.org.il" in r.text and "careers.deloitte.co.il" in r.text
+
+
+@pytest.mark.parametrize(
+    "url",
+    ["https://careers.deloitte.co.il/", "https://careers.deloitte.co.il/positions/", "https://careers.deloitte.co.il/position/10-f6c-en/"],
+)
+def test_create_deloitte_israel_from_any_of_its_careers_addresses(discovery_client, url):
+    r = discovery_client.post("/discovery/sources", json={"board_url": url})
+    assert r.status_code == 201, r.text
+    body = r.json()
+    assert (body["provider"], body["board_token"], body["company_name"]) == (
+        "deloitte",
+        "careers.deloitte.co.il",
+        "Deloitte Israel",
+    )
+
+
+def test_the_careers_site_reader_by_hand_takes_only_deloitte(discovery_client):
+    bad = discovery_client.post(
+        "/discovery/sources",
+        json={"provider": "deloitte", "board_token": "careers.example.com", "company_name": "X"},
+    )
+    assert bad.status_code == 422

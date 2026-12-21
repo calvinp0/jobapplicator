@@ -49,8 +49,9 @@ _UNSUPPORTED_URL_MESSAGE = (
     "(https://www.comeet.com/jobs/<slug>/<company_uid>) and workday "
     "(https://<tenant>.<wdN>.myworkdayjobs.com/<site>); also the careers sites "
     "apply.careers.microsoft.com and jobs.nvidia.com, amazon.jobs searches "
-    "(https://www.amazon.jobs/en/search?country=ISR) and the Nefesh B'Nefesh "
-    "job board (https://www.nbn.org.il/jobboard/)"
+    "(https://www.amazon.jobs/en/search?country=ISR), the Nefesh B'Nefesh "
+    "job board (https://www.nbn.org.il/jobboard/) and Deloitte Israel's careers "
+    "site (https://careers.deloitte.co.il/)"
 )
 
 # Hosts of Comeet's hosted pages. A bare comeet.com is read as www.comeet.com.
@@ -102,6 +103,8 @@ def parse_board_url(url: str) -> tuple[str, str]:
     }:
         site = next(h for h in job_boards.WPJM_SITES if h.removeprefix("www.") == host.removeprefix("www."))
         return "wpjobmanager", job_boards.normalize_wpjm_token(f"{site}/{job_boards.WPJM_SITES[site][0]}")
+    if parts.scheme.lower() == "https" and host.removeprefix("www.") == job_boards.DELOITTE_SITE:
+        return "deloitte", job_boards.DELOITTE_SITE
     if parts.scheme.lower() == "https" and host in job_boards.EIGHTFOLD_SITES:
         return "eightfold", job_boards.normalize_eightfold_token(
             f"{host}/{job_boards.EIGHTFOLD_SITES[host]}"
@@ -295,6 +298,8 @@ def create_source(
                 company_name = company_name or "Amazon"
             elif provider == "wpjobmanager":
                 company_name = company_name or job_boards.WPJM_NAMES.get(board_token, board_token)
+            elif provider == "deloitte":
+                company_name = company_name or job_boards.DELOITTE_NAME
             company_name = company_name or board_token
     else:
         provider = payload.provider
@@ -340,6 +345,11 @@ def create_source(
         elif provider == "wpjobmanager":
             try:
                 board_token = job_boards.normalize_wpjm_token(board_token)
+            except ValueError as exc:
+                raise _unprocessable(str(exc)) from exc
+        elif provider == "deloitte":
+            try:
+                board_token = job_boards.normalize_deloitte_token(board_token)
             except ValueError as exc:
                 raise _unprocessable(str(exc)) from exc
 

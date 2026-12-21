@@ -207,6 +207,7 @@ import dataclasses
 import html
 import http.client
 import json
+import logging
 import re
 import time
 import urllib.error
@@ -218,6 +219,8 @@ from typing import Any, Callable, Optional
 from urllib.parse import quote, urlsplit, urlencode
 
 from .url_canonicalizer import canonicalize_job_url
+
+logger = logging.getLogger(__name__)
 
 ERROR_NOT_FOUND = "not_found"
 ERROR_RATE_LIMITED = "rate_limited"
@@ -1610,7 +1613,153 @@ def _fetch_wpjm(token: str, opener, timeout: float, sleep: Callable[[float], Non
     return _ok(list(found.values()))
 
 
-PROVIDERS = (*_FETCHERS, "comeet", "workday", "eightfold", "amazon", "jsearch", "wpjobmanager")
+# ---------------------------------------------------------------------------
+# Deloitte Israel's careers site (ADR-017)
+# ---------------------------------------------------------------------------
+# The site has no job list as data, only a sitemap of its job pages, so a
+# read takes the sitemap and then each English job page, one a second. Only
+# this one host is read this way.
+
+DELOITTE_SITE = "careers.deloitte.co.il"
+DELOITTE_NAME = "Deloitte Israel"
+DELOITTE_SITEMAP = f"https://{DELOITTE_SITE}/wp-sitemap-posts-deloitte_careers-1.xml"
+DELOITTE_MAX_PAGES = 120
+DELOITTE_PAUSE_SECONDS = 1.0
+#: A page read this recently is taken from memory instead of being read again.
+DELOITTE_PAGE_MEMORY_SECONDS = 24 * 3600
+_DELOITTE_PAGE = re.compile(r"^https://careers\.deloitte\.co\.il/position/([a-z0-9-]+?)-en/$")
+# url -> (monotonic time read, posting or None when the page did not parse)
+_deloitte_pages: dict[str, tuple[float, Optional[NormalizedPosting]]] = {}
+
+
+def normalize_deloitte_token(value: Any) -> str:
+    token = value.strip().strip("/").lower() if isinstance(value, str) else ""
+    token = token.removeprefix("https://").removeprefix("www.")
+    if token != DELOITTE_SITE:
+        raise ValueError(f"not a careers site the app reads; the site is {DELOITTE_SITE}")
+    return token
+
+
+def _deloitte_page_urls(xml_text: str) -> list[str]:
+    """The English job pages in the sitemap, in its order, without repeats."""
+    urls = re.findall(r"<loc>\s*([^<\s]+)\s*</loc>", xml_text)
+    return list(dict.fromkeys(html.unescape(u) for u in urls if _DELOITTE_PAGE.match(html.unescape(u))))
+
+
+class _DeloitteHeadReader(HTMLParser):
+    """The page's ``<h1>``, and the separate bits of text after it up to the next heading."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.in_title = 0
+        self.title_parts: list[str] = []
+        self.after_title = False
+        self.labels: list[str] = []
+        self._skip = 0
+
+    def handle_starttag(self, tag: str, attrs) -> None:
+        if tag in _SKIP_TAGS:
+            self._skip += 1
+        elif tag == "h1" and not self.after_title:
+            self.in_title += 1
+        elif tag in ("h2", "h3", "h4") and self.after_title:
+            self.after_title = None  # the labels end at the next heading
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag in _SKIP_TAGS and self._skip:
+            self._skip -= 1
+        elif tag == "h1" and self.in_title:
+            self.in_title -= 1
+            if not self.in_title:
+                self.after_title = True
+
+    def handle_data(self, data: str) -> None:
+        text = " ".join(data.split())
+        if self._skip or not text:
+            return
+        if self.in_title:
+            self.title_parts.append(text)
+        elif self.after_title:
+            self.labels.append(text)
+
+
+def _deloitte_posting(url: str, markup: str) -> Optional[NormalizedPosting]:
+    """A job page as a posting, or None when it does not have the expected parts.
+
+    The page text runs: the title, a location and an area line, "Description",
+    the description, and "Share this job".
+    """
+    reader = _DeloitteHeadReader()
+    reader.feed(markup)
+    reader.close()
+    title = " ".join(reader.title_parts)
+    lines = [line.strip() for line in html_to_text(markup).splitlines()]
+    lines = [line for line in lines if line]
+    try:
+        start = lines.index(title)
+        heading = lines.index("Description", start + 1)
+    except ValueError:
+        return None
+    end = next((i for i in range(heading + 1, len(lines)) if lines[i].lower() == "share this job"), None)
+    if not title or end is None or end == heading + 1:
+        return None
+    labels = [text for text in reader.labels if text.lower() not in ("apply", "< back")]
+    location = next((line for line in labels if "israel" in line.lower()), labels[0] if labels else None)
+    if location and "israel" not in location.lower():
+        location = f"{location}, Israel"
+    match = _DELOITTE_PAGE.match(url)
+    return NormalizedPosting(
+        provider="deloitte",
+        external_job_id=match.group(1) if match else url,
+        title=title,
+        company_name=DELOITTE_NAME,
+        location=location,
+        remote=None,
+        url=url,
+        canonical_url=canonicalize_job_url(url).canonical_url,
+        description_text="\n".join(lines[heading + 1 : end]),
+        posted_at=None,
+    )
+
+
+def _fetch_deloitte(opener, timeout: float, sleep: Callable[[float], None], now: Callable[[], float]) -> BoardFetchResult:
+    body, failure = _get_bytes(DELOITTE_SITEMAP, opener, timeout, accept="application/xml,text/xml")
+    if failure is not None:
+        return failure
+    urls = _deloitte_page_urls(body.decode("utf-8", "replace"))
+    if not urls:
+        return _fail(ERROR_BAD_PAYLOAD, "the careers site's sitemap lists no job pages")
+    postings: list[NormalizedPosting] = []
+    unread = 0
+    for url in urls[:DELOITTE_MAX_PAGES]:
+        held = _deloitte_pages.get(url)
+        if held is not None and now() - held[0] < DELOITTE_PAGE_MEMORY_SECONDS:
+            posting = held[1]
+        else:
+            sleep(DELOITTE_PAUSE_SECONDS)
+            page, failure = _get_bytes(url, opener, timeout, accept="text/html")
+            if failure is not None:
+                if failure.error_kind == ERROR_NOT_FOUND:
+                    continue  # taken down since the sitemap was built
+                # Rate limited or down: keep what was read, unless nothing was.
+                return failure if not postings else _ok(postings)
+            posting = _deloitte_posting(url, page.decode("utf-8", "replace"))
+            _deloitte_pages[url] = (now(), posting)
+        if posting is None:
+            unread += 1
+        else:
+            postings.append(posting)
+    if not postings:
+        return _fail(
+            ERROR_BAD_PAYLOAD,
+            f"none of the {unread} job pages could be read; the page layout may have changed",
+        )
+    if unread:
+        logger.warning("Deloitte careers site: %d of %d job pages could not be read", unread, unread + len(postings))
+    return _ok(postings)
+
+
+PROVIDERS = (*_FETCHERS, "comeet", "workday", "eightfold", "amazon", "jsearch", "wpjobmanager", "deloitte")
 
 
 def fetch_postings(
@@ -1673,6 +1822,11 @@ def fetch_postings(
         if opener is None:
             opener = _default_opener()
         return _fetch_amazon(amazon_token, opener, timeout, sleep)
+    if provider == "deloitte":
+        normalize_deloitte_token(token)
+        if opener is None:
+            opener = _default_opener()
+        return _fetch_deloitte(opener, timeout, sleep, time.monotonic)
     if provider == "wpjobmanager":
         wpjm_token = normalize_wpjm_token(token)
         if opener is None:

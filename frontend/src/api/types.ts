@@ -1154,7 +1154,8 @@ export type DiscoveryProvider =
   // A JSearch search (ADR-016): board_token is "<country>:<query>".
   | "jsearch"
   // A WordPress job board on the backend's list: board_token is "<host>/<path>".
-  | "wpjobmanager";
+  | "wpjobmanager"
+  | "deloitte";
 
 export interface DiscoverySource {
   id: string;

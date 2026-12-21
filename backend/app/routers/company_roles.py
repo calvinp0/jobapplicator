@@ -17,7 +17,7 @@ from .fit_batch import status_view
 router = APIRouter(prefix="/company-roles", tags=["company-roles"])
 
 #: Boards the backend reads itself for a company scan.
-SERVER_PROVIDERS = ("greenhouse", "lever", "ashby", "comeet", "eightfold", "amazon")
+SERVER_PROVIDERS = ("greenhouse", "lever", "ashby", "comeet", "eightfold", "amazon", "deloitte")
 BROWSER_PROVIDERS = ("workday",)
 
 
