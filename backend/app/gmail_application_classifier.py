@@ -95,6 +95,14 @@ _PHRASES: dict[str, tuple[str, ...]] = {
         "role has been filled",
         "application was unsuccessful",
         "we regret to inform",
+        # Gmail's snippet often stops just after the opener, before the
+        # decision itself: "After thoughtful consideration, we've ...".
+        # Offers and interview invites outrank rejection, so an opener
+        # followed by good news still lands on the right label.
+        "after careful consideration",
+        "after thoughtful consideration",
+        "after much consideration",
+        "after careful review",
         # ``unfortunately`` is a weak signal on its own. The precedence
         # rule above ensures ``interview_request`` / ``assessment`` etc.
         # outrank a lone ``unfortunately`` hit; keeping it in the table

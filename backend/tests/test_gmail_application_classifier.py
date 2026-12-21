@@ -28,6 +28,42 @@ def _make_candidate(**kwargs):
     return CandidateEmail(**kwargs)
 
 
+def test_rejection_opener_cut_off_by_the_snippet_still_classifies_as_rejection():
+    """Gmail's snippet can stop right after "After thoughtful consideration",
+    before the decision; the opener alone marks the rejection."""
+    from app.gmail_application_classifier import classify_candidate
+
+    candidate = _make_candidate(
+        subject="Similarweb (Job Application Update)",
+        from_="no-reply@us.greenhouse-mail.io",
+        snippet=(
+            "Dear Calvin, Thank you so much for taking the time to apply for "
+            "the AI Engineer at Similarweb. We truly appreciate your interest "
+            "in being part of our journey. After thoughtful consideration, we've"
+        ),
+    )
+    assert classify_candidate(candidate).classification == "rejection"
+
+
+def test_consideration_opener_followed_by_an_offer_stays_an_offer():
+    from app.gmail_application_classifier import classify_candidate
+
+    candidate = _make_candidate(
+        subject="Your application",
+        snippet="After careful consideration, we are pleased to offer you the role.",
+    )
+    assert classify_candidate(candidate).classification == "offer"
+
+
+def test_search_metadata_unescapes_html_entities_in_the_snippet():
+    from app.gmail_client import _metadata_from_message
+
+    meta = _metadata_from_message(
+        {"id": "m1", "threadId": "t1", "snippet": "we&#39;ve decided &amp; more", "payload": {}}
+    )
+    assert meta["snippet"] == "we've decided & more"
+
+
 def test_rejection_phrase_classifies_as_rejection():
     from app.gmail_application_classifier import classify_candidate
 

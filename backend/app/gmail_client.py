@@ -44,6 +44,7 @@ is out of scope for this task.
 from __future__ import annotations
 
 import base64
+import html
 import binascii
 import json
 import os
@@ -723,8 +724,14 @@ def _metadata_from_message(message: dict[str, Any]) -> dict[str, Any]:
         "subject": headers.get("subject"),
         "from": headers.get("from"),
         "date": headers.get("date"),
-        "snippet": message.get("snippet"),
+        # Gmail escapes HTML entities in snippets ("we&#39;ve"); unescape
+        # so phrase matching and the UI see the text as written.
+        "snippet": _unescape(message.get("snippet")),
     }
+
+
+def _unescape(text: Optional[str]) -> Optional[str]:
+    return html.unescape(text) if text else text
 
 
 # ---------------------------------------------------------------------------
