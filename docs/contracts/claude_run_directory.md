@@ -855,7 +855,11 @@ review endpoints under `/resume-versions/{id}` mutate per-suggestion
   this draft starts from it. Because the applied state keeps the
   `tailored_resume.json` schema, it stays renderable: when the source run
   directory exists, a best-effort `output/applied_resume.docx` is rendered
-  via `resume_docx_renderer.py`.
+  via `resume_docx_renderer.py`. From then on the resume downloads and the
+  export folder serve that file (and `applied_resume.pdf`, made from it)
+  under the `tailored_resume.*` names. If it cannot be rendered, the old
+  reviewed files are removed and downloads answer 409 rather than hand out
+  the draft from before the review.
 
 This builds on the deterministic DOCX renderer (task 111): the renderer's
 schema is the shared structured-resume shape that both the base resume and

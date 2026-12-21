@@ -314,3 +314,65 @@ def test_accept_404_for_unknown_suggestion(client, tmp_path, monkeypatch):
         f"/resume-versions/{version['id']}/suggestions/sug_999/accept"
     )
     assert resp.status_code == 404
+
+
+def _docx_text(data: bytes) -> str:
+    import io
+
+    from docx import Document
+
+    return "\n".join(p.text for p in Document(io.BytesIO(data)).paragraphs)
+
+
+def test_downloads_and_export_serve_the_reviewed_resume(client, tmp_path, monkeypatch):
+    monkeypatch.setenv("JOBAPPLY_EXPORTS_ROOT", str(tmp_path / "exports"))
+    version = _seed_imported_version(client, tmp_path, monkeypatch)
+    run_url = f"/runs/{version['claude_run_id']}"
+    assert client.get(f"{run_url}/download-resume").content == b"docx\n"
+
+    client.post(f"/resume-versions/{version['id']}/suggestions/sug_001/reject")
+    client.post(f"/resume-versions/{version['id']}/apply-suggestions")
+
+    r = client.get(f"{run_url}/download-resume")
+    assert r.status_code == 200, r.text
+    assert "Old summary." in _docx_text(r.content)
+
+    # The PDF comes from the reviewed DOCX too.
+    from app import resume_pdf
+
+    converted = []
+
+    def fake_pdf(docx):
+        converted.append(docx.name)
+        pdf = docx.with_suffix(".pdf")
+        pdf.write_bytes(b"reviewed pdf")
+        return pdf
+
+    monkeypatch.setenv("JOBAPPLY_RESUME_PDF", "on")
+    monkeypatch.setattr(resume_pdf, "render_pdf", fake_pdf)
+    r = client.get(f"{run_url}/artifacts/tailored_resume.pdf/download")
+    assert r.content == b"reviewed pdf"
+    assert converted == ["applied_resume.docx"]
+
+    export = client.post(f"{run_url}/export").json()
+    sources = {Path(f["source"]).name for f in export["files"]}
+    assert {"applied_resume.docx", "applied_resume.pdf"} <= sources
+    assert not any(s.startswith("tailored_resume.") for s in sources)
+    assert client.get(f"{run_url}/artifacts/tailored_resume.md/download").status_code == 409
+
+
+def test_a_review_that_cannot_be_built_never_downloads_the_old_draft(client, tmp_path, monkeypatch):
+    from app.routers import resume_versions
+
+    version = _seed_imported_version(client, tmp_path, monkeypatch)
+    apply_url = f"/resume-versions/{version['id']}/apply-suggestions"
+    client.post(apply_url)
+
+    def broken(*args, **kwargs):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(resume_versions, "render_resume_to_fit", broken)
+    assert client.post(apply_url).status_code == 200
+    r = client.get(f"/runs/{version['claude_run_id']}/download-resume")
+    assert r.status_code == 409
+    assert "Apply my review" in r.json()["detail"]

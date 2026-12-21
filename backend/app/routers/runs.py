@@ -33,7 +33,14 @@ from ..master_resume_discovery import (
     load_filesystem_master_resume_text,
     resolve_filesystem_master_resume,
 )
-from ..models import ClaudeRun, EvidenceBank, Job, JobCapture, MasterResume
+from ..models import (
+    ClaudeRun,
+    EvidenceBank,
+    Job,
+    JobCapture,
+    MasterResume,
+    ResumeVersion,
+)
 from ..run_directory import (
     EvidenceSourceInput,
     RunDirectoryError,
@@ -55,7 +62,9 @@ from ..resume_export import (
     export_run,
     media_type_for,
     project_relative_path,
-    resolve_output_artifact,
+    RESUME_ARTIFACTS,
+    RESUME_MARKDOWN_ARTIFACT,
+    resolve_final_artifact,
 )
 from ..settings import get_default_llm_provider
 from ..schemas import (
@@ -71,7 +80,12 @@ from ..schemas import (
 
 from .. import tailoring_defaults
 from ..resume_facts import load_resume_facts
-from ..resume_pdf import RESUME_PDF_NAME, ensure_resume_pdf
+from ..resume_pdf import (
+    APPLIED_DOCX_NAME,
+    RESUME_PDF_NAME,
+    ensure_resume_pdf,
+    final_resume_docx,
+)
 from ..length_budget import get_default_page_target
 from ..quality_gate import is_placeholder_text
 
@@ -445,16 +459,44 @@ def _run_naming(
     return candidate, company, job_title, run.created_at, job_ref
 
 
+def _require_reviewed_resume(run: ClaudeRun, db: Session) -> None:
+    """409 when a review was applied but its document could not be built:
+    never hand out the draft from before the review in its place."""
+    if final_resume_docx(Path(run.run_dir) / "output").name == APPLIED_DOCX_NAME:
+        return
+    for version in db.query(ResumeVersion).filter(ResumeVersion.claude_run_id == run.id):
+        if (version.review_state or {}).get("working_resume_json"):
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    "The reviewed resume could not be built. Open the review and "
+                    "click Apply my review again."
+                ),
+            )
+
+
 def _download_artifact(run_id: str, artifact_name: str, db: Session) -> FileResponse:
     run = db.get(ClaudeRun, run_id)
     if run is None:
         raise HTTPException(status_code=404, detail="claude run not found")
     try:
-        path = resolve_output_artifact(Path(run.run_dir), artifact_name)
+        path = resolve_final_artifact(Path(run.run_dir), artifact_name)
     except ResumeExportError as exc:
         # Unknown artifact name or a traversal attempt — never a 404, so a
         # probing client cannot distinguish "missing" from "not allowed".
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if artifact_name in RESUME_ARTIFACTS:
+        _require_reviewed_resume(run, db)
+    elif artifact_name == RESUME_MARKDOWN_ARTIFACT and (
+        final_resume_docx(Path(run.run_dir) / "output").name == APPLIED_DOCX_NAME
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "The Markdown is the draft from before your review. "
+                "Download the PDF or DOCX for the reviewed resume."
+            ),
+        )
     if artifact_name == RESUME_PDF_NAME:
         # A draft made before PDFs were kept, or one whose DOCX changed since.
         ensure_resume_pdf(path.parent)
@@ -514,6 +556,7 @@ def export_run_artifacts(
     run = db.get(ClaudeRun, run_id)
     if run is None:
         raise HTTPException(status_code=404, detail="claude run not found")
+    _require_reviewed_resume(run, db)
     candidate, company, job_title, created_at, job_ref = _run_naming(run, db)
     ensure_resume_pdf(Path(run.run_dir) / "output")
     try:

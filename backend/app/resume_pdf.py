@@ -23,11 +23,21 @@ from .docx_pages import find_soffice
 
 RESUME_DOCX_NAME = "tailored_resume.docx"
 RESUME_PDF_NAME = "tailored_resume.pdf"
+# Written by "Apply my review": the draft with your choices in it.
+APPLIED_DOCX_NAME = "applied_resume.docx"
 PDF_TIMEOUT_SECONDS = 120
 
 
 def pdf_enabled() -> bool:
     return os.environ.get("JOBAPPLY_RESUME_PDF", "").strip().lower() not in ("0", "off", "false")
+
+
+def final_resume_docx(output_dir: Path) -> Path:
+    """The DOCX to send: the reviewed resume once a review was applied, else
+    the draft. "Apply my review" removes a reviewed file it could not rebuild,
+    so an existing one is never out of date."""
+    applied = Path(output_dir) / APPLIED_DOCX_NAME
+    return applied if applied.is_file() else Path(output_dir) / RESUME_DOCX_NAME
 
 
 def render_pdf(docx_path: Path) -> Optional[Path]:
@@ -61,15 +71,15 @@ def render_pdf(docx_path: Path) -> Optional[Path]:
 
 
 def ensure_resume_pdf(output_dir: Path, *, refresh: bool = False) -> Optional[Path]:
-    """``output_dir/tailored_resume.pdf``, made from the DOCX when needed.
+    """The PDF of :func:`final_resume_docx`, made from the DOCX when needed.
 
     The addresses in the DOCX are made clickable first, so the PDF's links
     work. An existing PDF at least as new as the DOCX is kept unless
     ``refresh``. Returns ``None`` when there is no DOCX, the step is off, or
     LibreOffice is missing or fails; never raises.
     """
-    docx = Path(output_dir) / RESUME_DOCX_NAME
-    pdf = Path(output_dir) / RESUME_PDF_NAME
+    docx = final_resume_docx(output_dir)
+    pdf = docx.with_suffix(".pdf")
     if not docx.is_file():
         return None
     try:

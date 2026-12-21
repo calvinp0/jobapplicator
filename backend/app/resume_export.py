@@ -29,6 +29,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Optional, Union
 
+from .resume_pdf import final_resume_docx
 from .run_directory import default_candidate_context_root
 
 
@@ -51,6 +52,7 @@ DOWNLOADABLE_ARTIFACTS: tuple[str, ...] = (
 # folder of exports stays self-describing.
 RESUME_DOCX_ARTIFACT = "tailored_resume.docx"
 RESUME_PDF_ARTIFACT = "tailored_resume.pdf"
+RESUME_MARKDOWN_ARTIFACT = "tailored_resume.md"
 # The resume itself, in both forms: these get the human-readable file name.
 RESUME_ARTIFACTS = (RESUME_PDF_ARTIFACT, RESUME_DOCX_ARTIFACT)
 
@@ -299,6 +301,16 @@ def resolve_output_artifact(run_dir: Path, artifact_name: str) -> Path:
     return _resolve_inside(Path(run_dir) / OUTPUT_DIRNAME, artifact_name)
 
 
+def resolve_final_artifact(run_dir: Path, artifact_name: str) -> Path:
+    """Like :func:`resolve_output_artifact`, but the resume (PDF or DOCX) is
+    the reviewed one once a review was applied."""
+    path = resolve_output_artifact(run_dir, artifact_name)
+    if artifact_name in RESUME_ARTIFACTS:
+        reviewed = final_resume_docx(path.parent).with_suffix(path.suffix)
+        return _resolve_inside(Path(run_dir) / OUTPUT_DIRNAME, reviewed.name)
+    return path
+
+
 # --- managed export folder -------------------------------------------------
 
 
@@ -415,14 +427,17 @@ def export_run(
 
     # Gather the artifacts that actually exist on disk before creating any
     # folder, so a run with nothing to export does not leave an empty dir.
+    reviewed = final_resume_docx(run_dir / OUTPUT_DIRNAME).name != RESUME_DOCX_ARTIFACT
     available: list[tuple[str, Path, str]] = []  # (dest_name, source_path, source_rel)
     for artifact in DOWNLOADABLE_ARTIFACTS:
         try:
-            source = resolve_output_artifact(run_dir, artifact)
+            source = resolve_final_artifact(run_dir, artifact)
         except ResumeExportError:
             continue
         if not source.is_file():
             continue
+        if reviewed and artifact == RESUME_MARKDOWN_ARTIFACT:
+            continue  # the text from before the review
         if artifact in RESUME_ARTIFACTS:
             dest_name = resume_file_name(candidate_name, Path(artifact).suffix)
         else:

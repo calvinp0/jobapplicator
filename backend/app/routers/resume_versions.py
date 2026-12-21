@@ -43,6 +43,7 @@ from ..run_directory import (
     default_runtime_prompts_root,
 )
 from ..length_budget import read_run_page_target
+from ..resume_pdf import APPLIED_DOCX_NAME
 from ..quality_gate import QualityReport, evaluate_run
 from ..resume_docx_renderer import (
     RendererError,
@@ -384,24 +385,28 @@ def _render_applied_docx(
 ) -> None:
     """Best-effort render of the applied working resume to a DOCX.
 
-    Records the rendered path on ``review_state`` when successful. Any
-    validation/render/IO failure is swallowed — the JSON working state is the
-    source of truth and the DOCX is a convenience artifact.
+    Records the rendered path on ``review_state`` when successful. A
+    validation/render/IO failure does not fail the apply, but it removes the
+    previous reviewed files: downloads serve them, and they would no longer
+    match the review.
     """
+    review_state.pop("working_resume_docx_path", None)
     if not version.docx_path:
         return
+    applied_path = Path(version.docx_path).parent / APPLIED_DOCX_NAME
     try:
         output_dir = Path(version.docx_path).parent
         if not output_dir.is_dir():
             return
         payload = validate_resume_payload(working_resume)
-        applied_path = output_dir / "applied_resume.docx"
         render_resume_to_fit(
             payload, applied_path, read_run_page_target(output_dir.parent)
         )
+        applied_path.with_suffix(".pdf").unlink(missing_ok=True)
         review_state["working_resume_docx_path"] = str(applied_path)
     except (RendererError, OSError, ValueError):
-        review_state.pop("working_resume_docx_path", None)
+        for stale in (applied_path, applied_path.with_suffix(".pdf")):
+            stale.unlink(missing_ok=True)
 
 
 def _resolve_master_resume(
