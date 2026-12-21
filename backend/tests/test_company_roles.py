@@ -302,3 +302,44 @@ def test_your_history_with_a_role_is_shown(roles_client, monkeypatch):
 
 def test_patch_an_unknown_role_is_404(roles_client):
     assert roles_client.patch("/company-roles/nope", json={"included": True}).status_code == 404
+
+
+def test_a_picked_role_tracks_its_referral_across_scans_and_companies(roles_client, monkeypatch):
+    _source(company="NVIDIA")
+    _fake_board(monkeypatch, [_posting(7, "Senior SRE Engineer"), _posting(8, "System Software Engineer")])
+    roles_client.post("/company-roles/scan", json={"company": "NVIDIA"})
+    roles = {r["external_job_id"]: r for r in roles_client.get("/company-roles?company=nvidia").json()}
+    assert roles["JR7"]["referral_stage"] is None and roles["JR7"]["referral_note"] is None
+    assert roles_client.get("/company-roles/picks").json() == []
+
+    picked = roles_client.patch(f"/company-roles/{roles['JR7']['id']}", json={"referral_stage": "picked"}).json()
+    assert picked["referral_stage"] == "picked" and picked["referral_stage_at"]
+    # A note alone leaves the stage and its date as they were.
+    noted = roles_client.patch(
+        f"/company-roles/{roles['JR7']['id']}", json={"referral_note": "  Asked Dana on Slack  "}
+    ).json()
+    assert noted["referral_note"] == "Asked Dana on Slack"
+    assert noted["referral_stage"] == "picked" and noted["referral_stage_at"] == picked["referral_stage_at"]
+    assert noted["included"] is False
+
+    asked = roles_client.patch(f"/company-roles/{roles['JR7']['id']}", json={"referral_stage": "asked"}).json()
+    assert asked["referral_stage"] == "asked"
+
+    # A later scan that no longer lists it keeps the pick.
+    _fake_board(monkeypatch, [_posting(8, "System Software Engineer")])
+    roles_client.post("/company-roles/scan", json={"company": "NVIDIA"})
+    (pick,) = roles_client.get("/company-roles/picks").json()
+    assert pick["external_job_id"] == "JR7" and pick["referral_stage"] == "asked" and pick["gone_at"]
+    assert pick["referral_note"] == "Asked Dana on Slack"
+
+    unpicked = roles_client.patch(f"/company-roles/{roles['JR7']['id']}", json={"referral_stage": None}).json()
+    assert unpicked["referral_stage"] is None and unpicked["referral_stage_at"] is None
+    assert roles_client.get("/company-roles/picks").json() == []
+
+
+def test_an_unknown_referral_stage_is_refused(roles_client, monkeypatch):
+    _source()
+    _fake_board(monkeypatch, [_posting(1, "Software Engineer")])
+    roles_client.post("/company-roles/scan", json={"company": "example co"})
+    (role,) = roles_client.get("/company-roles?company=example co").json()
+    assert roles_client.patch(f"/company-roles/{role['id']}", json={"referral_stage": "hired"}).status_code == 422

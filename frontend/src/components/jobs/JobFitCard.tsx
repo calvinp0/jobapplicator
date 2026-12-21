@@ -25,7 +25,7 @@ type ChecklistItem = FitRequirement & { met: boolean };
  * Every requirement the posting asks for, met or not, in one checklist:
  * required ones first, each marked Met or Gap in words (never colour alone).
  */
-function RequirementChecklist({ fit }: { fit: JobFit }) {
+export function RequirementChecklist({ fit }: { fit: JobFit }) {
   const headingId = useId();
   const items: ChecklistItem[] = [
     ...fit.matched_requirements.map((r) => ({ ...r, met: true })),
@@ -84,7 +84,7 @@ function RequirementChecklist({ fit }: { fit: JobFit }) {
   );
 }
 
-function Reasons({ reasons }: { reasons: string[] }) {
+export function Reasons({ reasons }: { reasons: string[] }) {
   const headingId = useId();
   return (
     <div className="fit-card-section">
@@ -104,7 +104,7 @@ function Reasons({ reasons }: { reasons: string[] }) {
   );
 }
 
-function Dealbreakers({ fit }: { fit: JobFit }) {
+export function Dealbreakers({ fit }: { fit: JobFit }) {
   const titleId = useId();
   if (fit.dealbreakers_hit.length === 0) return null;
   const forced = dealbreakerForcedSkip(fit);

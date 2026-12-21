@@ -277,3 +277,26 @@ def ensure_runtime_columns() -> None:
             if col_name not in existing_link_cols:
                 with engine.begin() as conn:
                     conn.execute(text(ddl))
+    if "company_roles" in table_names:
+        existing_role_cols = {
+            col["name"] for col in inspector.get_columns("company_roles")
+        }
+        # Referral tracking on the shortlist. Nullable, so existing roles
+        # read as not picked.
+        for col_name, ddl in (
+            (
+                "referral_stage",
+                "ALTER TABLE company_roles ADD COLUMN referral_stage VARCHAR(16)",
+            ),
+            (
+                "referral_stage_at",
+                "ALTER TABLE company_roles ADD COLUMN referral_stage_at DATETIME",
+            ),
+            (
+                "referral_note",
+                "ALTER TABLE company_roles ADD COLUMN referral_note TEXT",
+            ),
+        ):
+            if col_name not in existing_role_cols:
+                with engine.begin() as conn:
+                    conn.execute(text(ddl))

@@ -3,15 +3,19 @@ import {
   getFitBatch,
   listCompanies,
   listCompanyRoles,
+  listReferralPicks,
   scanCompany,
   scoreCompanyRoles,
   setRoleIncluded,
+  updateRole,
 } from "../../api/companyRoles";
-import type { CompanyRole, CompanySummary, FitBatchStatus } from "../../api/companyRoles";
+import type { CompanyRole, CompanySummary, FitBatchStatus, RoleUpdate } from "../../api/companyRoles";
 import { extractApiDetail } from "../../lib/api-errors";
 import { ExtensionMissing, scanCompanyWorkday } from "../../lib/extensionBridge";
+import { Dealbreakers, Reasons, RequirementChecklist } from "../jobs/JobFitCard";
 import { Button, EmptyState } from "../ui";
 import { DiscoverSection } from "./DiscoverSection";
+import { ReferralTracker } from "./ReferralTracker";
 import {
   groupRoles,
   historyText,
@@ -19,6 +23,8 @@ import {
   referralNote,
   requiredGaps,
   scorableCount,
+  sortPicks,
+  stageLabel,
 } from "./referralModel";
 
 const POLL_MS = 3000;
@@ -50,6 +56,7 @@ export function ReferralsSection() {
   const [companies, setCompanies] = useState<CompanySummary[] | null>(null);
   const [company, setCompany] = useState("");
   const [roles, setRoles] = useState<CompanyRole[] | null>(null);
+  const [picks, setPicks] = useState<CompanyRole[]>([]);
   const [batch, setBatch] = useState<FitBatchStatus | null>(null);
   const [busy, setBusy] = useState<"scan" | "score" | null>(null);
   const [status, setStatus] = useState("");
@@ -69,11 +76,12 @@ export function ReferralsSection() {
 
   useEffect(() => {
     let cancelled = false;
-    Promise.all([listCompanies(), getFitBatch()])
-      .then(([list, current]) => {
+    Promise.all([listCompanies(), getFitBatch(), listReferralPicks()])
+      .then(([list, current, picked]) => {
         if (cancelled) return;
         setCompanies(list);
         setBatch(current);
+        setPicks(picked);
         const first = list.find((c) => c.roles > 0) ?? list[0];
         if (first) setCompany((prev) => prev || first.key);
       })
@@ -175,6 +183,29 @@ export function ReferralsSection() {
     }
   }
 
+  async function track(role: CompanyRole, update: RoleUpdate) {
+    setError(null);
+    try {
+      const updated = await updateRole(role.id, update);
+      setRoles((prev) => prev && prev.map((r) => (r.id === updated.id ? updated : r)));
+      setPicks((prev) => {
+        const rest = prev.filter((r) => r.id !== updated.id);
+        return updated.referral_stage ? [updated, ...rest] : rest;
+      });
+      if ("referral_stage" in update) {
+        setStatus(
+          update.referral_stage
+            ? `${updated.title}: ${stageLabel(updated.referral_stage)}.`
+            : `Took ${updated.title} off your picks.`,
+        );
+      } else {
+        setStatus(`Saved your note on ${updated.title}.`);
+      }
+    } catch (err: unknown) {
+      setError(extractApiDetail(err));
+    }
+  }
+
   async function copy(role: CompanyRole) {
     try {
       await navigator.clipboard.writeText(referralNote(role));
@@ -202,6 +233,42 @@ export function ReferralsSection() {
           title="No companies on your watchlist"
           description="Add a company's board on the Boards tab first."
         />
+      ) : null}
+
+      {picks.length > 0 ? (
+        <section className="referral-picks" aria-labelledby={`${ids}-picks`}>
+          <h4 id={`${ids}-picks`} className="referral-subhead">
+            Your picks ({picks.length})
+          </h4>
+          <ul className="referral-pick-list">
+            {sortPicks(picks).map((role) => (
+              <li key={role.id} className="referral-pick">
+                <div className="referral-main">
+                  <p className="referral-title">
+                    <a href={role.url} target="_blank" rel="noreferrer">
+                      {role.title}
+                    </a>
+                  </p>
+                  <p className="referral-meta">
+                    {[
+                      role.company,
+                      role.external_job_id,
+                      role.fit ? `fit ${role.fit.score}` : "not scored",
+                      role.gone_at ? "no longer listed" : null,
+                      historyText(role),
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </p>
+                  {role.referral_note ? <p className="referral-pick-note">{role.referral_note}</p> : null}
+                </div>
+                <div className="referral-item-actions">
+                  <ReferralTracker role={role} onUpdate={track} />
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
       ) : null}
 
       {companies && companies.length > 0 ? (
@@ -281,7 +348,7 @@ export function ReferralsSection() {
           {groups.ranked.length > 0 ? (
             <ol className="referral-list">
               {groups.ranked.map((role) => (
-                <RankedRole key={role.id} role={role} onCopy={copy} />
+                <RankedRole key={role.id} role={role} onCopy={copy} onTrack={track} />
               ))}
             </ol>
           ) : null}
@@ -330,7 +397,13 @@ export function ReferralsSection() {
   );
 }
 
-function RankedRole({ role, onCopy }: { role: CompanyRole; onCopy: (role: CompanyRole) => void }) {
+interface RankedRoleProps {
+  role: CompanyRole;
+  onCopy: (role: CompanyRole) => void;
+  onTrack: (role: CompanyRole, update: RoleUpdate) => Promise<void>;
+}
+
+function RankedRole({ role, onCopy, onTrack }: RankedRoleProps) {
   const fit = role.fit!;
   const required = requiredGaps(role);
   const preferred = preferredGaps(role);
@@ -360,12 +433,26 @@ function RankedRole({ role, onCopy }: { role: CompanyRole; onCopy: (role: Compan
           {required.length
             ? `Missing required: ${required.map((r) => r.skill).join(", ")}`
             : "Meets every required item"}
-          {preferred.length ? ` · ${plural(preferred.length, "preferred gap")}` : ""}
+          {preferred.length ? ` · Missing preferred: ${preferred.map((r) => r.skill).join(", ")}` : ""}
           {` · ${plural(fit.matched_requirements.length, "match", "matches")}`}
         </p>
         {fit.reasons[0] ? <p className="referral-reason">{fit.reasons[0]}</p> : null}
+        <details className="referral-details">
+          <summary>
+            {required.length + preferred.length
+              ? `What the ${plural(required.length + preferred.length, "gap")} ${required.length + preferred.length === 1 ? "is" : "are"}`
+              : "Every requirement"}
+          </summary>
+          <div className="referral-details-body">
+            <Dealbreakers fit={fit} />
+            <RequirementChecklist fit={fit} />
+            <Reasons reasons={fit.reasons} />
+            {role.referral_stage ? <ReferralTracker role={role} onUpdate={onTrack} withNote /> : null}
+          </div>
+        </details>
       </div>
       <div className="referral-item-actions">
+        <ReferralTracker role={role} onUpdate={onTrack} />
         <Button variant="secondary" size="sm" onClick={() => onCopy(role)}>
           Copy for referrer
         </Button>

@@ -9,6 +9,8 @@ const api = vi.hoisted(() => ({
   scanCompany: vi.fn(),
   scoreCompanyRoles: vi.fn(),
   setRoleIncluded: vi.fn(),
+  updateRole: vi.fn(),
+  listReferralPicks: vi.fn(),
 }));
 const bridge = vi.hoisted(() => ({ scanCompanyWorkday: vi.fn() }));
 
@@ -21,7 +23,13 @@ vi.mock("../lib/extensionBridge", () => ({
 import type { CompanyRole, FitBatchStatus } from "../api/companyRoles";
 import type { FitVerdict } from "../api/types";
 import { ReferralsSection } from "../components/discover/ReferralsSection";
-import { groupRoles, historyText, referralNote, scorableCount } from "../components/discover/referralModel";
+import {
+  groupRoles,
+  historyText,
+  referralNote,
+  scorableCount,
+  sortPicks,
+} from "../components/discover/referralModel";
 
 const fit = (score: number, required: string[] = [], verdict: FitVerdict = "possible") => ({
   score,
@@ -59,6 +67,9 @@ function role(over: Partial<CompanyRole> = {}): CompanyRole {
     last_seen_at: "2026-12-20T09:00:00Z",
     gone_at: null,
     history: null,
+    referral_stage: null,
+    referral_stage_at: null,
+    referral_note: null,
     ...over,
   };
 }
@@ -122,6 +133,16 @@ describe("referral model", () => {
     expect(scorableCount(roles, "2026-12-19T00:00:00Z")).toBe(2);
     expect(scorableCount(roles, null)).toBe(1);
   });
+
+  it("orders your picks by stage, latest change first, not pursuing last", () => {
+    const picks = [
+      role({ title: "Dropped", referral_stage: "dropped", referral_stage_at: "2026-12-21T00:00:00Z" }),
+      role({ title: "Asked", referral_stage: "asked", referral_stage_at: "2026-12-20T00:00:00Z" }),
+      role({ title: "Picked old", referral_stage: "picked", referral_stage_at: "2026-12-18T00:00:00Z" }),
+      role({ title: "Picked new", referral_stage: "picked", referral_stage_at: "2026-12-19T00:00:00Z" }),
+    ];
+    expect(sortPicks(picks).map((r) => r.title)).toEqual(["Picked new", "Picked old", "Asked", "Dropped"]);
+  });
 });
 
 describe("ReferralsSection", () => {
@@ -129,6 +150,7 @@ describe("ReferralsSection", () => {
     Object.values(api).forEach((fn) => fn.mockReset());
     bridge.scanCompanyWorkday.mockReset();
     api.getFitBatch.mockResolvedValue(idle);
+    api.listReferralPicks.mockResolvedValue([]);
     api.listCompanies.mockResolvedValue([
       {
         key: "nvidia",
@@ -218,5 +240,51 @@ describe("ReferralsSection", () => {
 
     expect(api.setRoleIncluded).toHaveBeenCalledWith(chip.id, true);
     expect(await screen.findByText("Not scored yet")).toBeInTheDocument();
+  });
+
+  it("shows what each gap is, required and preferred", async () => {
+    const best = role({ title: "Senior SRE Engineer", fit: fit(70, ["5+ years"]) });
+    api.listCompanyRoles.mockResolvedValue([best]);
+
+    render(<ReferralsSection />);
+    const summary = await screen.findByText("What the 2 gaps are");
+    expect(screen.getByText(/Missing preferred: jenkins/)).toBeInTheDocument();
+    await userEvent.click(summary);
+
+    const required = screen.getByRole("list", { name: "Required requirements" });
+    expect(within(required).getByText("5+ years")).toBeInTheDocument();
+    expect(within(required).getAllByText("Gap")).toHaveLength(1);
+    expect(within(required).getByText("Python")).toBeInTheDocument();
+    const preferred = screen.getByRole("list", { name: "Preferred requirements" });
+    expect(within(preferred).getByText("Jenkins")).toBeInTheDocument();
+    // The first reason shows in the row and again in the full list.
+    expect(screen.getAllByText("Python and Linux match.")).toHaveLength(2);
+  });
+
+  it("picks a role, lists it under your picks, moves its stage and keeps a note", async () => {
+    const sre = role({ title: "Senior SRE Engineer", external_job_id: "JR100", fit: fit(82, [], "strong") });
+    api.listCompanyRoles.mockResolvedValue([sre]);
+    const picked = { ...sre, referral_stage: "picked" as const, referral_stage_at: "2026-12-21T10:00:00Z" };
+    api.updateRole.mockResolvedValueOnce(picked);
+
+    render(<ReferralsSection />);
+    expect(screen.queryByText(/Your picks/)).not.toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("button", { name: "Pick" }));
+
+    expect(api.updateRole).toHaveBeenCalledWith(sre.id, { referral_stage: "picked" });
+    const picks = await screen.findByRole("region", { name: "Your picks (1)" });
+    expect(within(picks).getByText(/NVIDIA · JR100 · fit 82/)).toBeInTheDocument();
+
+    api.updateRole.mockResolvedValueOnce({ ...picked, referral_stage: "asked" });
+    await userEvent.selectOptions(within(picks).getByRole("combobox"), "asked");
+    expect(api.updateRole).toHaveBeenLastCalledWith(sre.id, { referral_stage: "asked" });
+    expect(await screen.findByRole("status")).toHaveTextContent("Senior SRE Engineer: Asked for a referral.");
+
+    api.updateRole.mockResolvedValueOnce({ ...picked, referral_stage: "asked", referral_note: "Asked Dana" });
+    await userEvent.click(screen.getByText("What the 1 gap is"));
+    await userEvent.type(screen.getByRole("textbox", { name: "Note" }), "Asked Dana");
+    await userEvent.tab();
+    expect(api.updateRole).toHaveBeenLastCalledWith(sre.id, { referral_note: "Asked Dana" });
+    expect(await within(picks).findByText("Asked Dana")).toBeInTheDocument();
   });
 });

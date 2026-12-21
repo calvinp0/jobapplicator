@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from datetime import datetime
-from typing import Any, Optional
+from datetime import datetime, timezone
+from typing import Any, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
@@ -25,8 +25,17 @@ class CompanyRequest(BaseModel):
     company: str = Field(min_length=1, max_length=512)
 
 
+#: Where a picked role's referral stands, in the order it usually goes.
+REFERRAL_STAGES = ("picked", "asked", "referred", "dropped")
+ReferralStage = Literal["picked", "asked", "referred", "dropped"]
+
+
 class RoleUpdate(BaseModel):
-    included: bool
+    """Send only what changes. ``referral_stage: null`` unpicks the role."""
+
+    included: Optional[bool] = None
+    referral_stage: Optional[ReferralStage] = None
+    referral_note: Optional[str] = Field(default=None, max_length=2000)
 
 
 class BrowserResult(BaseModel):
@@ -68,6 +77,9 @@ def _role_view(role: CompanyRole, history: dict[str, dict[str, Any]]) -> dict[st
         "last_seen_at": role.last_seen_at,
         "gone_at": role.gone_at,
         "history": history.get(role.id),
+        "referral_stage": role.referral_stage,
+        "referral_stage_at": role.referral_stage_at,
+        "referral_note": role.referral_note,
     }
 
 
@@ -120,6 +132,24 @@ def list_roles(company: str = Query(min_length=1, max_length=512), db: Session =
     history = company_roles.history(db, key)
     roles = db.query(CompanyRole).filter(CompanyRole.company_key == key).order_by(CompanyRole.title)
     return [_role_view(role, history) for role in roles]
+
+
+@router.get("/picks")
+def list_picks(db: Session = Depends(get_db)) -> list[dict]:
+    """Every role you picked for a referral, across companies, newest change first."""
+    roles = (
+        db.query(CompanyRole)
+        .filter(CompanyRole.referral_stage.is_not(None))
+        .order_by(CompanyRole.referral_stage_at.desc())
+        .all()
+    )
+    histories: dict[str, dict[str, dict[str, Any]]] = {}
+    views = []
+    for role in roles:
+        if role.company_key not in histories:
+            histories[role.company_key] = company_roles.history(db, role.company_key)
+        views.append(_role_view(role, histories[role.company_key]))
+    return views
 
 
 @router.post("/scan")
@@ -190,11 +220,19 @@ def score(payload: CompanyRequest, db: Session = Depends(get_db)) -> dict:
 
 @router.patch("/{role_id}")
 def update_role(role_id: str, payload: RoleUpdate, db: Session = Depends(get_db)) -> dict:
-    """Put a role the title screen set aside back on the shortlist, or set it aside."""
+    """Put a role back on the shortlist or set it aside; pick it and track its referral."""
     role = db.get(CompanyRole, role_id)
     if role is None:
         raise HTTPException(status_code=404, detail="role not found")
-    role.included = payload.included
+    sent = payload.model_fields_set
+    if "included" in sent and payload.included is not None:
+        role.included = payload.included
+    if "referral_stage" in sent and payload.referral_stage != role.referral_stage:
+        role.referral_stage = payload.referral_stage
+        role.referral_stage_at = datetime.now(timezone.utc) if payload.referral_stage else None
+    if "referral_note" in sent:
+        note = (payload.referral_note or "").strip()
+        role.referral_note = note or None
     db.commit()
     db.refresh(role)
     return _role_view(role, company_roles.history(db, role.company_key))

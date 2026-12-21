@@ -789,6 +789,12 @@ class CompanyRole(Base):
     last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_now)
     # Set when a full scan of its board no longer lists it.
     gone_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Where you are with a referral for it: one of REFERRAL_STAGES, or None
+    # when you have not picked it. Kept when the role stops being listed.
+    referral_stage: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
+    referral_stage_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Your own note: who you asked, what they said.
+    referral_note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 
     @property
     def fit(self) -> Optional[Dict[str, Any]]:

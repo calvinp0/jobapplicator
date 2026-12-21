@@ -7543,6 +7543,84 @@ h3 .status-badge {
 
 .referral-item-actions {
   flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--space-2);
+}
+
+.referral-details {
+  margin-top: var(--space-2);
+  font-size: 13px;
+}
+
+.referral-details summary {
+  cursor: pointer;
+  color: var(--accent-strong, var(--accent));
+}
+
+.referral-details-body {
+  margin-top: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-md, 6px);
+}
+
+.referral-details-body .referral-tracker {
+  margin-top: var(--space-3);
+  justify-content: flex-start;
+}
+
+.referral-tracker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.referral-stage select {
+  font-size: 13px;
+}
+
+.referral-note {
+  flex: 1 1 100%;
+}
+
+.referral-note textarea {
+  width: 100%;
+  font: inherit;
+}
+
+.referral-picks {
+  margin-bottom: var(--space-4);
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--border-strong);
+}
+
+.referral-pick-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.referral-pick {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.referral-pick:last-child {
+  border-bottom: none;
+}
+
+.referral-pick-note {
+  margin: 2px 0 0;
+  font-size: 13px;
+  color: var(--content-fg);
+  font-style: italic;
 }
 
 .referral-subhead {

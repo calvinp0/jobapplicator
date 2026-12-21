@@ -1,4 +1,4 @@
-import type { CompanyRole } from "../../api/companyRoles";
+import type { CompanyRole, ReferralStage } from "../../api/companyRoles";
 import type { FitRequirement } from "../../api/types";
 
 /** Roles still listed, split by what the shortlist does with them. */
@@ -99,4 +99,29 @@ export function scorableCount(roles: CompanyRole[], inputsChangedAt: string | nu
       role.has_description &&
       (!role.fit || (!Number.isNaN(changed) && Date.parse(role.fit.scored_at) < changed)),
   ).length;
+}
+
+/** The referral stages in the order they usually go, with their words. */
+export const REFERRAL_STAGES: { value: ReferralStage; label: string }[] = [
+  { value: "picked", label: "Picked" },
+  { value: "asked", label: "Asked for a referral" },
+  { value: "referred", label: "Referred" },
+  { value: "dropped", label: "Not pursuing" },
+];
+
+export function stageLabel(stage: ReferralStage | null): string {
+  return REFERRAL_STAGES.find((s) => s.value === stage)?.label ?? "Not picked";
+}
+
+/**
+ * Your picks, in the order to act on them: those still moving first (in
+ * stage order, so a role waiting on your referrer sits after one you have
+ * not asked about yet), "Not pursuing" last; the latest change first within
+ * a stage.
+ */
+export function sortPicks(picks: CompanyRole[]): CompanyRole[] {
+  const order = (role: CompanyRole) => REFERRAL_STAGES.findIndex((s) => s.value === role.referral_stage);
+  return [...picks].sort(
+    (a, b) => order(a) - order(b) || (b.referral_stage_at ?? "").localeCompare(a.referral_stage_at ?? ""),
+  );
 }

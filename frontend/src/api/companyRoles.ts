@@ -87,6 +87,20 @@ export interface CompanyRole {
   last_seen_at: string;
   gone_at: string | null;
   history: RoleHistory | null;
+  /** Where you are with a referral for it; null when you have not picked it. */
+  referral_stage: ReferralStage | null;
+  referral_stage_at: string | null;
+  /** Your own note: who you asked, what they said. */
+  referral_note: string | null;
+}
+
+export type ReferralStage = "picked" | "asked" | "referred" | "dropped";
+
+/** Send only what changes; ``referral_stage: null`` unpicks the role. */
+export interface RoleUpdate {
+  included?: boolean;
+  referral_stage?: ReferralStage | null;
+  referral_note?: string;
 }
 
 export interface CompanyScanSourceResult {
@@ -123,6 +137,15 @@ export function scoreCompanyRoles(company: string): Promise<FitBatchStatus> {
   return apiRequest("/company-roles/score", { method: "POST", body: { company } });
 }
 
+export function updateRole(roleId: string, update: RoleUpdate): Promise<CompanyRole> {
+  return apiRequest(`/company-roles/${roleId}`, { method: "PATCH", body: update });
+}
+
 export function setRoleIncluded(roleId: string, included: boolean): Promise<CompanyRole> {
-  return apiRequest(`/company-roles/${roleId}`, { method: "PATCH", body: { included } });
+  return updateRole(roleId, { included });
+}
+
+/** Every role you picked for a referral, across companies, newest change first. */
+export function listReferralPicks(): Promise<CompanyRole[]> {
+  return apiRequest("/company-roles/picks");
 }

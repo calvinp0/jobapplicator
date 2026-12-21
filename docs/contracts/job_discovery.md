@@ -1002,6 +1002,15 @@ enters To review or Jobs.
   `external_job_id` or a unique title, with its application status and date.
   `GET /company-roles/companies` lists the companies a scan can read.
   `PATCH /company-roles/{id} {included}` puts a role back or sets it aside.
+- **Referral tracking.** `PATCH /company-roles/{id}` also takes
+  `referral_stage` (`picked`, `asked`, `referred`, `dropped`, or `null` to
+  unpick; a change stamps `referral_stage_at`) and `referral_note` (at most
+  2000 characters; blank clears it). Send only the fields that change.
+  `GET /company-roles/picks` lists every picked role across companies,
+  newest change first, including roles no longer listed. A scan never
+  changes a pick. The Referrals tab shows the picks above the company
+  picker, and each scored role opens its full requirement list (met and
+  gap, required and preferred) and reasons.
 - **Nothing is sent to anyone.** "Copy for referrer" copies the company, job
   id, title, place and link to the clipboard; the user sends it themselves.
 
