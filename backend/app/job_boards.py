@@ -1467,7 +1467,150 @@ def _fetch_amazon(
     return _ok(list(found.values()))
 
 
-PROVIDERS = (*_FETCHERS, "comeet", "workday", "eightfold", "amazon", "jsearch")
+# ---- WP Job Manager (WordPress job boards) ----
+#
+# Job boards built on WordPress's WP Job Manager plugin publish their
+# listings through the WordPress REST API:
+#   GET https://<site>/wp-json/wp/v2/job-listings?per_page=100&page=<n>
+#       &_fields=id,date_gmt,link,title,content,meta,job_listing_region
+#   GET https://<site>/wp-json/wp/v2/job_listing_region?per_page=100
+# The site is any WordPress install, so it must be on WPJM_SITES: the app
+# never reads a host you typed that is not listed. A board lists many
+# employers; each posting's company is its ``_company_name``.
+# Not kept: ``_application``, the apply contact, often a private email.
+
+#: Host -> (path of the WordPress install, the country every job is in or
+#: None). The country is added to a location that does not name it, so a
+#: filter place such as "israel" matches "Jerusalem, Jerusalem Area".
+WPJM_SITES: dict[str, tuple[str, Optional[str]]] = {
+    "www.nbn.org.il": ("jobboard", "Israel"),
+}
+#: The watchlist name a site gets when you add it without one. Its jobs carry
+#: their own employers' names; the note says this one is a board.
+WPJM_NAMES = {
+    "www.nbn.org.il/jobboard": "Nefesh B'Nefesh (job board)",
+}
+WPJM_PAGE_SIZE = 100
+WPJM_MAX_LIST_REQUESTS = 10
+WPJM_PAUSE_SECONDS = 1.0
+_WPJM_FIELDS = "id,date_gmt,link,title,content,meta,job_listing_region"
+
+
+def normalize_wpjm_token(value: Any) -> str:
+    """``<host>/<path>`` of a site on WPJM_SITES, in lower case."""
+    token = value.strip().strip("/").lower() if isinstance(value, str) else ""
+    host, _, path = token.partition("/")
+    if host not in WPJM_SITES or WPJM_SITES[host][0] != path:
+        sites = ", ".join(f"{h}/{p}" for h, (p, _) in WPJM_SITES.items())
+        raise ValueError(f"not a WP Job Manager board the app reads; the boards are: {sites}")
+    return token
+
+
+def _wpjm_regions(site: str, opener, timeout: float) -> dict[int, tuple[str, int]]:
+    """Region id -> (name, parent id); empty when the site has no regions."""
+    payload, failure = _get_json(
+        f"https://{site}/wp-json/wp/v2/job_listing_region?per_page=100&_fields=id,name,parent",
+        opener,
+        timeout,
+    )
+    regions: dict[int, tuple[str, int]] = {}
+    if failure is None and isinstance(payload, list):
+        for term in payload:
+            if not isinstance(term, dict):
+                continue
+            term_id, parent = term.get("id"), term.get("parent")
+            name = html.unescape(_clean_str(term.get("name")) or "")
+            if isinstance(term_id, int) and not isinstance(term_id, bool) and name:
+                regions[term_id] = (name, parent if isinstance(parent, int) and not isinstance(parent, bool) else 0)
+    return regions
+
+
+def _wpjm_location(
+    meta: dict, region_ids: Any, regions: dict[int, tuple[str, int]], country: Optional[str]
+) -> Optional[str]:
+    """The posting's own location, else its regions (each place before its
+    parent), with the site's country added when the text does not name it."""
+    place = _clean_str(meta.get("_job_location")) or _wpjm_region_names(region_ids, regions)
+    if country is None or (place and country.lower() in place.lower()):
+        return place
+    return f"{place}, {country}" if place else None
+
+
+def _wpjm_region_names(region_ids: Any, regions: dict[int, tuple[str, int]]) -> Optional[str]:
+    ids = [i for i in region_ids if isinstance(i, int) and not isinstance(i, bool)] if isinstance(region_ids, list) else []
+    parents = {regions[i][1] for i in ids if i in regions}
+    # Leaves first ("Tel Aviv"), then the regions they sit in.
+    ordered = [i for i in ids if i not in parents] + [i for i in ids if i in parents]
+    names = [regions[i][0] for i in ordered if i in regions]
+    return ", ".join(dict.fromkeys(names)) or None
+
+
+def _wpjm_posting(job: dict, site: str, regions: dict[int, tuple[str, int]]) -> Optional[NormalizedPosting]:
+    job_id = job.get("id")
+    title_obj = job.get("title")
+    title = html.unescape(_clean_str(title_obj.get("rendered")) or "") if isinstance(title_obj, dict) else ""
+    url = _usable_url(job.get("link"))
+    meta = job.get("meta") if isinstance(job.get("meta"), dict) else {}
+    if isinstance(job_id, bool) or not isinstance(job_id, int) or not title or url is None:
+        return None
+    if (urlsplit(url).hostname or "").lower() != site.split("/")[0]:
+        return None
+    if meta.get("_filled") in (1, "1", True):
+        return None
+    content = job.get("content")
+    remote = meta.get("_remote_position")
+    return NormalizedPosting(
+        provider="wpjobmanager",
+        external_job_id=f"{site}:{job_id}",
+        title=title,
+        company_name=html.unescape(_clean_str(meta.get("_company_name")) or "") or None,
+        location=_wpjm_location(meta, job.get("job_listing_region"), regions, WPJM_SITES[site.split("/")[0]][1]),
+        remote=True if remote in (1, "1", True) else None,
+        url=url,
+        canonical_url=canonicalize_job_url(url).canonical_url,
+        description_text=_html_or_plain(content.get("rendered"), None) if isinstance(content, dict) else "",
+        posted_at=_parse_dt(job.get("date_gmt")),
+    )
+
+
+def _wpjm_page_failure(code: int) -> BoardFetchResult:
+    # WordPress answers 400 for a page past the last one.
+    if code == 400:
+        return _fail(ERROR_NOT_FOUND, "past the last page")
+    return _status_failure(code)
+
+
+def _fetch_wpjm(token: str, opener, timeout: float, sleep: Callable[[float], None]) -> BoardFetchResult:
+    regions = _wpjm_regions(token, opener, timeout)
+    found: dict[str, NormalizedPosting] = {}
+    for page in range(1, WPJM_MAX_LIST_REQUESTS + 1):
+        sleep(WPJM_PAUSE_SECONDS)
+        query = urlencode({"per_page": WPJM_PAGE_SIZE, "page": page, "_fields": _WPJM_FIELDS})
+        payload, failure = _decode_json(
+            *_get_bytes(
+                f"https://{token}/wp-json/wp/v2/job-listings?{query}",
+                opener,
+                timeout,
+                accept="application/json",
+                status_failure=_wpjm_page_failure,
+            )
+        )
+        if failure is not None:
+            if page > 1 and failure.error == "past the last page":
+                break
+            return failure if not found else _ok(list(found.values()))
+        if not isinstance(payload, list):
+            return _fail(ERROR_BAD_PAYLOAD, "unexpected WP Job Manager response shape")
+        if not payload:
+            break
+        for job in payload:
+            posting = _wpjm_posting(job, token, regions) if isinstance(job, dict) else None
+            if posting is not None:
+                found.setdefault(posting.external_job_id, posting)
+    return _ok(list(found.values()))
+
+
+PROVIDERS = (*_FETCHERS, "comeet", "workday", "eightfold", "amazon", "jsearch", "wpjobmanager")
 
 
 def fetch_postings(
@@ -1530,6 +1673,11 @@ def fetch_postings(
         if opener is None:
             opener = _default_opener()
         return _fetch_amazon(amazon_token, opener, timeout, sleep)
+    if provider == "wpjobmanager":
+        wpjm_token = normalize_wpjm_token(token)
+        if opener is None:
+            opener = _default_opener()
+        return _fetch_wpjm(wpjm_token, opener, timeout, sleep)
     build_url, extract_jobs, to_posting = _FETCHERS[provider]
     if opener is None:
         opener = _default_opener()

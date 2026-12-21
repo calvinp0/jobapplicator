@@ -65,6 +65,7 @@ its own method (for example `browser_extension_current_page`).
 | `comeet` | `https://www.comeet.com/jobs/<slug>/<company_uid>` (the company's hosted page; a position path may follow) |
 | `amazon` | `https://www.amazon.jobs/en/search?country=<ISO3>`; `board_token` is one to ten three-letter country codes, `ISR` or `ISR,AUS` (see below) |
 | `jsearch` | Not a board: a search. `board_token` is `<country>:<query>` (ADR-016; see below) |
+| `wpjobmanager` | A WordPress job board on the backend's list, such as `https://www.nbn.org.il/jobboard/`; `board_token` is `<host>/<path>` (see below) |
 
 The provider ids are lowercase and stable. They are stored in
 `DiscoverySource.provider` and in `JobCapture.source_platform`, and they
@@ -866,8 +867,9 @@ manual run in that state returns `409`.
 - Adding a Comeet source by URL makes one extra `GET` to the company's hosted
   page on `www.comeet.com`, at add time only. No other host is contacted.
 - One request per board per run. No follow-up request per posting. The
-  exceptions are the careers sites and Amazon, which page through their list
-  one request a second under a fixed cap (see their sections).
+  exceptions are the careers sites, Amazon and WP Job Manager boards, which
+  page through their list one request a second under a fixed cap (see their
+  sections).
 - An alert check makes Gmail API calls under the existing `gmail.readonly`
   scope and nothing else. An import makes no outbound request.
 - The backend sends no data about the user to a vendor. A board token is the
@@ -934,6 +936,39 @@ is the employer's own public site, read the way its search page reads it:
   place such as `israel` still matches.
 - Adding by URL takes the country from the address's `country` or
   `normalized_country_code[]` parameter; an address with neither is refused.
+
+## WP Job Manager boards (added 2026-12-21)
+
+Some job boards are WordPress sites running the WP Job Manager plugin, which
+publishes listings through the WordPress REST API. The first is Nefesh
+B'Nefesh's board for immigrants to Israel (`www.nbn.org.il/jobboard`). Its
+`robots.txt` does not disallow the board or the API.
+
+- **Only listed sites.** A WordPress site can be any host, so the backend
+  reads only sites on `job_boards.WPJM_SITES` (host, install path, and the
+  country every job is in). Adding a board by URL or by hand refuses any
+  other host. To read another WP Job Manager board, add it there.
+- **Requests.** One `GET .../wp-json/wp/v2/job_listing_region?per_page=100`
+  for the region names, then
+  `GET .../wp-json/wp/v2/job-listings?per_page=100&page=<n>&_fields=id,date_gmt,link,title,content,meta,job_listing_region`
+  one second apart, at most 10 pages. Paging stops at an empty page or the
+  `400` WordPress returns past the last page. A failure after the first page
+  keeps what was read; a failed region request leaves locations empty.
+- **Mapping.** `external_job_id` is `<host>/<path>:<post id>`; `title` is the
+  unescaped `title.rendered`; `company_name` is the listing's
+  `_company_name`, since a board lists many employers (the watchlist name,
+  "Nefesh B'Nefesh (job board)", is only the fallback); `location` is
+  `_job_location`, else the listing's region names, places before the
+  regions they sit in ("Tel Aviv, Central Region, Israel"), with the site's
+  country added when the text does not name it, so a filter place such as
+  `israel` matches "Jerusalem, Jerusalem Area, Israel"; `remote` is true when
+  `_remote_position` is set; `description_text` is `content.rendered` as
+  text; `posted_at` is `date_gmt`; the URL is `link`, and a listing whose
+  link points at another host is dropped. A listing marked `_filled` is
+  dropped.
+- **Not kept.** `_application`, the apply contact, is often a person's own
+  email address. It is never stored; the posting page shows how to apply.
+- A WP Job Manager board is not a company, so it has no referral shortlist.
 
 ## JSearch searches (ADR-016, added 2026-12-20)
 

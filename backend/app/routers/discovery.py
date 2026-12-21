@@ -48,7 +48,9 @@ _UNSUPPORTED_URL_MESSAGE = (
     "(https://jobs.ashbyhq.com/<board_token>), comeet "
     "(https://www.comeet.com/jobs/<slug>/<company_uid>) and workday "
     "(https://<tenant>.<wdN>.myworkdayjobs.com/<site>); also the careers sites "
-    "apply.careers.microsoft.com and jobs.nvidia.com"
+    "apply.careers.microsoft.com and jobs.nvidia.com, amazon.jobs searches "
+    "(https://www.amazon.jobs/en/search?country=ISR) and the Nefesh B'Nefesh "
+    "job board (https://www.nbn.org.il/jobboard/)"
 )
 
 # Hosts of Comeet's hosted pages. A bare comeet.com is read as www.comeet.com.
@@ -95,6 +97,11 @@ def parse_board_url(url: str) -> tuple[str, str]:
             return "amazon", job_boards.normalize_amazon_token(",".join(codes))
         except ValueError as exc:
             raise ValueError(f"Unsupported amazon.jobs address: {exc}") from exc
+    if parts.scheme.lower() == "https" and host.removeprefix("www.") in {
+        h.removeprefix("www.") for h in job_boards.WPJM_SITES
+    }:
+        site = next(h for h in job_boards.WPJM_SITES if h.removeprefix("www.") == host.removeprefix("www."))
+        return "wpjobmanager", job_boards.normalize_wpjm_token(f"{site}/{job_boards.WPJM_SITES[site][0]}")
     if parts.scheme.lower() == "https" and host in job_boards.EIGHTFOLD_SITES:
         return "eightfold", job_boards.normalize_eightfold_token(
             f"{host}/{job_boards.EIGHTFOLD_SITES[host]}"
@@ -286,6 +293,8 @@ def create_source(
                 company_name = company_name or board_token.split("/")[1].split(".")[0].capitalize()
             elif provider == "amazon":
                 company_name = company_name or "Amazon"
+            elif provider == "wpjobmanager":
+                company_name = company_name or job_boards.WPJM_NAMES.get(board_token, board_token)
             company_name = company_name or board_token
     else:
         provider = payload.provider
@@ -326,6 +335,11 @@ def create_source(
         elif provider == "amazon":
             try:
                 board_token = job_boards.normalize_amazon_token(board_token)
+            except ValueError as exc:
+                raise _unprocessable(str(exc)) from exc
+        elif provider == "wpjobmanager":
+            try:
+                board_token = job_boards.normalize_wpjm_token(board_token)
             except ValueError as exc:
                 raise _unprocessable(str(exc)) from exc
 

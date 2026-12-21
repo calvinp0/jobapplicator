@@ -393,3 +393,37 @@ def test_create_an_amazon_board_by_hand_checks_the_countries(discovery_client):
     )
     assert good.status_code == 201, good.text
     assert good.json()["board_token"] == "ISR,AUS"
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://www.nbn.org.il/jobboard/",
+        "https://nbn.org.il/jobboard/job-category/hi-tech/",
+        "https://www.nbn.org.il/",
+    ],
+)
+def test_create_the_nbn_job_board_from_any_of_its_addresses(discovery_client, url):
+    r = discovery_client.post("/discovery/sources", json={"board_url": url})
+    assert r.status_code == 201, r.text
+    body = r.json()
+    assert (body["provider"], body["board_token"], body["company_name"]) == (
+        "wpjobmanager",
+        "www.nbn.org.il/jobboard",
+        "Nefesh B'Nefesh (job board)",
+    )
+
+
+def test_a_wp_job_manager_board_by_hand_must_be_on_the_list(discovery_client):
+    bad = discovery_client.post(
+        "/discovery/sources",
+        json={"provider": "wpjobmanager", "board_token": "evil.example.com/jobboard", "company_name": "X"},
+    )
+    assert bad.status_code == 422
+    assert "not a WP Job Manager board" in bad.text
+
+
+def test_the_unsupported_address_message_names_every_kind_of_board(discovery_client):
+    r = discovery_client.post("/discovery/sources", json={"board_url": "https://jobs.example.com/careers"})
+    assert r.status_code == 422
+    assert "amazon.jobs" in r.text and "nbn.org.il" in r.text

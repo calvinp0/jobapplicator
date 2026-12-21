@@ -1152,7 +1152,9 @@ export type DiscoveryProvider =
   // amazon.jobs: board_token is three-letter country codes, "ISR" or "ISR,AUS".
   | "amazon"
   // A JSearch search (ADR-016): board_token is "<country>:<query>".
-  | "jsearch";
+  | "jsearch"
+  // A WordPress job board on the backend's list: board_token is "<host>/<path>".
+  | "wpjobmanager";
 
 export interface DiscoverySource {
   id: string;
