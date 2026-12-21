@@ -90,8 +90,11 @@ ADR-005:
 The background service worker does not run on a timer and does not inject
 content scripts into job sites on page load. The capture script is injected
 on demand by the popup *after* the user clicks Capture. One script loads on
-page load, and only on the app's own address (`http://localhost:5173`,
-`http://127.0.0.1:5173`): the app bridge (`app_bridge.js`). It passes three
+page load, and only on local addresses (`http://localhost/*`,
+`http://127.0.0.1/*`): the app bridge (`app_bridge.js`). The manifest cannot
+name the app's port, because Firefox never matches an address pattern that
+has one, so the bridge answers only a page on port 5173 and ignores every
+other local page. It passes three
 requests from the app's page to the background: `PING`;
 `SCAN_WORKDAY_SOURCES`, sent when the user presses "Find new jobs" on the
 Discover page; `CHECK_WORKDAY_POSTINGS`, sent when the user presses

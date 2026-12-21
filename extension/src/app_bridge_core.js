@@ -8,6 +8,13 @@
 export const FROM_APP = "jobapply-app";
 export const FROM_EXTENSION = "jobapply-extension";
 
+/**
+ * The app's port. The manifest cannot name it: Firefox never matches an
+ * address pattern that has a port, so the bridge loads on every local port
+ * and answers only this one.
+ */
+export const APP_PORT = "5173";
+
 /** What the page may ask for. PING says the extension is installed. */
 export const ALLOWED = new Set(["PING", "SCAN_WORKDAY_SOURCES", "SCAN_COMPANY_ROLES", "CHECK_WORKDAY_POSTINGS"]);
 
@@ -25,6 +32,7 @@ export function handleAppMessage(event, { window: win, send, post }) {
   const data = event && event.data;
   // Only the page itself, on its own address, can ask.
   if (event.source !== win || event.origin !== win.location.origin) return false;
+  if (win.location.port !== APP_PORT) return false;
   if (!data || data.source !== FROM_APP || typeof data.id !== "string" || !ALLOWED.has(data.type)) {
     return false;
   }

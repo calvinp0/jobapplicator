@@ -16,7 +16,7 @@ const WORKDAY = "https://*.myworkdayjobs.com/*";
 const BOARDS = ["https://job-boards.greenhouse.io/*", "https://boards.greenhouse.io/*", "https://jobs.lever.co/*"];
 const LOCAL_BACKEND = ["http://127.0.0.1:8000/*", "http://localhost:8000/*"];
 // The one content script on page load: the bridge, on the app's own address.
-const APP_BRIDGE = [{ matches: ["http://localhost:5173/*", "http://127.0.0.1:5173/*"], js: ["app_bridge.js"], run_at: "document_start" }];
+const APP_BRIDGE = [{ matches: ["http://localhost/*", "http://127.0.0.1/*"], js: ["app_bridge.js"], run_at: "document_start" }];
 
 describe("manifest permissions", () => {
   it("chrome manifest keeps narrow access and loads only the app bridge", async () => {

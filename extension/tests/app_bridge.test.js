@@ -2,11 +2,20 @@ import { describe, expect, it, vi } from "vitest";
 
 import { FROM_APP, FROM_EXTENSION, handleAppMessage } from "../src/app_bridge_core.js";
 
-const win = { location: { origin: "http://localhost:5173" } };
+const win = { location: { origin: "http://localhost:5173", port: "5173" } };
 const event = (data, over = {}) => ({ source: win, origin: win.location.origin, data, ...over });
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe("handleAppMessage", () => {
+  it("ignores a page on any other local port", () => {
+    const other = { location: { origin: "http://localhost:3000", port: "3000" } };
+    const send = vi.fn();
+    const post = vi.fn();
+    const ping = { source: other, origin: other.location.origin, data: { source: FROM_APP, type: "PING", id: "1" } };
+    expect(handleAppMessage(ping, { window: other, send, post })).toBe(false);
+    expect(post).not.toHaveBeenCalled();
+  });
+
   it("answers a ping without waking the background", () => {
     const send = vi.fn();
     const post = vi.fn();
