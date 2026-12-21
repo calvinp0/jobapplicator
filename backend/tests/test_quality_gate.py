@@ -421,7 +421,8 @@ def test_long_education_entry_puts_dates_on_their_own_line(tmp_path):
         },
     )
     long_entry, short_entry = document.paragraphs[-2:]
-    assert "\n" in long_entry.text and "\t" not in long_entry.text
+    # The dates move to the next line but stay right-aligned, like the rest.
+    assert "\n\t" in long_entry.text
     assert long_entry.text.endswith("2023 – Present (exp. early 2027)  |  Israel")
     assert "\t" in short_entry.text and "\n" not in short_entry.text
 

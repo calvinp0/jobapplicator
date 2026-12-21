@@ -37,9 +37,11 @@ Every other field is optional; missing optionals are rendered as empty / skipped
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Optional
+
+from .length_budget import read_run_page_target
 
 
 TAILORED_RESUME_JSON_FILENAME = "tailored_resume.json"
@@ -62,6 +64,53 @@ EDUCATION_ONE_LINE_MAX_CHARS = 108
 MARGIN_INCHES = 0.6
 
 
+@dataclass(frozen=True)
+class Layout:
+    """Spacing and type sizes for one render.
+
+    ``line_spacing`` of ``None`` keeps the template default (1.15 lines).
+    """
+
+    level: int
+    line_spacing: Optional[float]
+    margin_inches: float
+    body_pt: float
+    heading_before_pt: float
+    heading_after_pt: float
+    entry_before_pt: float
+    paragraph_after_pt: float
+
+
+# Tried in order until the resume fits its page limit. The last one is the
+# floor: below 9.5pt text and half-inch margins a resume stops reading well,
+# so content has to be cut instead.
+LAYOUTS: tuple[Layout, ...] = (
+    Layout(0, None, MARGIN_INCHES, BODY_FONT_PT, 8, 3, 4, 2),
+    Layout(1, 1.0, MARGIN_INCHES, BODY_FONT_PT, 7, 2, 3, 2),
+    Layout(2, 1.0, 0.5, BODY_FONT_PT, 6, 2, 2, 1),
+    Layout(3, 1.0, 0.5, 9.5, 5, 2, 2, 1),
+)
+DEFAULT_LAYOUT = LAYOUTS[0]
+PAGE_WIDTH_INCHES = 8.5
+
+
+def _text_width_inches(layout: Layout) -> float:
+    """Width between the side margins: the right-aligned dates sit here."""
+    return PAGE_WIDTH_INCHES - 2 * (layout.margin_inches + 0.1)
+
+
+def _education_line_chars(layout: Layout) -> int:
+    """Characters that fit on one education line in ``layout``.
+
+    :data:`EDUCATION_ONE_LINE_MAX_CHARS` was measured for the normal layout;
+    a wider text area or smaller type fits proportionally more.
+    """
+    scale = (_text_width_inches(layout) / _text_width_inches(DEFAULT_LAYOUT)) * (
+        BODY_FONT_PT / layout.body_pt
+    )
+    return int(EDUCATION_ONE_LINE_MAX_CHARS * scale)
+
+
 class RendererError(ValueError):
     """Raised when the structured resume JSON is invalid or unrenderable."""
 
@@ -74,6 +123,9 @@ class RenderResult:
     audit_path: Path
     section_count: int
     bullet_count: int
+    layout_level: int = 0
+    # Measured with LibreOffice; None when it could not be measured.
+    pages: Optional[int] = None
 
 
 # ---------------------------------------------------------------------------
@@ -224,21 +276,24 @@ def validate_resume_payload(data: Any) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 
-def _apply_document_style(document) -> None:
+def _apply_document_style(document, layout: Layout = DEFAULT_LAYOUT) -> None:
     from docx.shared import Inches, Pt  # type: ignore[import-not-found]
 
     for section in document.sections:
-        section.top_margin = Inches(MARGIN_INCHES)
-        section.bottom_margin = Inches(MARGIN_INCHES)
-        section.left_margin = Inches(MARGIN_INCHES + 0.1)
-        section.right_margin = Inches(MARGIN_INCHES + 0.1)
+        section.top_margin = Inches(layout.margin_inches)
+        section.bottom_margin = Inches(layout.margin_inches)
+        section.left_margin = Inches(layout.margin_inches + 0.1)
+        section.right_margin = Inches(layout.margin_inches + 0.1)
 
     normal = document.styles["Normal"]
     normal.font.name = DEFAULT_FONT_NAME
-    normal.font.size = Pt(BODY_FONT_PT)
+    normal.font.size = Pt(layout.body_pt)
     pf = normal.paragraph_format
-    pf.space_after = Pt(2)
+    pf.space_after = Pt(layout.paragraph_after_pt)
     pf.space_before = Pt(0)
+    if layout.line_spacing is not None:
+        # Headings and list bullets are based on Normal, so this reaches them.
+        pf.line_spacing = layout.line_spacing
 
 
 def _add_centered_paragraph(document, text: str, *, size_pt: float, bold: bool = False, color_hex: Optional[str] = None):
@@ -281,12 +336,12 @@ def _add_bottom_border(paragraph) -> None:
     p_pr.append(p_bdr)
 
 
-def _add_section_heading(document, text: str) -> None:
+def _add_section_heading(document, text: str, layout: Layout = DEFAULT_LAYOUT) -> None:
     from docx.shared import Pt, RGBColor  # type: ignore[import-not-found]
 
     paragraph = document.add_paragraph(style="Heading 1")
-    paragraph.paragraph_format.space_before = Pt(8)
-    paragraph.paragraph_format.space_after = Pt(3)
+    paragraph.paragraph_format.space_before = Pt(layout.heading_before_pt)
+    paragraph.paragraph_format.space_after = Pt(layout.heading_after_pt)
     run = paragraph.add_run(text.upper())
     run.bold = True
     run.font.size = Pt(SECTION_HEADING_FONT_PT)
@@ -297,34 +352,27 @@ def _add_section_heading(document, text: str) -> None:
     _add_bottom_border(paragraph)
 
 
-def _add_body_paragraph(document, text: str) -> None:
+def _add_body_paragraph(document, text: str, layout: Layout = DEFAULT_LAYOUT) -> None:
     from docx.shared import Pt  # type: ignore[import-not-found]
 
     paragraph = document.add_paragraph()
-    paragraph.paragraph_format.space_after = Pt(4)
+    paragraph.paragraph_format.space_after = Pt(layout.paragraph_after_pt + 2)
     run = paragraph.add_run(text)
-    run.font.size = Pt(BODY_FONT_PT)
+    run.font.size = Pt(layout.body_pt)
 
 
-def _add_bullet(document, text: str) -> None:
+def _add_bullet(document, text: str, layout: Layout = DEFAULT_LAYOUT) -> None:
     from docx.shared import Pt  # type: ignore[import-not-found]
 
+    # ``add_paragraph(style=...)`` gives a paragraph with no runs; the text is
+    # added as our own run so its size is set explicitly.
     paragraph = document.add_paragraph(style="List Bullet")
-    paragraph.paragraph_format.space_after = Pt(2)
-    for run in paragraph.runs:
-        run.font.size = Pt(BODY_FONT_PT)
-    if not paragraph.runs:
-        run = paragraph.add_run(text)
-        run.font.size = Pt(BODY_FONT_PT)
-    else:
-        # ``List Bullet`` style applies via add_paragraph(style=...) which
-        # produces a paragraph with no runs; we add the text as our own run
-        # so we control the font size explicitly.
-        run = paragraph.add_run(text)
-        run.font.size = Pt(BODY_FONT_PT)
+    paragraph.paragraph_format.space_after = Pt(layout.paragraph_after_pt)
+    run = paragraph.add_run(text)
+    run.font.size = Pt(layout.body_pt)
 
 
-def _add_experience_entry(document, entry: dict[str, Any]) -> int:
+def _add_experience_entry(document, entry: dict[str, Any], layout: Layout = DEFAULT_LAYOUT) -> int:
     """Render one experience entry and return the number of bullets emitted."""
     from docx.shared import Pt  # type: ignore[import-not-found]
 
@@ -335,28 +383,28 @@ def _add_experience_entry(document, entry: dict[str, Any]) -> int:
     subtitle = (entry.get("subtitle") or "").strip()
 
     title_paragraph = document.add_paragraph()
-    title_paragraph.paragraph_format.space_before = Pt(4)
+    title_paragraph.paragraph_format.space_before = Pt(layout.entry_before_pt)
     title_paragraph.paragraph_format.space_after = Pt(0)
     # Tab to push the dates to the right margin so they line up.
     from docx.enum.text import WD_TAB_ALIGNMENT  # type: ignore[import-not-found]
     from docx.shared import Inches  # type: ignore[import-not-found]
 
     tab_stops = title_paragraph.paragraph_format.tab_stops
-    tab_stops.add_tab_stop(Inches(7.0), WD_TAB_ALIGNMENT.RIGHT)
+    tab_stops.add_tab_stop(Inches(_text_width_inches(layout)), WD_TAB_ALIGNMENT.RIGHT)
 
     title_run = title_paragraph.add_run(title)
     title_run.bold = True
-    title_run.font.size = Pt(BODY_FONT_PT + 0.5)
+    title_run.font.size = Pt(layout.body_pt + 0.5)
     if dates:
         title_paragraph.add_run("\t" + dates).italic = True
 
     subtitle_bits = [b for b in (organization, location, subtitle) if b]
     if subtitle_bits:
         subtitle_paragraph = document.add_paragraph()
-        subtitle_paragraph.paragraph_format.space_after = Pt(2)
+        subtitle_paragraph.paragraph_format.space_after = Pt(layout.paragraph_after_pt)
         subtitle_run = subtitle_paragraph.add_run(" • ".join(subtitle_bits))
         subtitle_run.italic = True
-        subtitle_run.font.size = Pt(BODY_FONT_PT)
+        subtitle_run.font.size = Pt(layout.body_pt)
 
     bullets = entry.get("bullets") or []
     count = 0
@@ -364,12 +412,12 @@ def _add_experience_entry(document, entry: dict[str, Any]) -> int:
         text = bullet.strip()
         if not text:
             continue
-        _add_bullet(document, text)
+        _add_bullet(document, text, layout)
         count += 1
     return count
 
 
-def _add_education_entry(document, entry: dict[str, Any]) -> None:
+def _add_education_entry(document, entry: dict[str, Any], layout: Layout = DEFAULT_LAYOUT) -> None:
     from docx.shared import Pt  # type: ignore[import-not-found]
     from docx.enum.text import WD_TAB_ALIGNMENT  # type: ignore[import-not-found]
     from docx.shared import Inches  # type: ignore[import-not-found]
@@ -382,7 +430,7 @@ def _add_education_entry(document, entry: dict[str, Any]) -> None:
     paragraph = document.add_paragraph()
     paragraph.paragraph_format.space_after = Pt(0)
     paragraph.paragraph_format.tab_stops.add_tab_stop(
-        Inches(7.0), WD_TAB_ALIGNMENT.RIGHT
+        Inches(_text_width_inches(layout)), WD_TAB_ALIGNMENT.RIGHT
     )
     primary = institution
     if degree:
@@ -390,22 +438,22 @@ def _add_education_entry(document, entry: dict[str, Any]) -> None:
         primary = f"{institution} \u2013 {degree}" if institution else degree
     run = paragraph.add_run(primary)
     run.bold = True
-    run.font.size = Pt(BODY_FONT_PT + 0.5)
+    run.font.size = Pt(layout.body_pt + 0.5)
     # Dates and location share the right-hand side of the one line, as in the
     # master resumes. A second line per entry cost four lines of a two-page
     # budget on a typical resume.
     trailing = "  |  ".join(bit for bit in (dates, location) if bit)
-    if trailing and len(primary) + len(trailing) > EDUCATION_ONE_LINE_MAX_CHARS:
+    if trailing and len(primary) + len(trailing) > _education_line_chars(layout):
         # Too long for one line: Word would wrap in the middle of the dates.
-        # Put the dates and location on their own line instead.
+        # The dates and location go on the next line, still right-aligned,
+        # so every entry's dates share one column.
         run.add_break()
-        paragraph.add_run(trailing).italic = True
-    elif trailing:
+    if trailing:
         paragraph.add_run("\t" + trailing).italic = True
-    paragraph.paragraph_format.space_after = Pt(2)
+    paragraph.paragraph_format.space_after = Pt(layout.paragraph_after_pt)
 
 
-def _add_skills_section(document, groups: list[dict[str, Any]]) -> None:
+def _add_skills_section(document, groups: list[dict[str, Any]], layout: Layout = DEFAULT_LAYOUT) -> None:
     from docx.shared import Pt  # type: ignore[import-not-found]
 
     for group in groups:
@@ -414,16 +462,18 @@ def _add_skills_section(document, groups: list[dict[str, Any]]) -> None:
         if not items and not label:
             continue
         paragraph = document.add_paragraph()
-        paragraph.paragraph_format.space_after = Pt(2)
+        paragraph.paragraph_format.space_after = Pt(layout.paragraph_after_pt)
         if label:
             run = paragraph.add_run(f"{label}: ")
             run.bold = True
-            run.font.size = Pt(BODY_FONT_PT)
+            run.font.size = Pt(layout.body_pt)
         body_run = paragraph.add_run(", ".join(items))
-        body_run.font.size = Pt(BODY_FONT_PT)
+        body_run.font.size = Pt(layout.body_pt)
 
 
-def render_resume(payload: dict[str, Any], docx_path: Path) -> RenderResult:
+def render_resume(
+    payload: dict[str, Any], docx_path: Path, layout: Layout = DEFAULT_LAYOUT
+) -> RenderResult:
     """Render ``payload`` to ``docx_path`` and return a :class:`RenderResult`.
 
     Caller is responsible for writing the template fidelity audit; this
@@ -433,7 +483,7 @@ def render_resume(payload: dict[str, Any], docx_path: Path) -> RenderResult:
     from docx import Document  # type: ignore[import-not-found]
 
     document = Document()
-    _apply_document_style(document)
+    _apply_document_style(document, layout)
 
     header = payload.get("header") or {}
     name = (header.get("name") or "").strip()
@@ -466,25 +516,25 @@ def render_resume(payload: dict[str, Any], docx_path: Path) -> RenderResult:
     for section in sections:
         kind = section.get("type")
         heading = (section.get("heading") or "").strip() or kind.title()
-        _add_section_heading(document, heading)
+        _add_section_heading(document, heading, layout)
         if kind == "summary":
             for paragraph_text in section.get("paragraphs") or []:
                 text = paragraph_text.strip()
                 if text:
-                    _add_body_paragraph(document, text)
+                    _add_body_paragraph(document, text, layout)
         elif kind == "skills":
-            _add_skills_section(document, section.get("groups") or [])
+            _add_skills_section(document, section.get("groups") or [], layout)
         elif kind == "experience":
             for entry in section.get("entries") or []:
-                bullet_count += _add_experience_entry(document, entry)
+                bullet_count += _add_experience_entry(document, entry, layout)
         elif kind == "education":
             for entry in section.get("entries") or []:
-                _add_education_entry(document, entry)
+                _add_education_entry(document, entry, layout)
         else:
             for item in section.get("items") or []:
                 text = str(item).strip()
                 if text:
-                    _add_bullet(document, text)
+                    _add_bullet(document, text, layout)
                     bullet_count += 1
 
     docx_path.parent.mkdir(parents=True, exist_ok=True)
@@ -494,7 +544,31 @@ def render_resume(payload: dict[str, Any], docx_path: Path) -> RenderResult:
         audit_path=docx_path.parent / TEMPLATE_FIDELITY_AUDIT_FILENAME,
         section_count=len(sections),
         bullet_count=bullet_count,
+        layout_level=layout.level,
     )
+
+
+def render_resume_to_fit(
+    payload: dict[str, Any], docx_path: Path, max_pages: int
+) -> RenderResult:
+    """Render ``payload``, tightening the layout until it fits ``max_pages``.
+
+    Starts from the normal layout and steps through :data:`LAYOUTS` while
+    LibreOffice measures more pages than the limit. Stops at the floor
+    layout even if the resume is still too long: the quality gate then
+    reports it, and the fix is cutting content. Without LibreOffice the
+    normal layout is kept, since nothing can be measured.
+    """
+    from .docx_pages import count_docx_pages
+
+    result = render_resume(payload, docx_path)
+    pages = count_docx_pages(docx_path)
+    for layout in LAYOUTS[1:]:
+        if pages is None or pages <= max_pages:
+            break
+        result = render_resume(payload, docx_path, layout)
+        pages = count_docx_pages(docx_path)
+    return replace(result, pages=pages)
 
 
 # ---------------------------------------------------------------------------
@@ -522,6 +596,7 @@ def render_template_fidelity_audit(
     target_company = (metadata.get("target_company") or "").strip() or "(unknown)"
     target_role = (metadata.get("target_job_title") or "").strip() or "(unknown)"
 
+    layout = LAYOUTS[min(result.layout_level, len(LAYOUTS) - 1)]
     contact_items = (payload.get("header") or {}).get("contact_items") or []
     has_subtitle = bool(((payload.get("header") or {}).get("subtitle") or "").strip())
 
@@ -565,8 +640,9 @@ def render_template_fidelity_audit(
         f"| Horizontal divider lines | {'yes' if source_docx_relpath else 'unknown'} | yes | bottom-border separator |",
         f"| Bullet lists | {'yes' if source_docx_relpath else 'unknown'} | {'yes' if result.bullet_count else 'no (no bullets in JSON)'} | List Bullet style |",
         f"| Date alignment | {'yes' if source_docx_relpath else 'unknown'} | partial | right tab stop approximation |",
-        f"| Margins | {'yes' if source_docx_relpath else 'unknown'} | yes | {MARGIN_INCHES}in top/bottom |",
-        f"| Font family/size consistency | {'yes' if source_docx_relpath else 'unknown'} | yes | {DEFAULT_FONT_NAME} {BODY_FONT_PT}pt body |",
+        f"| Margins | {'yes' if source_docx_relpath else 'unknown'} | yes | {layout.margin_inches}in top/bottom |",
+        f"| Font family/size consistency | {'yes' if source_docx_relpath else 'unknown'} | yes | {DEFAULT_FONT_NAME} {layout.body_pt}pt body |",
+        f"| Fit to page limit | n/a | {'tightened' if layout.level else 'normal layout'} | layout step {layout.level} of {len(LAYOUTS) - 1} |",
         f"| Section spacing | {'yes' if source_docx_relpath else 'unknown'} | yes | uniform space-before/after |",
         "",
         "## Known Limitations",
@@ -606,7 +682,7 @@ def render_resume_from_run(
     json_path = output_dir / TAILORED_RESUME_JSON_FILENAME
     payload = validate_resume_payload(load_resume_json(json_path))
     docx_path = output_dir / TAILORED_RESUME_DOCX_FILENAME
-    result = render_resume(payload, docx_path)
+    result = render_resume_to_fit(payload, docx_path, read_run_page_target(run_dir))
     render_template_fidelity_audit(
         result.audit_path,
         payload,

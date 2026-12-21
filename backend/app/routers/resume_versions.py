@@ -44,7 +44,11 @@ from ..run_directory import (
 )
 from ..length_budget import read_run_page_target
 from ..quality_gate import QualityReport, evaluate_run
-from ..resume_docx_renderer import RendererError, render_resume, validate_resume_payload
+from ..resume_docx_renderer import (
+    RendererError,
+    render_resume_to_fit,
+    validate_resume_payload,
+)
 from ..resume_suggestions import (
     apply_review,
     find_suggestion,
@@ -392,7 +396,9 @@ def _render_applied_docx(
             return
         payload = validate_resume_payload(working_resume)
         applied_path = output_dir / "applied_resume.docx"
-        render_resume(payload, applied_path)
+        render_resume_to_fit(
+            payload, applied_path, read_run_page_target(output_dir.parent)
+        )
         review_state["working_resume_docx_path"] = str(applied_path)
     except (RendererError, OSError, ValueError):
         review_state.pop("working_resume_docx_path", None)
