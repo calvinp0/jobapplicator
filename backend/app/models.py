@@ -143,6 +143,19 @@ class JobCapture(Base):
         DateTime(timezone=True), nullable=True
     )
 
+    # A fit score made while the posting waits for review
+    # (``app.inbox_shortlist``); copied to the job on confirm.
+    fit_json: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    fit_scored_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    fit_scoring_error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+    @property
+    def fit(self) -> Optional[Dict[str, Any]]:
+        """Decode ``fit_json`` into a dict, or ``None`` when absent or invalid."""
+        return _decode_json_object(self.fit_json)
+
     created_job: Mapped[Optional["Job"]] = relationship(
         back_populates="source_capture", uselist=False
     )

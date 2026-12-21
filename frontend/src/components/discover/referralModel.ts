@@ -17,11 +17,11 @@ export function isKept(role: CompanyRole): boolean {
   return role.screen_reason === null || role.included;
 }
 
-export function requiredGaps(role: CompanyRole): FitRequirement[] {
+export function requiredGaps(role: Pick<CompanyRole, "fit">): FitRequirement[] {
   return (role.fit?.missing_requirements ?? []).filter((r) => r.importance === "required");
 }
 
-export function preferredGaps(role: CompanyRole): FitRequirement[] {
+export function preferredGaps(role: Pick<CompanyRole, "fit">): FitRequirement[] {
   return (role.fit?.missing_requirements ?? []).filter((r) => r.importance !== "required");
 }
 
@@ -64,6 +64,13 @@ export function referralNote(role: CompanyRole): string {
     .join(" · ");
   return `${head}\n${role.url}`;
 }
+
+export const VERDICT_WORDS: Record<string, string> = {
+  strong: "Strong fit",
+  possible: "Possible fit",
+  stretch: "Stretch",
+  skip: "Skip",
+};
 
 const STATUS_WORDS: Record<string, string> = {
   draft: "Draft started",

@@ -4,7 +4,8 @@ One worker thread per process takes the queued items in turn and scores each
 with the same call as the "Score fit" button: a job through
 :func:`app.job_fit.score_job`, whose own flag keeps a second request for the
 same job away, and a role on a company's referral shortlist through
-:func:`app.company_roles.score_role`. One at a time, so a batch never runs
+:func:`app.company_roles.score_role`, and a posting waiting for review
+through :func:`app.inbox_shortlist.score_capture`. One at a time, so a batch never runs
 several model calls at once.
 
 The queue and its progress live in memory. A restart of the backend drops
@@ -28,6 +29,7 @@ logger = logging.getLogger(__name__)
 
 KIND_JOB = "job"
 KIND_ROLE = "role"
+KIND_CAPTURE = "capture"
 
 #: One queued item: (kind, id, title shown in the progress line).
 Item = tuple[str, str, str]
@@ -38,7 +40,7 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def _utc(value: Optional[datetime]) -> Optional[datetime]:
+def as_utc(value: Optional[datetime]) -> Optional[datetime]:
     if value is None:
         return None
     return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
@@ -172,6 +174,12 @@ def _score_role(db: Session, role_id: str) -> None:
     company_roles.score_role(db, role_id)
 
 
+def _score_capture(db: Session, capture_id: str) -> None:
+    from . import inbox_shortlist
+
+    inbox_shortlist.score_capture(db, capture_id)
+
+
 def _new_session() -> Session:
     # Looked up on each call so the current database binding is used.
     return importlib.import_module("app.db").SessionLocal()
@@ -186,7 +194,10 @@ def get_scorer() -> BatchScorer:
     global _scorer
     with _scorer_lock:
         if _scorer is None:
-            _scorer = BatchScorer({KIND_JOB: _score_job, KIND_ROLE: _score_role}, _new_session)
+            _scorer = BatchScorer(
+                {KIND_JOB: _score_job, KIND_ROLE: _score_role, KIND_CAPTURE: _score_capture},
+                _new_session,
+            )
         return _scorer
 
 
@@ -254,6 +265,6 @@ def job_candidates(
             continue
         if job.fit_json is None:
             unscored.append(job)
-        elif changed is not None and (scored := _utc(job.fit_scored_at)) is not None and scored < changed:
+        elif changed is not None and (scored := as_utc(job.fit_scored_at)) is not None and scored < changed:
             stale.append(job)
     return unscored, stale, changed

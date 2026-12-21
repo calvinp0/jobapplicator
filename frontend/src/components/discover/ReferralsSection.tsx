@@ -25,15 +25,10 @@ import {
   scorableCount,
   sortPicks,
   stageLabel,
+  VERDICT_WORDS,
 } from "./referralModel";
 
 const POLL_MS = 3000;
-const VERDICT_WORDS: Record<string, string> = {
-  strong: "Strong fit",
-  possible: "Possible fit",
-  stretch: "Stretch",
-  skip: "Skip",
-};
 
 function plural(n: number, one: string, many = `${one}s`) {
   return `${n} ${n === 1 ? one : many}`;

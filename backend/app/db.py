@@ -178,6 +178,13 @@ def ensure_runtime_columns() -> None:
                 "dismissed_at",
                 "ALTER TABLE job_captures ADD COLUMN dismissed_at DATETIME",
             ),
+            # The fit score of a posting still waiting for review.
+            ("fit_json", "ALTER TABLE job_captures ADD COLUMN fit_json TEXT"),
+            ("fit_scored_at", "ALTER TABLE job_captures ADD COLUMN fit_scored_at DATETIME"),
+            (
+                "fit_scoring_error",
+                "ALTER TABLE job_captures ADD COLUMN fit_scoring_error TEXT",
+            ),
         ):
             if col_name not in existing_capture_cols:
                 with engine.begin() as conn:

@@ -5,7 +5,7 @@
 import { apiRequest } from "./client";
 import type { JobFit } from "./types";
 
-export type BatchKind = "job" | "role";
+export type BatchKind = "job" | "role" | "capture";
 
 export interface BatchItem {
   kind: BatchKind;

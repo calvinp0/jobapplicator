@@ -14,6 +14,7 @@ import {
   WatchlistSection,
 } from "../components/discover";
 import { PageHeader, Tabs } from "../components/ui";
+import { InboxShortlist } from "../components/discover/InboxShortlist";
 import { ReferralsSection } from "../components/discover/ReferralsSection";
 import type { TabItem } from "../components/ui";
 import { extractApiDetail } from "../lib/api-errors";
@@ -124,13 +125,18 @@ export function DiscoverPage() {
       <RunBar state={runState} onShowResults={() => setTab("history")} />
       <Tabs label="Discover" idPrefix="discover" tabs={tabs} active={tab} onChange={setTab}>
         {tab === "review" ? (
-          <InboxSection
-            captures={captures}
-            loadError={capturesList.error}
-            hasSources={sources === null ? null : sources.length > 0}
-            onRetry={() => void loadCaptures()}
-            setCaptures={capturesList.change}
-          />
+          <>
+            {toReview ? (
+              <InboxShortlist waiting={toReview} setCaptures={capturesList.change} />
+            ) : null}
+            <InboxSection
+              captures={captures}
+              loadError={capturesList.error}
+              hasSources={sources === null ? null : sources.length > 0}
+              onRetry={() => void loadCaptures()}
+              setCaptures={capturesList.change}
+            />
+          </>
         ) : tab === "boards" ? (
           <WatchlistSection
             sources={sources}

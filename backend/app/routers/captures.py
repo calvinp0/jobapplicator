@@ -516,6 +516,13 @@ def confirm_capture(
         )
 
     job = _job_from_capture(capture)
+    # A score made while the posting waited comes along, unless the
+    # description it was made from was just replaced.
+    if payload is None or payload.description_text is None:
+        # Imported here for the same reason as the literals above.
+        from ..inbox_shortlist import copy_fit
+
+        copy_fit(capture, job)
 
     capture.user_confirmed = True
     db.add(job)
