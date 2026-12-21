@@ -5454,6 +5454,15 @@ fieldset.field legend {
   margin-bottom: var(--space-2);
 }
 
+.discover-group-title {
+  margin: var(--space-4) 0 var(--space-1);
+  font-size: 0.95rem;
+}
+
+.discover-group-empty {
+  margin: 0;
+}
+
 .discover-list {
   list-style: none;
   margin: 0;

@@ -201,6 +201,68 @@ export function WatchlistSection({
     }
   }
 
+  const searches = (sources ?? []).filter((source) => source.provider === "jsearch");
+  const boards = (sources ?? []).filter((source) => source.provider !== "jsearch");
+
+  function renderRow(source: DiscoverySource) {
+    const busy = busyIds.has(source.id);
+    const checkedAt = parseTimestamp(source.last_polled_at);
+    return (
+      <li key={source.id} className="discover-row">
+        <div className="discover-row-main">
+          <p className="discover-row-title">
+            <strong>{source.company_name}</strong>
+            {source.enabled ? null : (
+              <StatusBadge variant="draft">Paused</StatusBadge>
+            )}
+          </p>
+          <p className="discover-row-meta">
+            {sourceMeta(source)}
+          </p>
+          <p className="discover-row-meta">
+            {checkedAt ? (
+              <time dateTime={checkedAt.toISOString()}>
+                Last checked {formatWhen(checkedAt)}
+              </time>
+            ) : (
+              "Not checked yet"
+            )}
+          </p>
+          {source.last_error ? (
+            <p className="discover-row-error">
+              <StatusBadge variant="failed">Error</StatusBadge>{" "}
+              <span>{source.last_error}</span>
+            </p>
+          ) : null}
+        </div>
+        <div className="discover-row-actions">
+          <label className="field-inline">
+            <input
+              type="checkbox"
+              ref={(el) => {
+                if (el) checkboxRefs.current.set(source.id, el);
+                else checkboxRefs.current.delete(source.id);
+              }}
+              checked={source.enabled}
+              aria-busy={busy ? "true" : undefined}
+              onChange={() => void handleToggle(source)}
+            />
+            <span>Include {source.company_name} in runs</span>
+          </label>
+          <Button
+            variant="danger"
+            size="sm"
+            aria-label={`Remove ${source.company_name} from watchlist`}
+            aria-disabled={busy ? "true" : undefined}
+            onClick={() => void handleRemove(source)}
+          >
+            Remove
+          </Button>
+        </div>
+      </li>
+    );
+  }
+
   return (
     <DiscoverSection
       ref={headingRef}
@@ -389,66 +451,22 @@ export function WatchlistSection({
           description="Add a company board above to start finding jobs, for example https://boards.greenhouse.io/example-co"
         />
       ) : (
-        <ul className="discover-list">
-          {sources.map((source) => {
-            const busy = busyIds.has(source.id);
-            const checkedAt = parseTimestamp(source.last_polled_at);
-            return (
-              <li key={source.id} className="discover-row">
-                <div className="discover-row-main">
-                  <p className="discover-row-title">
-                    <strong>{source.company_name}</strong>
-                    {source.enabled ? null : (
-                      <StatusBadge variant="draft">Paused</StatusBadge>
-                    )}
-                  </p>
-                  <p className="discover-row-meta">
-                    {sourceMeta(source)}
-                  </p>
-                  <p className="discover-row-meta">
-                    {checkedAt ? (
-                      <time dateTime={checkedAt.toISOString()}>
-                        Last checked {formatWhen(checkedAt)}
-                      </time>
-                    ) : (
-                      "Not checked yet"
-                    )}
-                  </p>
-                  {source.last_error ? (
-                    <p className="discover-row-error">
-                      <StatusBadge variant="failed">Error</StatusBadge>{" "}
-                      <span>{source.last_error}</span>
-                    </p>
-                  ) : null}
-                </div>
-                <div className="discover-row-actions">
-                  <label className="field-inline">
-                    <input
-                      type="checkbox"
-                      ref={(el) => {
-                        if (el) checkboxRefs.current.set(source.id, el);
-                        else checkboxRefs.current.delete(source.id);
-                      }}
-                      checked={source.enabled}
-                      aria-busy={busy ? "true" : undefined}
-                      onChange={() => void handleToggle(source)}
-                    />
-                    <span>Include {source.company_name} in runs</span>
-                  </label>
-                  <Button
-                    variant="danger"
-                    size="sm"
-                    aria-label={`Remove ${source.company_name} from watchlist`}
-                    aria-disabled={busy ? "true" : undefined}
-                    onClick={() => void handleRemove(source)}
-                  >
-                    Remove
-                  </Button>
-                </div>
-              </li>
-            );
-          })}
-        </ul>
+        <>
+          <h3 className="discover-group-title">JSearch searches ({searches.length})</h3>
+          {searches.length === 0 ? (
+            <p className="muted discover-group-empty">
+              No JSearch searches yet. Use &ldquo;Add a JSearch search&rdquo; above; each one you add appears here.
+            </p>
+          ) : (
+            <ul className="discover-list" aria-label="JSearch searches">
+              {searches.map(renderRow)}
+            </ul>
+          )}
+          <h3 className="discover-group-title">Company boards ({boards.length})</h3>
+          <ul className="discover-list" aria-label="Company boards">
+            {boards.map(renderRow)}
+          </ul>
+        </>
       )}
     </DiscoverSection>
   );

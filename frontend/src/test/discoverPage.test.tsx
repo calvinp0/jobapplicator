@@ -574,12 +574,25 @@ describe("watchlist", () => {
     await user.type(screen.getByLabelText("Search for"), "  python   developer ");
     await user.click(screen.getByRole("button", { name: "Add search" }));
 
-    await screen.findByText(/JSearch search · “python developer” in IL/);
+    // The new search is listed under its own heading, apart from the boards.
+    const searches = await screen.findByRole("list", { name: "JSearch searches" });
+    expect(within(searches).getByText(/JSearch search · “python developer” in IL/)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "JSearch searches (1)" })).toBeInTheDocument();
+    expect(screen.queryByText(/No JSearch searches yet/)).not.toBeInTheDocument();
     expect(backend.callsTo("POST", /\/discovery\/sources$/)[0].body).toEqual({
       provider: "jsearch",
       board_token: "il:python developer",
     });
     expect(screen.getByLabelText("Search for")).toHaveValue("");
+  });
+
+  it("says when there are boards but no JSearch searches", async () => {
+    setup({ sources: [source()] });
+    await ready();
+    expect(await screen.findByRole("heading", { name: "JSearch searches (0)" })).toBeInTheDocument();
+    expect(screen.getByText(/No JSearch searches yet/)).toBeInTheDocument();
+    const boards = screen.getByRole("list", { name: "Company boards" });
+    expect(within(boards).getByText("Example Corp")).toBeInTheDocument();
   });
 
   it("does not send a JSearch search without a query or with a bad country", async () => {
