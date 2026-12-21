@@ -660,7 +660,8 @@ export interface ResumeSuggestion {
   reason: string;
   evidence_refs: EvidenceRef[];
   ats_keywords: string[];
-  confidence: number | null;
+  /** "high", "medium" or "low"; older drafts give a number from 0 to 1. */
+  confidence: number | string | null;
   risk: string;
   status: SuggestionStatus;
   revision_instruction: string;

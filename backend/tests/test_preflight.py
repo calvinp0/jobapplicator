@@ -2087,3 +2087,29 @@ def test_worker_falls_back_to_deterministic_when_setting_unreadable(
     assert _manifest(run_dir)["provider"] == "deterministic"
     assert not calls.exists()
     assert "preflight provider setting unreadable" in (run_dir / "run.log").read_text()
+
+
+def test_keywords_given_only_as_groups_are_rebuilt_not_dropped():
+    from app.preflight import validate_ats_keywords
+
+    valid, reason = validate_ats_keywords(
+        {"target_company": "Amazon", "groups": {"required": ["Python"], "preferred": ["AWS"], "tools": ["Python", "Git"]}}
+    )
+    assert reason is None
+    assert [(k["keyword"], k["category"], k["priority"]) for k in valid["keywords"]] == [
+        ("Python", "required", "high"),
+        ("AWS", "preferred", "medium"),
+        ("Git", "industry", "medium"),
+    ]
+
+
+def test_groups_missing_are_rebuilt_from_keywords():
+    from app.preflight import validate_ats_keywords
+
+    valid, reason = validate_ats_keywords(
+        {"keywords": [{"keyword": "Slurm", "category": "required"}, {"keyword": "on-call", "category": "responsibility"}]}
+    )
+    assert reason is None
+    assert valid["groups"]["required"] == ["Slurm"] and valid["groups"]["responsibilities"] == ["on-call"]
+    # With neither half there is nothing to keep.
+    assert validate_ats_keywords({"target_company": "X"})[1] == "missing required field: keywords"

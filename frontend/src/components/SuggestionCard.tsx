@@ -23,7 +23,9 @@ function riskClass(risk: string): string {
   return `suggestion-risk suggestion-risk-${risk}`;
 }
 
-function formatConfidence(confidence: number | null): string | null {
+// Drafts give a level (high, medium, low); older ones a number from 0 to 1.
+function formatConfidence(confidence: number | string | null): string | null {
+  if (typeof confidence === "string") return confidence.trim() || null;
   if (confidence === null || Number.isNaN(confidence)) return null;
   return `${Math.round(confidence * 100)}%`;
 }

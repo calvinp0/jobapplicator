@@ -334,6 +334,15 @@ describe("ResumeReviewPage workspace (task 114)", () => {
     );
   });
 
+  it("shows a confidence level as a word, not as NaN%", async () => {
+    getResumeSuggestionsMock.mockResolvedValue(
+      payload({ suggestions: [suggestion({ confidence: "high" })] }),
+    );
+    renderReview();
+    expect(await screen.findByText("confidence: high")).toBeInTheDocument();
+    expect(screen.queryByText(/NaN/)).not.toBeInTheDocument();
+  });
+
   it("leaves a project out of the resume and puts it back", async () => {
     const projects: StructuredResume = {
       header: { name: "Test Candidate", contact_items: [] },

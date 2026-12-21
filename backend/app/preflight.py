@@ -1801,10 +1801,55 @@ def validate_job_summary(
     return obj, None
 
 
+# Group name -> (category, priority, kind) for a keyword rebuilt from a group.
+_KEYWORD_FROM_GROUP = {
+    "required": ("required", "high", None),
+    "preferred": ("preferred", "medium", None),
+    "tools": ("industry", "medium", "tool"),
+    "domains": ("industry", "low", "domain"),
+    "responsibilities": ("responsibility", "medium", None),
+}
+
+
+def complete_ats_keywords(data: Any) -> Any:
+    """Fill a missing half of the keyword answer from the other half.
+
+    The model sometimes returns only ``groups`` (keywords listed by kind) or
+    only ``keywords``. Rebuilding the missing half keeps its answer, which
+    beats falling back to the dictionary extractor.
+    """
+    if not isinstance(data, dict):
+        return data
+    groups, keywords = data.get("groups"), data.get("keywords")
+    if not isinstance(keywords, list) and isinstance(groups, dict):
+        rebuilt, seen = [], set()
+        for name, (category, priority, kind) in _KEYWORD_FROM_GROUP.items():
+            for word in groups.get(name) or []:
+                if isinstance(word, str) and word.strip() and word.strip().lower() not in seen:
+                    seen.add(word.strip().lower())
+                    entry = {"keyword": word.strip(), "category": category, "priority": priority}
+                    if kind:
+                        entry["kind"] = kind
+                    rebuilt.append(entry)
+        if rebuilt:
+            data = {**data, "keywords": rebuilt}
+    elif isinstance(keywords, list) and not isinstance(groups, dict):
+        by_group: dict[str, list[str]] = {name: [] for name in _KEYWORD_FROM_GROUP}
+        for kw in keywords:
+            if not isinstance(kw, dict) or not isinstance(kw.get("keyword"), str):
+                continue
+            name = {"required": "required", "preferred": "preferred", "responsibility": "responsibilities"}.get(
+                kw.get("category"), "domains" if kw.get("kind") == "domain" else "tools"
+            )
+            by_group[name].append(kw["keyword"])
+        data = {**data, "groups": by_group}
+    return data
+
+
 def validate_ats_keywords(
     data: Any,
 ) -> tuple[Optional[dict[str, Any]], Optional[str]]:
-    obj, reason = _require_dict(data)
+    obj, reason = _require_dict(complete_ats_keywords(data))
     if reason:
         return None, reason
     for key in ("keywords", "groups"):
