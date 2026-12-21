@@ -627,6 +627,8 @@ export interface RevisionFeedbackCreate {
   // is resolved server-side through the same DB + filesystem discovery
   // path as first-draft runs.
   additional_evidence_source_ids?: string[];
+  /** A new page limit for the revision; omitted, it keeps the draft's. */
+  page_target?: 1 | 2;
 }
 
 export interface RevisionFeedback {

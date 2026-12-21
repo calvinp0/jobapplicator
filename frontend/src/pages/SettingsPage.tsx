@@ -35,6 +35,7 @@ import type {
 } from "../api";
 import { extractApiDetail } from "../lib/api-errors";
 import { JSearchKeyCard } from "../components/settings/JSearchKeyCard";
+import { ResumeLengthCard } from "../components/settings/ResumeLengthCard";
 import { Button, PageHeader, SettingInfo, SettingsGroup } from "../components/ui";
 
 const DEFAULT_REDIRECT_URI = "http://localhost:8000/gmail/oauth/callback";
@@ -2353,6 +2354,13 @@ export function SettingsPage() {
             await refreshEvidence();
           }}
         />
+      </SettingsGroup>
+
+      <SettingsGroup
+        label="Resume length"
+        description="How long a tailored resume may be."
+      >
+        <ResumeLengthCard />
       </SettingsGroup>
 
       <SettingsGroup

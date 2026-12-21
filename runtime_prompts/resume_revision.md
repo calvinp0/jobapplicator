@@ -21,6 +21,7 @@ are:
 
 ```text
 input/revision_feedback.md
+input/length_budget.json             (the page limit and length budgets for this draft)
 input/writing_brief.md               (when the user set a tone, language or notes)
 input/current_tailored_resume.md
 input/current_tailored_resume.json   (when the prior draft has structured JSON)
@@ -54,6 +55,15 @@ user chose for this job before the first draft. Keep the revision in that
 tone and language. Where the revision feedback asks for something else, the
 feedback wins: it is newer. Like the feedback, the brief is never evidence.
 
+## Page Limit
+
+`input/length_budget.json` holds the page limit (`max_pages`) and the
+length budgets for this revision. It can be shorter than the current
+draft: when the draft is two pages and `max_pages` is 1, cutting to one
+page is part of this revision even if the feedback does not mention it.
+Cut by choosing what matters most for this job, not by trimming every
+entry, and record what you left out in `output/change_log.md`.
+
 ## Revision Request
 
 `input/revision_feedback.md` carries the user's free-text feedback plus
@@ -84,9 +94,10 @@ steering under the same rules as user feedback:
 
 - Fix every automatic finding. To meet a length budget, cut the content
   that matters least for this job and record the cut in
-  `output/change_log.md`. The budgets are: summary about 70 words, at
-  most 6 skill groups, at most 5 bullets per entry, about 25 words per
-  bullet, and two pages overall.
+  `output/change_log.md`. The budgets are the numbers in
+  `input/length_budget.json`, including `max_pages`, the page limit.
+  It can differ from the first draft's: follow this file, not the
+  first draft's length.
 - Apply each change the review recommends that the evidence supports.
   Where the review reports a gap in fit that no evidence closes, change
   nothing for it and say so in `output/claim_audit.md`. Such a gap does

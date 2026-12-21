@@ -24,17 +24,15 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Optional
 
+from .length_budget import LengthBudget, budget_for, read_run_budget
+
 SEVERITY_BLOCK = "block"
 SEVERITY_WARN = "warn"
 
-# Budgets from the "Length and Content Budgets" section of
-# runtime_prompts/resume_tailoring.md, with a little slack so a draft that
-# is one word over is not flagged.
-SUMMARY_MAX_WORDS = 75
-SKILL_GROUPS_MAX = 6
-BULLETS_PER_ENTRY_MAX = 5
-BULLET_MAX_WORDS = 30
-EXPERIENCE_ENTRIES_MAX = 8
+# Budgets come from the run's ``input/length_budget.json`` (app.length_budget),
+# the same numbers the model was given, with a little slack on word counts so
+# a draft that is one word over is not flagged.
+_WORD_SLACK = 5
 
 # Line model for the page estimate. The numbers follow
 # resume_docx_renderer.py: Calibri body text on US Letter with 0.6 inch
@@ -43,8 +41,6 @@ _BODY_CHARS_PER_LINE = 105
 _BULLET_CHARS_PER_LINE = 100
 # Calibrated on 2026-11-29 against LibreOffice renders of seven drafts.
 _LINES_PER_PAGE = 50.0
-PAGES_WARN_ABOVE = 2.0
-PAGES_BLOCK_ABOVE = 2.2
 
 # A run of this many consecutive words shared with the job description
 # counts as an echo of the posting.
@@ -81,8 +77,11 @@ class Finding:
     message: str
 
 
-MAX_PAGES = 2
-_PAGE_FINDING_CODES = frozenset({"over_two_pages", "near_two_pages"})
+_PAGE_FINDING_CODES = frozenset({"over_page_limit", "near_page_limit"})
+
+
+def _pages_word(pages: int) -> str:
+    return "one page" if pages == 1 else f"{pages} pages"
 
 
 @dataclass(frozen=True)
@@ -176,7 +175,10 @@ def estimate_pages(resume: dict[str, Any]) -> float:
     return round(lines / _LINES_PER_PAGE, 2)
 
 
-def check_length(resume: dict[str, Any]) -> tuple[float, list[Finding]]:
+def check_length(
+    resume: dict[str, Any], budget: Optional[LengthBudget] = None
+) -> tuple[float, list[Finding]]:
+    budget = budget or budget_for(None)
     findings: list[Finding] = []
 
     summary_words = sum(
@@ -184,74 +186,79 @@ def check_length(resume: dict[str, Any]) -> tuple[float, list[Finding]]:
         for s in _sections(resume, "summary")
         for p in s.get("paragraphs") or []
     )
-    if summary_words > SUMMARY_MAX_WORDS:
+    if summary_words > budget.summary_max_words + _WORD_SLACK:
         findings.append(
             Finding(
                 "summary_too_long",
                 SEVERITY_WARN,
-                f"The summary has {summary_words} words; the budget is about 70.",
+                f"The summary has {summary_words} words; the budget is about "
+                f"{budget.summary_max_words}.",
             )
         )
 
     groups = sum(len(s.get("groups") or []) for s in _sections(resume, "skills"))
-    if groups > SKILL_GROUPS_MAX:
+    if groups > budget.skill_groups_max:
         findings.append(
             Finding(
                 "too_many_skill_groups",
                 SEVERITY_WARN,
-                f"Skills has {groups} groups; the budget is {SKILL_GROUPS_MAX}.",
+                f"Skills has {groups} groups; the budget is {budget.skill_groups_max}.",
             )
         )
 
     entries = [e for s in _sections(resume, "experience") for e in s.get("entries") or []]
-    if len(entries) > EXPERIENCE_ENTRIES_MAX:
+    if len(entries) > budget.entries_max:
         findings.append(
             Finding(
                 "too_many_entries",
                 SEVERITY_WARN,
                 f"There are {len(entries)} experience and project entries; "
-                f"the budget is {EXPERIENCE_ENTRIES_MAX}.",
+                f"the budget is {budget.entries_max}.",
             )
         )
     for entry in entries:
         bullets = [b for b in entry.get("bullets") or [] if b.strip()]
         title = (entry.get("title") or "an entry").strip()
-        if len(bullets) > BULLETS_PER_ENTRY_MAX:
+        if len(bullets) > budget.bullets_per_entry_max:
             findings.append(
                 Finding(
                     "too_many_bullets",
                     SEVERITY_WARN,
                     f"\"{title}\" has {len(bullets)} bullets; the budget is "
-                    f"{BULLETS_PER_ENTRY_MAX}.",
+                    f"{budget.bullets_per_entry_max}.",
                 )
             )
-        long_bullets = [b for b in bullets if len(_words(b)) > BULLET_MAX_WORDS]
+        long_bullets = [
+            b for b in bullets if len(_words(b)) > budget.bullet_max_words + _WORD_SLACK
+        ]
         if long_bullets:
             findings.append(
                 Finding(
                     "bullet_too_long",
                     SEVERITY_WARN,
                     f"\"{title}\" has {len(long_bullets)} bullet(s) over "
-                    f"{BULLET_MAX_WORDS} words; the budget is about 25.",
+                    f"{budget.bullet_max_words + _WORD_SLACK} words; the budget is about "
+                    f"{budget.bullet_max_words}.",
                 )
             )
 
     pages = estimate_pages(resume)
-    if pages > PAGES_BLOCK_ABOVE:
+    limit = _pages_word(budget.max_pages)
+    if pages > budget.pages_block_above:
         findings.append(
             Finding(
-                "over_two_pages",
+                "over_page_limit",
                 SEVERITY_BLOCK,
-                f"Estimated length is {pages:.1f} pages; the limit is two. "
+                f"Estimated length is {pages:.1f} pages; the limit is {limit}. "
                 "This is an estimate from line counts, so check the Word file.",
             )
         )
-    elif pages > PAGES_WARN_ABOVE:
+    elif pages > budget.pages_warn_above:
         findings.append(
             Finding(
-                "near_two_pages",
+                "near_page_limit",
                 SEVERITY_WARN,
-                f"Estimated length is {pages:.1f} pages, slightly over two. "
+                f"Estimated length is {pages:.1f} pages, slightly over {limit}. "
                 "This is an estimate from line counts, so check the Word file.",
             )
         )
@@ -453,18 +460,21 @@ def evaluate(
     review_markdown: Optional[str] = None,
     run_dir: Optional[Path] = None,
     measured_pages: Optional[int] = None,
+    budget: Optional[LengthBudget] = None,
 ) -> QualityReport:
     """Evaluate a draft.
 
+    ``budget`` is the run's length budget (two pages when not given).
     ``measured_pages`` is the page count of the rendered Word file. When it
-    is known it replaces the line-count estimate for the two-page limit.
+    is known it replaces the line-count estimate for the page limit.
     """
+    budget = budget or budget_for(None)
     findings: list[Finding] = []
     pages: Optional[float] = None
     verdict = parse_recruiter_verdict(review_markdown)
     findings.extend(check_verdict(verdict))
     if isinstance(resume, dict) and resume.get("sections"):
-        pages, length_findings = check_length(resume)
+        pages, length_findings = check_length(resume, budget)
         if measured_pages is not None:
             length_findings = [
                 f for f in length_findings if f.code not in _PAGE_FINDING_CODES
@@ -472,13 +482,13 @@ def evaluate(
         findings.extend(length_findings)
         findings.extend(check_text_rules(resume))
         findings.extend(check_posting_echo(resume, job_description or ""))
-    if measured_pages is not None and measured_pages > MAX_PAGES:
+    if measured_pages is not None and measured_pages > budget.max_pages:
         findings.append(
             Finding(
-                "over_two_pages",
+                "over_page_limit",
                 SEVERITY_BLOCK,
                 f"The Word file is {measured_pages} pages; the limit is "
-                f"{MAX_PAGES}. Cut the content that matters least for this job.",
+                f"{_pages_word(budget.max_pages)}. Cut the content that matters least for this job.",
             )
         )
     if run_dir is not None:
@@ -517,6 +527,7 @@ def evaluate_run(run_dir: Path, resume: Optional[dict[str, Any]] = None) -> Qual
         review_markdown=_read(run_dir / "output" / "recruiter_review.md"),
         run_dir=run_dir,
         measured_pages=measured_pages,
+        budget=read_run_budget(run_dir),
     )
 
 

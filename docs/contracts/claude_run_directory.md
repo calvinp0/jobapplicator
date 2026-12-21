@@ -391,6 +391,25 @@ wins because it was written for this job. A revision run (ADR-008) carries the s
 run's `writing_brief.md` over verbatim, and `resume_revision.md` names it;
 the revision feedback wins where the two disagree, because it is newer.
 
+### `length_budget.json`
+
+The page limit and the length budgets for this draft, from
+`backend/app/length_budget.py`: `max_pages` (1 or 2),
+`summary_max_lines`, `summary_max_words`, `top_role_bullets`,
+`other_role_bullets`, `bullets_per_entry_max`, `bullet_max_words`,
+`skill_groups_max`, `entries_max`, and the estimate thresholds
+`pages_warn_above` and `pages_block_above`. Always staged, and counted in
+the input hash.
+
+The page limit comes from the writing brief's `pages` on `POST /runs`, or
+else from the Settings default (`GET`/`PUT /settings/resume-length`, stored
+as `app_settings.resume_page_target`, one page on a fresh install). A
+revision keeps its source run's limit unless the request sends
+`page_target`. `resume_tailoring.md` and `resume_revision.md` take their
+length numbers from this file, and the quality gate checks the draft
+against the same file. A run staged before the file existed is checked
+against two pages.
+
 ### `revision_feedback.md`
 
 User-authored feedback on a prior tailored draft, used to drive a follow-up tailoring run.
@@ -1125,15 +1144,15 @@ Backwards compatibility: runs created before this field existed have no
 
 `backend/app/quality_gate.py` checks a draft without a model. It reads
 `output/tailored_resume.json`, `output/recruiter_review.md`,
-`input/job_description.md` and the files under `input/evidence_sources/`,
-and reports findings of two severities.
+`input/job_description.md`, `input/length_budget.json` and the files under
+`input/evidence_sources/`, and reports findings of two severities.
 
 | Finding | Severity | What it means |
 | --- | --- | --- |
 | `review_verdict` | block | The recruiter review's "Overall Recommendation" is "Needs revision before submit" or "Do not submit yet". |
-| `over_two_pages` | block | Estimated length is above 2.2 pages. |
-| `near_two_pages` | warn | Estimated length is between 2.0 and 2.2 pages. |
-| `summary_too_long`, `too_many_skill_groups`, `too_many_bullets`, `bullet_too_long`, `too_many_entries` | warn | A length budget from the tailoring prompt is exceeded. |
+| `over_page_limit` | block | Estimated length is above `pages_block_above` (1.1 for one page, 2.2 for two), or the measured Word file is longer than `max_pages`. |
+| `near_page_limit` | warn | Estimated length is between `pages_warn_above` and `pages_block_above`. |
+| `summary_too_long`, `too_many_skill_groups`, `too_many_bullets`, `bullet_too_long`, `too_many_entries` | warn | A budget in `input/length_budget.json` is exceeded (word counts with five words of slack). |
 | `posting_echo` | warn | A summary line or bullet repeats six consecutive words of the job description. |
 | `em_dash` | warn | The resume text contains an em dash. |
 | `empty_evidence` | warn | A staged evidence file was empty or held only a TODO line. |
@@ -1193,8 +1212,8 @@ Exports are **copies** — the internal run artifacts are left untouched.
 
 When LibreOffice is installed (`soffice` or `libreoffice` on `PATH`, or the
 binary named by `JOBAPPLY_SOFFICE`), the gate renders the draft's DOCX to PDF
-and counts its pages. A file longer than two pages is a blocking
-`over_two_pages` finding, and the line-count estimate is not used for the
+and counts its pages. A file longer than the run's `max_pages` is a blocking
+`over_page_limit` finding, and the line-count estimate is not used for the
 limit. The count is cached in `output/<name>.docx.pages.json`, keyed by the
 file's size and modification time. Without LibreOffice, or with
 `JOBAPPLY_MEASURE_PAGES=off`, the gate falls back to the estimate. The report

@@ -7,7 +7,12 @@ import {
   listRevisionFeedbacks,
   submitRevisionFeedback,
 } from "../../api";
-import type { ClaudeRun, ResumeVersion, RevisionFeedback } from "../../api";
+import type {
+  ClaudeRun,
+  ResumeVersion,
+  RevisionFeedback,
+  RevisionFeedbackCreate,
+} from "../../api";
 import { extractApiDetail } from "../../lib/api-errors";
 import { usePollWhile } from "../jobs/usePollWhile";
 
@@ -77,6 +82,7 @@ export function RefineChat({
   const [runs, setRuns] = useState<Record<string, ClaudeRun>>({});
   const [message, setMessage] = useState("");
   const [flags, setFlags] = useState<Record<string, boolean>>({});
+  const [pageTarget, setPageTarget] = useState<"" | "1" | "2">("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -133,18 +139,17 @@ export function RefineChat({
     setSending(true);
     setError(null);
     const active = Object.keys(flags).filter((k) => flags[k]);
-    const body =
-      active.length > 0
-        ? {
-            feedback_markdown: text,
-            structured_flags: Object.fromEntries(active.map((k) => [k, true])),
-          }
-        : { feedback_markdown: text };
+    const body: RevisionFeedbackCreate = { feedback_markdown: text };
+    if (active.length > 0) {
+      body.structured_flags = Object.fromEntries(active.map((k) => [k, true]));
+    }
+    if (pageTarget) body.page_target = pageTarget === "1" ? 1 : 2;
     try {
       const created = await submitRevisionFeedback(versionId, body);
       setFeedbacks((prev) => [...prev.filter((f) => f.id !== created.id), created]);
       setMessage("");
       setFlags({});
+      setPageTarget("");
     } catch (err: unknown) {
       setError(extractApiDetail(err));
     } finally {
@@ -253,6 +258,17 @@ export function RefineChat({
                 </label>
               ))}
             </fieldset>
+            <label className="refine-pages">
+              <span>Page limit</span>
+              <select
+                value={pageTarget}
+                onChange={(e) => setPageTarget(e.target.value as "" | "1" | "2")}
+              >
+                <option value="">Same as this draft</option>
+                <option value="1">One page</option>
+                <option value="2">Two pages</option>
+              </select>
+            </label>
             <button type="submit" disabled={sending || message.trim().length === 0}>
               {sending ? "Sending…" : "Send"}
             </button>

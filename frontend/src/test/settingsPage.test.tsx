@@ -57,6 +57,8 @@ vi.mock("../api", () => ({
   importMasterResumeFile: importMasterResumeFileMock,
   importEvidenceSourceFile: importEvidenceSourceFileMock,
   resetLocalData: resetLocalDataMock,
+  getResumeLength: vi.fn(() => Promise.resolve({ default_pages: 1 })),
+  setResumeLength: vi.fn(),
   getJSearchKey: vi.fn(() =>
     Promise.resolve({ configured: false, source: "none", key_last4: null }),
   ),

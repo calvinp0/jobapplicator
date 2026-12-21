@@ -42,6 +42,7 @@ from ..run_directory import (
     default_runs_root,
     default_runtime_prompts_root,
 )
+from ..length_budget import read_run_page_target
 from ..quality_gate import QualityReport, evaluate_run
 from ..resume_docx_renderer import RendererError, render_resume, validate_resume_payload
 from ..resume_suggestions import (
@@ -657,6 +658,13 @@ def create_revision_feedback(
         if brief_path.is_file():
             carried_brief = brief_path.read_text(encoding="utf-8", errors="replace")
 
+    # The page limit carries over too, unless this request sets a new one.
+    page_target = payload.page_target or (
+        read_run_page_target(Path(prior_run.run_dir))
+        if prior_run is not None and prior_run.run_dir
+        else None
+    )
+
     feedback_input = RevisionFeedbackInput(
         source_resume_version_id=version_id,
         feedback_markdown=payload.feedback_markdown,
@@ -680,6 +688,7 @@ def create_revision_feedback(
             current_tailored_resume_json=current_json,
             current_tailored_resume_docx_path=current_docx_path,
             writing_brief=carried_brief,
+            page_target=page_target,
         )
     except RunDirectoryError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

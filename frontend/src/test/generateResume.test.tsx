@@ -260,13 +260,19 @@ describe("JobDetailPage generate draft flow", () => {
       screen.getByLabelText("Anything to stress or leave out?"),
       "Lead with the platform work.",
     );
+    await user.click(screen.getByRole("radio", { name: "Two pages" }));
     expect(brief).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: /^generate automatically$/i }));
     await waitFor(() =>
       expect(createRunMock).toHaveBeenCalledWith({
         job_id: "job-1",
-        writing_brief: { tone: "warm", language: "Hebrew", notes: "Lead with the platform work." },
+        writing_brief: {
+          tone: "warm",
+          language: "Hebrew",
+          notes: "Lead with the platform work.",
+          pages: 2,
+        },
       }),
     );
 

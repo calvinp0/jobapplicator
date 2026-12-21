@@ -316,6 +316,8 @@ def test_revision_feedback_followup_run_input_dir_contains_expected_files(
         # The first-draft prompt, which defines the suggestions schema the
         # revision prompt refers to; runtime_prompts/ is out of the model's reach.
         "first_draft_contract.md",
+        # The page limit, carried from the source draft.
+        "length_budget.json",
     }
     assert present == expected
     # The fixture's first-draft prompt, copied as it is.
@@ -934,3 +936,34 @@ def test_revision_feedbacks_list_filters_by_job(client, tmp_path, monkeypatch):
     mine = client.get("/revision-feedbacks", params={"job_id": draft["job_id"]}).json()
     assert [f["id"] for f in mine] == [created["id"]]
     assert client.get("/revision-feedbacks", params={"job_id": "nope"}).json() == []
+
+
+def _budget_pages(client, feedback: dict) -> int:
+    run = client.get(f"/runs/{feedback['followup_claude_run_id']}").json()
+    budget = Path(run["run_dir"]) / "input" / "length_budget.json"
+    import json
+
+    return json.loads(budget.read_text(encoding="utf-8"))["max_pages"]
+
+
+def test_a_revision_keeps_the_drafts_page_limit_unless_it_sets_one(
+    client, tmp_path, monkeypatch
+):
+    # A fresh install's default is one page, so the seeded draft has that.
+    draft = _seed_draft(client, tmp_path, monkeypatch)
+    kept = client.post(
+        f"/resume-versions/{draft['id']}/revision-feedback",
+        json={"feedback_markdown": "Tighten the summary."},
+    )
+    assert kept.status_code == 201, kept.text
+    assert _budget_pages(client, kept.json()) == 1
+
+
+def test_a_revision_can_set_a_new_page_limit(client, tmp_path, monkeypatch):
+    draft = _seed_draft(client, tmp_path, monkeypatch)
+    longer = client.post(
+        f"/resume-versions/{draft['id']}/revision-feedback",
+        json={"feedback_markdown": "Use two pages for this one.", "page_target": 2},
+    )
+    assert longer.status_code == 201, longer.text
+    assert _budget_pages(client, longer.json()) == 2

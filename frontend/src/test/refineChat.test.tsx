@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 
 const api = vi.hoisted(() => ({
@@ -91,5 +92,39 @@ describe("RefineChat", () => {
     );
     expect(await screen.findByText(/ask for a change in your own words/i)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+  });
+
+  it("sends a new page limit only when one is chosen", async () => {
+    const user = userEvent.setup();
+    api.listRevisionFeedbacks.mockResolvedValue([]);
+    api.submitRevisionFeedback.mockImplementation(async (_v: string, body: { feedback_markdown: string }) =>
+      feedback("f9", null, body.feedback_markdown, "2026-12-21T10:00:00Z"),
+    );
+    render(
+      <MemoryRouter>
+        <RefineChat versionId="v1" jobId="job-1" approved={false} />
+      </MemoryRouter>,
+    );
+    await screen.findByText(/ask for a change in your own words/i);
+    const box = screen.getByRole("textbox");
+    await user.type(box, "Keep the strongest HPC points.");
+    await user.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() =>
+      expect(api.submitRevisionFeedback).toHaveBeenCalledWith("v1", {
+        feedback_markdown: "Keep the strongest HPC points.",
+      }),
+    );
+
+    await user.selectOptions(screen.getByLabelText("Page limit"), "One page");
+    await user.type(screen.getByRole("textbox"), "Cut to one page.");
+    await user.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() =>
+      expect(api.submitRevisionFeedback).toHaveBeenLastCalledWith("v1", {
+        feedback_markdown: "Cut to one page.",
+        page_target: 1,
+      }),
+    );
+    // The choice is for one request; the next one keeps the draft's limit again.
+    expect(screen.getByLabelText("Page limit")).toHaveValue("");
   });
 });

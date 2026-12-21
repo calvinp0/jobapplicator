@@ -6738,6 +6738,18 @@ h3 .status-badge {
   flex-wrap: wrap;
 }
 
+.refine-pages {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.8125rem;
+  color: var(--text-muted);
+}
+
+.refine-pages select {
+  font: inherit;
+}
+
 .refine-asks {
   display: flex;
   gap: 6px;

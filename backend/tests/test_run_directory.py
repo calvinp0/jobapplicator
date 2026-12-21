@@ -27,6 +27,8 @@ EXPECTED_INPUT_FILES = {
     "resume_dos_and_donts.md",
     "tailoring_prompt.md",
     "prompt_snapshot.md",
+    # The page limit and length budgets the prompt and quality gate share.
+    "length_budget.json",
 }
 
 

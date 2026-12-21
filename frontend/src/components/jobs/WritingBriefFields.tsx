@@ -6,7 +6,15 @@ export interface WritingBrief {
   tone?: WritingTone;
   language?: string;
   notes?: string;
+  /** Page limit for this draft; unset, the Settings default applies. */
+  pages?: 1 | 2;
 }
+
+const LENGTHS: ReadonlyArray<{ id: 0 | 1 | 2; label: string }> = [
+  { id: 0, label: "Your default" },
+  { id: 1, label: "One page" },
+  { id: 2, label: "Two pages" },
+];
 
 const TONES: ReadonlyArray<{ id: WritingTone | ""; label: string; hint: string }> = [
   { id: "", label: "Your usual", hint: "Follow your saved tailoring preferences." },
@@ -23,6 +31,7 @@ export function briefPayload(brief: WritingBrief): WritingBrief | undefined {
   if (brief.tone) out.tone = brief.tone;
   if (brief.language?.trim()) out.language = brief.language.trim();
   if (brief.notes?.trim()) out.notes = brief.notes.trim();
+  if (brief.pages) out.pages = brief.pages;
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
@@ -89,6 +98,28 @@ export function WritingBriefFields({
           ))}
         </div>
         {hint ? <span className="writing-brief-hint">{hint}</span> : null}
+      </div>
+      <div className="writing-brief-row">
+        <span className="writing-brief-label" id={`${id}-length`}>
+          Length
+        </span>
+        <div className="view-switch" role="radiogroup" aria-labelledby={`${id}-length`}>
+          {LENGTHS.map((l) => (
+            <button
+              key={l.id}
+              type="button"
+              role="radio"
+              aria-checked={(brief.pages ?? 0) === l.id}
+              className="view-switch-option"
+              onClick={() => onChange({ ...brief, pages: l.id || undefined })}
+            >
+              {l.label}
+            </button>
+          ))}
+        </div>
+        {!brief.pages ? (
+          <span className="writing-brief-hint">The limit set in Settings.</span>
+        ) : null}
       </div>
       <div className="writing-brief-row">
         <label className="writing-brief-label" htmlFor={`${id}-lang`}>

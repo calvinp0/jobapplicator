@@ -37,6 +37,7 @@ input/project_notes.md
 input/skills_inventory.md
 input/tailoring_preferences.md
 input/resume_dos_and_donts.md
+input/length_budget.json
 ```
 
 Also read, if present:
@@ -302,16 +303,26 @@ candidate applies anyway, often through a referral. Handle it this way:
 
 ## Length and Content Budgets
 
-You cannot measure rendered pages — layout is owned by the backend
-renderer — so satisfy these proxies instead, which the renderer's
-template maps to at most two pages:
+The resume must fit in `max_pages` of `input/length_budget.json`: one
+page or two, chosen by the candidate for this job. You cannot measure
+rendered pages — layout is owned by the backend renderer — so satisfy the
+file's proxies instead, which the renderer's template maps to that many
+pages:
 
-- Professional Summary: at most 4 rendered lines (~70 words).
-- Most recent / most relevant roles: 3–5 bullets each.
-- Older or less relevant roles: 1–3 bullets each, or remove.
-- Bullets: one to two lines each (~25 words max).
-- Skills: at most 6 groups, each fitting on one to two lines.
-- Total experience + project entries: at most 8.
+- Professional Summary: at most `summary_max_lines` rendered lines (about
+  `summary_max_words` words).
+- Most recent / most relevant roles: `top_role_bullets` bullets each.
+- Older or less relevant roles: `other_role_bullets` bullets each.
+- Bullets: at most `bullet_max_words` words each; on a one-page budget,
+  aim for one line per bullet.
+- Skills: at most `skill_groups_max` groups, each fitting on one to two
+  lines.
+- Total experience + project entries: at most `entries_max`.
+
+A one-page budget means choosing, not shrinking: keep the roles and
+results that matter most for this job and leave out the rest, rather
+than trimming every entry to a stub. Education and the header are fixed
+and always stay.
 
 If honoring these budgets requires cutting truthful content, cut the
 least relevant content for this job description and note the cuts in

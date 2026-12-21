@@ -186,7 +186,7 @@ def test_a_very_long_resume_blocks_on_estimated_pages():
     ]
     pages, findings = check_length(resume)
     assert pages > 2.2
-    assert [f.severity for f in findings if f.code == "over_two_pages"] == ["block"]
+    assert [f.severity for f in findings if f.code == "over_page_limit"] == ["block"]
 
 
 def test_posting_echo_and_em_dash_are_reported():

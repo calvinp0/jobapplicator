@@ -970,6 +970,21 @@ export function deleteJSearchKey(): Promise<JSearchKeySettings> {
   return apiRequest("/settings/jsearch", { method: "DELETE" });
 }
 
+export type ResumePages = 1 | 2;
+
+export interface ResumeLengthSettings {
+  default_pages: ResumePages;
+}
+
+export function getResumeLength(): Promise<ResumeLengthSettings> {
+  return apiRequest("/settings/resume-length");
+}
+
+/** The page limit a new draft gets unless its writing brief sets one. */
+export function setResumeLength(pages: ResumePages): Promise<ResumeLengthSettings> {
+  return apiRequest("/settings/resume-length", { method: "PUT", body: { default_pages: pages } });
+}
+
 export function getGmailOAuthSettings(): Promise<GmailOAuthSettings> {
   return apiRequest("/settings/gmail-oauth");
 }

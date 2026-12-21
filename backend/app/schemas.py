@@ -467,6 +467,8 @@ class WritingBrief(BaseModel):
     tone: Optional[Literal["plain", "warm", "formal"]] = None
     language: Optional[str] = Field(default=None, max_length=40)
     notes: Optional[str] = Field(default=None, max_length=2000)
+    # Page limit for this draft; omitted, the Settings default applies.
+    pages: Optional[Literal[1, 2]] = None
 
 
 class ClaudeRunCreate(BaseModel):
@@ -788,6 +790,8 @@ class RevisionFeedbackCreate(BaseModel):
     # additional evidence is wanted — callers may send an empty list or
     # omit the key entirely.
     additional_evidence_source_ids: Optional[list[str]] = None
+    # A new page limit for the revision; omitted, it keeps the source draft's.
+    page_target: Optional[Literal[1, 2]] = None
 
 
 class RevisionFeedbackRead(_ORMModel):

@@ -72,6 +72,7 @@ from ..schemas import (
 from .. import tailoring_defaults
 from ..resume_facts import load_resume_facts
 from ..resume_pdf import RESUME_PDF_NAME, ensure_resume_pdf
+from ..length_budget import get_default_page_target
 from ..quality_gate import is_placeholder_text
 
 router = APIRouter(prefix="/runs", tags=["runs"])
@@ -270,9 +271,13 @@ def create_run(payload: ClaudeRunCreate, db: Session = Depends(get_db)) -> Claud
             master_resume_docx_path=master_resume_docx_path,
             evidence_sources=resolved_evidence_sources,
             writing_brief=(
-                WritingBriefInput(**payload.writing_brief.model_dump())
+                WritingBriefInput(**payload.writing_brief.model_dump(exclude={"pages"}))
                 if payload.writing_brief is not None
                 else None
+            ),
+            page_target=(
+                (payload.writing_brief.pages if payload.writing_brief is not None else None)
+                or get_default_page_target(db)
             ),
         )
     except RunDirectoryError as exc:

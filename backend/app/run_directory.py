@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional, Union
 
+from .length_budget import LENGTH_BUDGET_FILENAME, budget_for, render_budget_file
 from .resume_facts import FIXED_FACTS_FILENAME, load_resume_facts
 from .llm_providers import (
     DEFAULT_PROVIDER_ID,
@@ -285,11 +286,14 @@ def create_run_directory(
     current_tailored_resume_json: Optional[str] = None,
     current_tailored_resume_docx_path: Optional[Path] = None,
     writing_brief: Optional[Union[WritingBriefInput, str]] = None,
+    page_target: Optional[int] = None,
 ) -> RunDirectoryInfo:
     """Create a Claude Code run directory for the given inputs.
 
     Layout matches docs/contracts/claude_run_directory.md. Returns the new
     run_id, the absolute run directory, and the prompt/input hashes.
+    ``page_target`` (1 or 2) sets ``input/length_budget.json``; without one
+    the run gets the two-page budget.
     """
     if job is None:
         raise RunDirectoryError("job is required")
@@ -381,6 +385,13 @@ def create_run_directory(
             input_dir / FIXED_FACTS_FILENAME,
             json.dumps(fixed_facts, indent=2, ensure_ascii=False) + "\n",
         )
+
+    # How long the resume may be. The prompt reads its numbers from here and
+    # the quality gate checks the draft against the same file.
+    _write_text(
+        input_dir / LENGTH_BUDGET_FILENAME,
+        render_budget_file(budget_for(page_target).max_pages),
+    )
 
     staged_evidence = _stage_evidence_sources(
         input_dir=input_dir,

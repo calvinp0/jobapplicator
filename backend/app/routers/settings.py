@@ -9,11 +9,13 @@ leaves the backend in plaintext.
 
 from __future__ import annotations
 
+from typing import Literal
+
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from .. import gmail_settings, jsearch_settings, local_llm
+from .. import gmail_settings, jsearch_settings, length_budget, local_llm
 from ..db import get_db
 from ..llm_providers import list_providers
 from ..local_reset import create_backup, reset_local_data
@@ -391,6 +393,30 @@ def update_jsearch_key(payload: JSearchKeyUpdate, db: Session = Depends(get_db))
 def delete_jsearch_key(db: Session = Depends(get_db)) -> JSearchKeyRead:
     jsearch_settings.delete_key(db)
     return JSearchKeyRead(**jsearch_settings.get_view(db))
+
+
+class ResumeLengthRead(BaseModel):
+    """The page limit a new draft gets unless its writing brief sets one."""
+
+    default_pages: int
+
+
+class ResumeLengthUpdate(BaseModel):
+    default_pages: Literal[1, 2]
+
+
+@router.get("/resume-length", response_model=ResumeLengthRead)
+def read_resume_length(db: Session = Depends(get_db)) -> ResumeLengthRead:
+    return ResumeLengthRead(default_pages=length_budget.get_default_page_target(db))
+
+
+@router.put("/resume-length", response_model=ResumeLengthRead)
+def update_resume_length(
+    payload: ResumeLengthUpdate, db: Session = Depends(get_db)
+) -> ResumeLengthRead:
+    return ResumeLengthRead(
+        default_pages=length_budget.set_default_page_target(db, payload.default_pages)
+    )
 
 
 # ---- Reset local data (task 121) -------------------------------------

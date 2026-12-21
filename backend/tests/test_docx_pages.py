@@ -60,7 +60,7 @@ def test_measured_three_pages_blocks_even_when_the_estimate_is_short():
     report = evaluate(_resume(), measured_pages=3)
     assert report.measured_pages == 3
     assert report.blocking
-    assert [f.code for f in report.findings] == ["over_two_pages"]
+    assert [f.code for f in report.findings] == ["over_page_limit"]
     assert "3 pages" in report.findings[0].message
     assert report.to_dict()["measured_pages"] == 3
 
