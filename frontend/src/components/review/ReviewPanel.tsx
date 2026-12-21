@@ -1,7 +1,15 @@
 import type { PreviewSection } from "../../lib/reviewModel";
 import type { ResumeSuggestion } from "../../api/types";
 import { SuggestionCard } from "../SuggestionCard";
-import { EmptyState } from "../ui";
+import { Button, EmptyState } from "../ui";
+
+/** One job or project block in the selected section, as the draft has it. */
+export interface SectionEntryChoice {
+  sectionId: string;
+  entryId: string;
+  label: string;
+  removed: boolean;
+}
 
 interface ReviewPanelProps {
   section: PreviewSection | null;
@@ -9,6 +17,9 @@ interface ReviewPanelProps {
   onAccept: (suggestion: ResumeSuggestion) => void;
   onReject: (suggestion: ResumeSuggestion) => void;
   onRevise: (suggestion: ResumeSuggestion, instruction: string) => void;
+  entries?: SectionEntryChoice[];
+  busyEntryId?: string | null;
+  onToggleEntry?: (entry: SectionEntryChoice) => void;
 }
 
 /**
@@ -23,6 +34,9 @@ export function ReviewPanel({
   onAccept,
   onReject,
   onRevise,
+  entries = [],
+  busyEntryId = null,
+  onToggleEntry,
 }: ReviewPanelProps) {
   return (
     <aside className="review-panel" aria-label="AI review" data-testid="review-panel">
@@ -34,6 +48,32 @@ export function ReviewPanel({
       </div>
 
       <div className="review-panel-body">
+        {section && entries.length > 0 && onToggleEntry ? (
+          <div className="review-entries" role="group" aria-label={`Entries in ${section.heading}`}>
+            <p className="review-entries-title">Entries in this section</p>
+            <ul className="review-entries-list">
+              {entries.map((entry) => (
+                <li key={entry.entryId} className={entry.removed ? "review-entry review-entry-removed" : "review-entry"}>
+                  <span className="review-entry-label">
+                    {entry.label}
+                    {entry.removed ? <span className="muted"> · left out</span> : null}
+                  </span>
+                  <Button
+                    variant={entry.removed ? "secondary" : "ghost"}
+                    size="sm"
+                    aria-disabled={busyEntryId === entry.entryId ? "true" : undefined}
+                    aria-label={`${entry.removed ? "Put back" : "Leave out"} ${entry.label}`}
+                    onClick={() => {
+                      if (busyEntryId !== entry.entryId) onToggleEntry(entry);
+                    }}
+                  >
+                    {entry.removed ? "Put back" : "Leave out"}
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
         {!section ? (
           <EmptyState
             variant="inline"

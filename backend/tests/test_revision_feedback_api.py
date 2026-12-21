@@ -313,8 +313,24 @@ def test_revision_feedback_followup_run_input_dir_contains_expected_files(
         # The prior draft's structured projection (section/entry ids) is
         # staged when the source version captured a base resume JSON.
         "current_tailored_resume.json",
+        # The first-draft prompt, which defines the suggestions schema the
+        # revision prompt refers to; runtime_prompts/ is out of the model's reach.
+        "first_draft_contract.md",
     }
     assert present == expected
+    # The fixture's first-draft prompt, copied as it is.
+    contract = (input_dir / "first_draft_contract.md").read_text(encoding="utf-8")
+    assert contract == (tmp_path / "runtime_prompts" / "resume_tailoring.md").read_text(encoding="utf-8")
+
+
+def test_the_shipped_revision_prompt_points_at_the_copied_contract():
+    """The revision prompt names files inside the run, where the model works."""
+    root = Path(__file__).resolve().parents[2] / "runtime_prompts"
+    revision = (root / "resume_revision.md").read_text(encoding="utf-8")
+    assert "runtime_prompts/" not in revision
+    assert "input/first_draft_contract.md" in revision
+    tailoring = (root / "resume_tailoring.md").read_text(encoding="utf-8")
+    assert "## Structured Resume Suggestions" in tailoring and '"operation"' in tailoring
 
 
 # --- task 091: revision context provenance ---------------------------------

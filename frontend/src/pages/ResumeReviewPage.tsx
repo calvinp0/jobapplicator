@@ -9,6 +9,7 @@ import {
   getRun,
   rejectSuggestion,
   reviseSuggestion,
+  setEntryRemoved,
 } from "../api";
 import type {
   ProviderSummary,
@@ -19,6 +20,7 @@ import { buildPreviewDocument } from "../lib/reviewModel";
 import { ResumeDownloadActions } from "../components/ResumeDownloadActions";
 import { ResumeReviewWorkspace } from "../components/review/ResumeReviewWorkspace";
 import type { WorkflowStep } from "../components/review/WorkflowRail";
+import type { SectionEntryChoice } from "../components/review/ReviewPanel";
 import { EmptyState } from "../components/ui";
 
 /**
@@ -37,6 +39,7 @@ export function ResumeReviewPage() {
   const [isApplying, setIsApplying] = useState(false);
   const [applyMessage, setApplyMessage] = useState<string | null>(null);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [busyEntryId, setBusyEntryId] = useState<string | null>(null);
   // The run that produced this draft — needed for the DOCX download/export
   // actions, which key off the run's ``output/`` artifacts.
   const [runId, setRunId] = useState<string | null>(null);
@@ -116,6 +119,59 @@ export function ResumeReviewPage() {
     [document, selectedKey],
   );
 
+  // The selected section's entries as the draft has them, so one left out
+  // can be put back.
+  const sectionEntries = useMemo<SectionEntryChoice[]>(() => {
+    if (!data?.base_resume || !selectedSection) return [];
+    const wanted = selectedSection.structured;
+    const section = data.base_resume.sections.find((s) =>
+      wanted?.id ? s.id === wanted.id : s.heading === selectedSection.heading,
+    );
+    if (!section?.id) return [];
+    const removed = new Set(
+      (data.removed_entries ?? [])
+        .filter((e) => e.section_id === section.id)
+        .map((e) => e.entry_id),
+    );
+    return (section.entries ?? [])
+      .filter((entry) => entry.id)
+      .map((entry) => ({
+        sectionId: section.id!,
+        entryId: entry.id!,
+        label:
+          [entry.title || entry.degree, entry.organization || entry.institution]
+            .filter(Boolean)
+            .join(", ") || entry.id!,
+        removed: removed.has(entry.id!),
+      }));
+  }, [data, selectedSection]);
+
+  async function handleToggleEntry(entry: SectionEntryChoice) {
+    if (!versionId) return;
+    setBusyEntryId(entry.entryId);
+    setActionError(null);
+    setApplyMessage(null);
+    try {
+      await setEntryRemoved(
+        versionId,
+        { section_id: entry.sectionId, entry_id: entry.entryId },
+        !entry.removed,
+      );
+      // Rebuild at once, so the preview shows the resume with or without it.
+      await applyResumeSuggestions(versionId);
+      setData(await getResumeSuggestions(versionId));
+      setApplyMessage(
+        entry.removed
+          ? `Put back ${entry.label}.`
+          : `Left out ${entry.label}. Put it back from this panel at any time.`,
+      );
+    } catch {
+      setActionError(`Could not change ${entry.label}. Please try again.`);
+    } finally {
+      setBusyEntryId(null);
+    }
+  }
+
   const acceptedCount = useMemo(
     () =>
       data ? data.suggestions.filter((s) => s.status === "accepted").length : 0,
@@ -158,10 +214,13 @@ export function ResumeReviewPage() {
     setApplyMessage(null);
     try {
       const result = await applyResumeSuggestions(versionId);
+      const left = data?.removed_entries?.length ?? 0;
       setApplyMessage(
         `Applied ${result.accepted_count} accepted suggestion${
           result.accepted_count === 1 ? "" : "s"
-        } to the working resume.`,
+        } to the working resume${
+          left ? `, with ${left} entr${left === 1 ? "y" : "ies"} left out` : ""
+        }. Rejected suggestions were taken out.`,
       );
       // Refresh so applied_at / working_resume reflect the new state.
       const refreshed = await getResumeSuggestions(versionId);
@@ -251,6 +310,9 @@ export function ResumeReviewPage() {
         runId ? <ResumeDownloadActions runId={runId} showExport /> : null
       }
       providerSummary={providerSummary}
+      sectionEntries={sectionEntries}
+      busyEntryId={busyEntryId}
+      onToggleEntry={(entry) => void handleToggleEntry(entry)}
     />
   );
 }

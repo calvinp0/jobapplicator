@@ -25,15 +25,25 @@ BASE_RESUME_JSON = json.dumps(
     {
         "header": {"name": "Test Candidate", "contact_items": []},
         "sections": [
+            # A draft holds every suggestion already (the tailoring contract).
             {
                 "type": "summary",
                 "heading": "PROFESSIONAL SUMMARY",
-                "paragraphs": ["Old summary."],
+                "paragraphs": ["Sharper summary emphasizing distributed systems."],
             },
             {
                 "type": "skills",
                 "heading": "SKILLS",
-                "groups": [{"label": "Languages", "items": ["Python"]}],
+                "groups": [{"label": "Languages", "items": ["Python", "Rust"]}],
+            },
+            {
+                "id": "sec_projects",
+                "type": "projects",
+                "heading": "PROJECTS",
+                "entries": [
+                    {"id": "proj_vtrace", "title": "VTrace", "bullets": ["Built a code index."]},
+                    {"id": "proj_tckdb", "title": "TCKDB", "bullets": ["Built a database."]},
+                ],
             },
         ],
         "metadata": {"target_company": "Acme", "target_job_title": "ML Engineer"},
@@ -258,7 +268,7 @@ def test_apply_suggestions_builds_working_resume(client, tmp_path, monkeypatch):
     assert listing["applied_at"] is not None
 
 
-def test_apply_only_applies_accepted(client, tmp_path, monkeypatch):
+def test_apply_undoes_what_you_reject_and_keeps_the_rest(client, tmp_path, monkeypatch):
     version = _seed_imported_version(client, tmp_path, monkeypatch)
     # Reject the summary change; leave the skill add pending.
     client.post(f"/resume-versions/{version['id']}/suggestions/sug_001/reject")
@@ -266,10 +276,27 @@ def test_apply_only_applies_accepted(client, tmp_path, monkeypatch):
     resp = client.post(f"/resume-versions/{version['id']}/apply-suggestions")
     assert resp.status_code == 200, resp.text
     working = resp.json()["working_resume"]
-    # Nothing accepted -> base summary preserved, no Rust added.
     assert working["sections"][0]["paragraphs"] == ["Old summary."]
-    assert "Rust" not in working["sections"][1]["groups"][0]["items"]
+    # A pending suggestion stays as the draft has it, and nothing is doubled.
+    assert working["sections"][1]["groups"][0]["items"] == ["Python", "Rust"]
     assert resp.json()["accepted_count"] == 0
+
+
+def test_remove_an_entry_and_put_it_back(client, tmp_path, monkeypatch):
+    version = _seed_imported_version(client, tmp_path, monkeypatch)
+    url = f"/resume-versions/{version['id']}/removed-entries"
+    r = client.post(url, json={"section_id": "sec_projects", "entry_id": "proj_vtrace"})
+    assert r.status_code == 200, r.text
+    assert r.json()["removed_entries"] == [{"section_id": "sec_projects", "entry_id": "proj_vtrace"}]
+    working = client.post(f"/resume-versions/{version['id']}/apply-suggestions").json()["working_resume"]
+    assert [e["id"] for e in working["sections"][2]["entries"]] == ["proj_tckdb"]
+
+    r = client.post(url, json={"section_id": "sec_projects", "entry_id": "proj_vtrace", "removed": False})
+    assert r.json()["removed_entries"] == []
+    working = client.post(f"/resume-versions/{version['id']}/apply-suggestions").json()["working_resume"]
+    assert [e["id"] for e in working["sections"][2]["entries"]] == ["proj_vtrace", "proj_tckdb"]
+
+    assert client.post(url, json={"section_id": "sec_projects", "entry_id": "nope"}).status_code == 404
 
 
 def test_endpoints_404_for_unknown_version(client):

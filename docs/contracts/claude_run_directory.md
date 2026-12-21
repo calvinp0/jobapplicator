@@ -399,6 +399,10 @@ This file is **only present on follow-up tailoring runs** that were created in r
 
 Defined by ADR-008. The backend writes it when creating the follow-up `ClaudeRun`; the runtime prompt instructs the worker to read it as a discrete input rather than splicing its contents into `tailoring_prompt.md`.
 
+### `input/first_draft_contract.md` (revision runs only)
+
+The effective first-draft runtime prompt (`runtime_prompts/resume_tailoring.md`, or its local override). The revision prompt defines its output files by reference to this one ("Structured Resume JSON", "Structured Resume Suggestions", "Template Fidelity Audit", "Recruiter Review"), and the model works inside the run directory, so the file is copied here. Without it the model cannot see the suggestions schema and guesses its field names.
+
 Contents:
 
 - the user's free-text feedback as a markdown body
@@ -816,10 +820,20 @@ review endpoints under `/resume-versions/{id}` mutate per-suggestion
 - `POST /resume-versions/{id}/suggestions/{sid}/revise` — store a free-text
   `instruction` and mark `revised` (captured for a later revision run, not
   regenerated live).
-- `POST /resume-versions/{id}/apply-suggestions` — rebuild a working
-  structured resume by applying every `accepted` suggestion onto
-  `base_resume_json`, persisting the result as `working_resume_json` in
-  `suggestion_review_state`. Because the applied state keeps the
+- `POST /resume-versions/{id}/removed-entries` — `{section_id, entry_id,
+  removed?}`: leave an entry (a job or project block) of `base_resume_json`
+  out of the resume, or put it back (`removed: false`). Stored as
+  `removed_entries` in `suggestion_review_state`; an unknown entry is `404`.
+- `POST /resume-versions/{id}/apply-suggestions` — rebuild the working
+  structured resume from `base_resume_json`. That document already holds
+  every suggestion (see "Structured Resume Suggestions" in the tailoring
+  prompt), so accepted and pending suggestions stay, each `rejected` one is
+  undone in its entry (its `current_text` comes back), and the removed
+  entries are left out (`resume_suggestions.apply_review`). Applying twice
+  gives the same resume. `rewrite_entry` and `reorder_bullets` cannot be
+  undone and stay applied. The result is persisted as
+  `working_resume_json` in `suggestion_review_state`, and a revision of
+  this draft starts from it. Because the applied state keeps the
   `tailored_resume.json` schema, it stays renderable: when the source run
   directory exists, a best-effort `output/applied_resume.docx` is rendered
   via `resume_docx_renderer.py`.

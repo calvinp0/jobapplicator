@@ -12,7 +12,7 @@ You are revising an existing tailored resume in response to user
 feedback. The user supplied a revision request that targets a prior
 tailored draft. Your job is to apply the requested changes while still
 respecting the evidence and contract rules from
-`runtime_prompts/resume_tailoring.md`.
+`input/first_draft_contract.md`.
 
 ## Inputs
 
@@ -68,7 +68,11 @@ the optional `.docx` sibling) is the document you are revising. Prefer
 in-place edits over rebuilding the draft from scratch. Keep truthful,
 relevant content unless the feedback or the contract requires removing
 it. When the structured JSON is present, reuse its section and entry
-`id`s so suggestions stay stable across revisions.
+`id`s so suggestions stay stable across revisions. The JSON is the
+authoritative version: it reflects the user's review of the earlier
+draft (rejected suggestions undone, entries they removed left out), and
+the `.md` may still show the draft before that review. Do not bring back
+an entry or bullet the JSON leaves out unless the feedback asks for it.
 
 ## Feedback Written By The Backend
 
@@ -150,13 +154,13 @@ output/recruiter_review.md
 `output/tailored_resume.json` is the structured tailored resume content
 and is the source of truth for the deterministic DOCX renderer. Revise
 the JSON to reflect the requested changes. Use the schema documented in
-`runtime_prompts/resume_tailoring.md` (see "Structured Resume JSON") and
+`input/first_draft_contract.md` (see "Structured Resume JSON") and
 in `docs/contracts/claude_run_directory.md`. Bullets stay as separate
 strings; do not encode layout instructions in prose.
 
 `output/resume_suggestions.json` is **required** on revision runs too.
 Regenerate the section-level suggestions to reflect the revised resume,
-using the schema documented in `runtime_prompts/resume_tailoring.md`
+using the schema documented in `input/first_draft_contract.md`
 (see "Structured Resume Suggestions"). The backend validates this file
 and fails the run if it is missing or malformed. An empty
 `"suggestions": []` list is acceptable when the revision leaves no
@@ -175,12 +179,12 @@ on revision runs.
 
 `output/template_fidelity_audit.md` follows the same structure as the
 first-draft tailoring contract documented in
-`runtime_prompts/resume_tailoring.md` (see "Template Fidelity Audit").
+`input/first_draft_contract.md` (see "Template Fidelity Audit").
 Revision runs must refresh this file to reflect the revised DOCX.
 
 `output/recruiter_review.md` follows the same structure as the
 first-draft tailoring contract documented in
-`runtime_prompts/resume_tailoring.md` (see "Recruiter Review"). After
+`input/first_draft_contract.md` (see "Recruiter Review"). After
 applying the revision request, re-review the result as a
 recruiter/hiring manager and update `recruiter_review.md` to reflect
 the revised resume — including a fresh scorecard, recommendation,
@@ -193,7 +197,7 @@ on the line: `Strong submit`, `Submit after minor edits`,
 that line. Put any explanation in the paragraph after it.
 
 The runtime prompt for first-draft tailoring
-(`runtime_prompts/resume_tailoring.md`) describes the structure of each
+(`input/first_draft_contract.md`) describes the structure of each
 output file in detail. Apply the same structure here so downstream
 import and validation work identically across first-draft and revision
 runs.

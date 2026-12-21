@@ -734,6 +734,8 @@ class ResumeSuggestionsRead(BaseModel):
     # applied structured resume exists to preview/download.
     applied_at: Optional[datetime] = None
     has_working_resume: bool = False
+    # Entries you chose to leave out; applied with the suggestions.
+    removed_entries: list["RemovedEntry"] = []
     # Task 114: the structured resume documents backing the review
     # workspace. ``base_resume`` is the tailored resume captured at import
     # (``tailored_resume.json`` schema); ``working_resume`` is the rebuilt
@@ -746,6 +748,17 @@ class ResumeSuggestionsRead(BaseModel):
 
 class SuggestionReviseRequest(BaseModel):
     instruction: str = Field(min_length=1)
+
+
+class RemovedEntry(BaseModel):
+    """An entry (a job or project block) left out of the resume you send."""
+
+    section_id: str = Field(min_length=1, max_length=200)
+    entry_id: str = Field(min_length=1, max_length=200)
+
+
+class EntryRemovalRequest(RemovedEntry):
+    removed: bool = True
 
 
 class ApplySuggestionsRead(BaseModel):

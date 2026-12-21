@@ -678,6 +678,7 @@ export interface StructuredResumeHeader {
 }
 
 export interface StructuredResumeEntry {
+  id?: string;
   // experience entries
   title?: string;
   organization?: string;
@@ -696,6 +697,7 @@ export interface StructuredResumeSkillGroup {
 }
 
 export interface StructuredResumeSection {
+  id?: string;
   type: string;
   heading: string;
   paragraphs?: string[];
@@ -723,6 +725,13 @@ export interface ResumeSuggestions {
   // optional — pre-task-114 drafts return neither.
   base_resume?: StructuredResume | null;
   working_resume?: StructuredResume | null;
+  /** Entries you chose to leave out; applied with the suggestions. */
+  removed_entries?: RemovedEntry[];
+}
+
+export interface RemovedEntry {
+  section_id: string;
+  entry_id: string;
 }
 
 export interface ApplySuggestionsResult {

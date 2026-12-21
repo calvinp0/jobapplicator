@@ -45,12 +45,14 @@ from ..run_directory import (
 from ..quality_gate import QualityReport, evaluate_run
 from ..resume_docx_renderer import RendererError, render_resume, validate_resume_payload
 from ..resume_suggestions import (
-    apply_accepted,
+    apply_review,
     find_suggestion,
 )
 from ..run_import import RunImportError, approve_resume_version
 from ..schemas import (
     ApplySuggestionsRead,
+    EntryRemovalRequest,
+    RemovedEntry,
     ResumeSuggestionRead,
     ResumeSuggestionsRead,
     RevisionFeedbackCreate,
@@ -199,6 +201,7 @@ def _suggestions_read(version: ResumeVersion, doc: dict) -> ResumeSuggestionsRea
         suggestions=[ResumeSuggestionRead(**s) for s in doc.get("suggestions", [])],
         applied_at=review_state.get("applied_at"),
         has_working_resume=bool(working_resume),
+        removed_entries=[RemovedEntry(**e) for e in _removed_entries(review_state)],
         base_resume=base_resume if isinstance(base_resume, dict) else None,
         working_resume=working_resume if isinstance(working_resume, dict) else None,
     )
@@ -287,6 +290,46 @@ def revise_suggestion(
     )
 
 
+def _removed_entries(review_state: dict) -> list[dict]:
+    entries = review_state.get("removed_entries")
+    return [
+        e for e in entries if isinstance(e, dict) and e.get("section_id") and e.get("entry_id")
+    ] if isinstance(entries, list) else []
+
+
+@router.post("/{version_id}/removed-entries", response_model=ResumeSuggestionsRead)
+def set_entry_removed(
+    version_id: str, payload: EntryRemovalRequest, db: Session = Depends(get_db)
+) -> ResumeSuggestionsRead:
+    """Leave an entry (for example a project) out of the resume, or put it back.
+
+    Like accepting or rejecting a suggestion this records your choice; the
+    next ``apply-suggestions`` builds the working resume without the entry.
+    """
+    version = _load_version_or_404(version_id, db)
+    doc = _load_suggestions_doc_or_404(version)
+    review_state = version.review_state or {}
+    base_resume = review_state.get("base_resume_json")
+    known = {
+        (section.get("id"), entry.get("id"))
+        for section in (base_resume or {}).get("sections") or []
+        if isinstance(section, dict)
+        for entry in section.get("entries") or []
+        if isinstance(entry, dict)
+    }
+    key = (payload.section_id, payload.entry_id)
+    if key not in known:
+        raise HTTPException(status_code=404, detail="no such entry in this draft")
+    kept = [e for e in _removed_entries(review_state) if (e["section_id"], e["entry_id"]) != key]
+    if payload.removed:
+        kept.append({"section_id": payload.section_id, "entry_id": payload.entry_id})
+    review_state["removed_entries"] = kept
+    version.suggestion_review_state = json.dumps(review_state)
+    db.commit()
+    db.refresh(version)
+    return _suggestions_read(version, doc)
+
+
 @router.post("/{version_id}/apply-suggestions", response_model=ApplySuggestionsRead)
 def apply_suggestions(
     version_id: str, db: Session = Depends(get_db)
@@ -312,7 +355,7 @@ def apply_suggestions(
 
     suggestions = doc.get("suggestions", [])
     accepted_count = sum(1 for s in suggestions if s.get("status") == "accepted")
-    working_resume = apply_accepted(base_resume, suggestions)
+    working_resume = apply_review(base_resume, suggestions, _removed_entries(review_state))
     applied_at = datetime.now(timezone.utc)
 
     review_state["working_resume_json"] = working_resume
@@ -597,10 +640,14 @@ def create_revision_feedback(
     if isinstance(prior_structured, dict) and prior_structured:
         current_json = json.dumps(prior_structured, indent=2)
     current_docx_path: Optional[Path] = None
-    if source_version.docx_path:
-        candidate = Path(source_version.docx_path)
-        if candidate.is_file():
-            current_docx_path = candidate
+    # The applied resume's DOCX when you applied your review, else the draft's.
+    for path in (
+        prior_review_state.get("working_resume_docx_path") if prior_review_state.get("working_resume_json") else None,
+        source_version.docx_path,
+    ):
+        if path and Path(path).is_file():
+            current_docx_path = Path(path)
+            break
 
     # The tone, language and notes chosen before the first draft carry over
     # to every revision of it.

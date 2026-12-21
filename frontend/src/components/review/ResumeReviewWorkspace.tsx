@@ -7,6 +7,7 @@ import { WorkflowRail } from "./WorkflowRail";
 import type { WorkflowStep } from "./WorkflowRail";
 import { ResumeDocumentPreview } from "./ResumeDocumentPreview";
 import { ReviewPanel } from "./ReviewPanel";
+import type { SectionEntryChoice } from "./ReviewPanel";
 
 interface ResumeReviewWorkspaceProps {
   targetLine: string;
@@ -31,6 +32,9 @@ interface ResumeReviewWorkspaceProps {
   downloadActions?: ReactNode;
   /** Provider summary (task 129) for the compact provenance strip. */
   providerSummary?: ProviderSummary | null;
+  sectionEntries?: SectionEntryChoice[];
+  busyEntryId?: string | null;
+  onToggleEntry?: (entry: SectionEntryChoice) => void;
 }
 
 /**
@@ -62,6 +66,9 @@ export function ResumeReviewWorkspace({
   actionError,
   downloadActions,
   providerSummary,
+  sectionEntries,
+  busyEntryId,
+  onToggleEntry,
 }: ResumeReviewWorkspaceProps) {
   return (
     <div className="review-workspace" data-testid="review-workspace">
@@ -89,7 +96,7 @@ export function ResumeReviewWorkspace({
             disabled={isApplying}
             data-testid="apply-suggestions"
           >
-            {isApplying ? "Applying…" : "Apply accepted suggestions"}
+            {isApplying ? "Applying…" : "Apply my review"}
           </Button>
         </div>
       </header>
@@ -125,6 +132,9 @@ export function ResumeReviewWorkspace({
             onAccept={onAccept}
             onReject={onReject}
             onRevise={onRevise}
+            entries={sectionEntries}
+            busyEntryId={busyEntryId}
+            onToggleEntry={onToggleEntry}
           />
         </div>
       </div>

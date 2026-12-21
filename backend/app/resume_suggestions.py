@@ -11,10 +11,10 @@ This module owns three concerns:
 * validation of the suggestions document shape (mirrors the permissive-on-
   optionals / strict-on-structure style of ``resume_docx_renderer``),
 * the per-suggestion review status vocabulary,
-* applying the *accepted* suggestions onto a base tailored-resume JSON to
-  build a new "working resume" state. The output of :func:`apply_accepted`
-  is the same schema the renderer consumes, so an applied state stays
-  renderable.
+* building the "working resume" from a draft's tailored-resume JSON, which
+  already holds every suggestion: :func:`apply_review` undoes the rejected
+  ones and leaves out the entries you removed. Its output is the schema the
+  renderer consumes, so an applied state stays renderable.
 
 Schema (see ``docs/contracts/claude_run_directory.md`` for the full spec):
 
@@ -58,7 +58,7 @@ from __future__ import annotations
 import copy
 import json
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Iterable, Optional
 
 
 RESUME_SUGGESTIONS_FILENAME = "resume_suggestions.json"
@@ -77,12 +77,17 @@ SUPPORTED_OPERATIONS = (
     "remove_skill",
     "rewrite_entry",
 )
-# Operations that :func:`apply_accepted` actually rebuilds the resume from.
+# Operations :func:`apply_review` can undo when you reject them. The draft's
+# ``tailored_resume.json`` already holds every suggestion; rejecting one of
+# these restores its ``current_text``. ``rewrite_entry`` and
+# ``reorder_bullets`` cannot be undone from their text and stay applied.
 APPLIED_OPERATIONS = (
     "replace_section_text",
     "rewrite_bullet",
     "insert_bullet",
+    "delete_bullet",
     "add_skill",
+    "remove_skill",
 )
 
 # Per-suggestion review lifecycle. ``pending`` is the import-time default;
@@ -430,97 +435,99 @@ def _find_section(
     return None
 
 
-def _apply_replace_section_text(section: dict[str, Any], suggested: str) -> bool:
-    """Replace the primary text of a section with ``suggested``."""
-    if not suggested.strip():
+def _norm(text: Any) -> str:
+    return " ".join(str(text or "").split())
+
+
+def _target_entries(section: dict[str, Any], entry_id: Any) -> list[dict[str, Any]]:
+    """The suggestion's entry when it names one that exists, else every entry."""
+    entries = [e for e in section.get("entries") or [] if isinstance(e, dict)]
+    named = [e for e in entries if entry_id and e.get("id") == entry_id]
+    return named or entries
+
+
+def _undo_bullet(section: dict[str, Any], entry_id: Any, find: str, replace: Optional[str]) -> bool:
+    """Replace (or, with ``replace`` None, remove) the bullet reading ``find``."""
+    wanted = _norm(find)
+    if not wanted:
         return False
-    kind = section.get("type")
-    if kind == "summary" or "paragraphs" in section:
-        section["paragraphs"] = [suggested]
-        return True
-    if kind in {"publications", "projects", "certifications", "awards", "other"} or (
-        "items" in section
-    ):
-        section["items"] = [suggested]
-        return True
-    # Fall back to a paragraphs body so the renderer still shows the text.
-    section["paragraphs"] = [suggested]
+    for entry in _target_entries(section, entry_id):
+        bullets = entry.get("bullets")
+        if not isinstance(bullets, list):
+            continue
+        for idx, bullet in enumerate(bullets):
+            if _norm(bullet) == wanted:
+                if replace is None:
+                    del bullets[idx]
+                else:
+                    bullets[idx] = replace
+                return True
+    return False
+
+
+def _restore_bullet(section: dict[str, Any], entry_id: Any, index: Any, text: str) -> bool:
+    if not _norm(text):
+        return False
+    entries = _target_entries(section, entry_id)
+    if not entries:
+        return False
+    bullets = entries[0].setdefault("bullets", [])
+    if not isinstance(bullets, list) or any(_norm(b) == _norm(text) for b in bullets):
+        return False
+    at = index if isinstance(index, int) and not isinstance(index, bool) and 0 <= index <= len(bullets) else len(bullets)
+    bullets.insert(at, text)
     return True
 
 
-def _iter_bullets(section: dict[str, Any]):
-    """Yield ``(entry, index)`` for every bullet in an experience-like section."""
-    for entry in section.get("entries", []) or []:
-        if not isinstance(entry, dict):
-            continue
-        bullets = entry.get("bullets")
-        if isinstance(bullets, list):
-            for idx in range(len(bullets)):
-                yield entry, idx
-
-
-def _apply_rewrite_bullet(
-    section: dict[str, Any], current: str, suggested: str
-) -> bool:
-    if not suggested.strip():
-        return False
-    current_norm = current.strip()
-    # Prefer an exact (whitespace-normalized) match on the current bullet.
-    for entry, idx in _iter_bullets(section):
-        if entry["bullets"][idx].strip() == current_norm and current_norm:
-            entry["bullets"][idx] = suggested
-            return True
-    # Fall back to the first bullet of the first entry when the current text
-    # could not be located (the prompt may paraphrase the original).
-    for entry in section.get("entries", []) or []:
-        if isinstance(entry, dict) and isinstance(entry.get("bullets"), list) and entry["bullets"]:
-            entry["bullets"][0] = suggested
-            return True
+def _undo_section_text(section: dict[str, Any], suggested: str, current: str) -> bool:
+    for key in ("paragraphs", "items"):
+        values = section.get(key)
+        if isinstance(values, list):
+            for idx, value in enumerate(values):
+                if _norm(value) == _norm(suggested) and _norm(suggested):
+                    values[idx] = current
+                    return True
     return False
 
 
-def _apply_insert_bullet(section: dict[str, Any], suggested: str) -> bool:
-    if not suggested.strip():
-        return False
-    entries = section.get("entries")
-    if isinstance(entries, list) and entries and isinstance(entries[0], dict):
-        target = entries[0]
-        bullets = target.setdefault("bullets", [])
-        if isinstance(bullets, list):
-            bullets.append(suggested)
-            return True
+def _undo_add_skill(section: dict[str, Any], skill: str) -> bool:
+    for group in section.get("groups") or []:
+        items = group.get("items") if isinstance(group, dict) else None
+        if isinstance(items, list):
+            for idx, item in enumerate(items):
+                if _norm(item) == _norm(skill) and _norm(skill):
+                    del items[idx]
+                    return True
     return False
 
 
-def _apply_add_skill(section: dict[str, Any], suggested: str) -> bool:
-    if not suggested.strip():
+def _undo_remove_skill(section: dict[str, Any], skill: str) -> bool:
+    if not _norm(skill):
         return False
-    skill = suggested.strip()
     groups = section.get("groups")
     if not isinstance(groups, list):
-        groups = []
-        section["groups"] = groups
-    if groups and isinstance(groups[0], dict):
-        items = groups[0].setdefault("items", [])
-        if isinstance(items, list):
-            if skill not in items:
-                items.append(skill)
-            return True
+        groups = section["groups"] = []
+    if groups and isinstance(groups[0], dict) and isinstance(groups[0].setdefault("items", []), list):
+        if skill not in groups[0]["items"]:
+            groups[0]["items"].append(skill)
+        return True
     groups.append({"label": "Additional", "items": [skill]})
     return True
 
 
-def apply_accepted(
-    base_resume: dict[str, Any], suggestions: list[dict[str, Any]]
+def apply_review(
+    base_resume: dict[str, Any],
+    suggestions: list[dict[str, Any]],
+    removed_entries: Iterable[dict[str, Any]] = (),
 ) -> dict[str, Any]:
-    """Return a deep copy of ``base_resume`` with accepted suggestions applied.
+    """The resume you would send after your review: a copy of ``base_resume``.
 
-    Only suggestions whose ``status`` is ``accepted`` and whose ``operation``
-    is one of :data:`APPLIED_OPERATIONS` change the document. The returned
-    object keeps the renderer schema (``header`` + ``sections``) so it can be
-    fed straight back into ``resume_docx_renderer``. Unmatched suggestions are
-    skipped silently — the caller already has the per-suggestion status to
-    explain why a change may not be visible.
+    ``base_resume`` is the draft's ``tailored_resume.json``, which already
+    holds every suggestion (the tailoring contract). So accepted and pending
+    suggestions stay as they are, and each ``rejected`` one is undone at its
+    entry: its ``current_text`` comes back. Entries you removed
+    (``{"section_id", "entry_id"}``) are left out. A suggestion whose text
+    cannot be found is skipped; the result keeps the renderer schema.
     """
     working = copy.deepcopy(base_resume) if isinstance(base_resume, dict) else {}
     sections = working.get("sections")
@@ -528,22 +535,33 @@ def apply_accepted(
         return working
 
     for sug in suggestions:
-        if sug.get("status") != "accepted":
-            continue
-        operation = sug.get("operation")
-        if operation not in APPLIED_OPERATIONS:
+        if sug.get("status") != "rejected" or sug.get("operation") not in APPLIED_OPERATIONS:
             continue
         section = _find_section(sections, sug.get("section_id", ""))
         if section is None:
             continue
+        operation = sug["operation"]
         suggested = sug.get("suggested_text", "") or ""
         current = sug.get("current_text", "") or ""
-        if operation == "replace_section_text":
-            _apply_replace_section_text(section, suggested)
-        elif operation == "rewrite_bullet":
-            _apply_rewrite_bullet(section, current, suggested)
+        entry_id = sug.get("entry_id")
+        if operation == "rewrite_bullet":
+            _undo_bullet(section, entry_id, suggested, current)
         elif operation == "insert_bullet":
-            _apply_insert_bullet(section, suggested)
+            _undo_bullet(section, entry_id, suggested, None)
+        elif operation == "delete_bullet":
+            _restore_bullet(section, entry_id, sug.get("bullet_index"), current)
+        elif operation == "replace_section_text":
+            _undo_section_text(section, suggested, current)
         elif operation == "add_skill":
-            _apply_add_skill(section, suggested)
+            _undo_add_skill(section, suggested)
+        elif operation == "remove_skill":
+            _undo_remove_skill(section, current)
+
+    for removed in removed_entries:
+        section = _find_section(sections, (removed or {}).get("section_id", ""))
+        entries = section.get("entries") if section is not None else None
+        if isinstance(entries, list):
+            section["entries"] = [
+                e for e in entries if not (isinstance(e, dict) and e.get("id") == removed.get("entry_id"))
+            ]
     return working

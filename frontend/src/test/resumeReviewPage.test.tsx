@@ -9,6 +9,7 @@ const {
   rejectSuggestionMock,
   reviseSuggestionMock,
   applyResumeSuggestionsMock,
+  setEntryRemovedMock,
   getRunMock,
   ApiErrorMock,
 } = vi.hoisted(() => {
@@ -28,6 +29,7 @@ const {
     rejectSuggestionMock: vi.fn(),
     reviseSuggestionMock: vi.fn(),
     applyResumeSuggestionsMock: vi.fn(),
+    setEntryRemovedMock: vi.fn(),
     getRunMock: vi.fn(
       (): Promise<any> =>
         Promise.resolve({ id: "run-1", provider_summary: null }),
@@ -46,6 +48,7 @@ vi.mock("../api", () => ({
   rejectSuggestion: rejectSuggestionMock,
   reviseSuggestion: reviseSuggestionMock,
   applyResumeSuggestions: applyResumeSuggestionsMock,
+  setEntryRemoved: setEntryRemovedMock,
   downloadRunResume: vi.fn(() => Promise.resolve()),
   downloadRunArtifact: vi.fn(() => Promise.resolve()),
   exportRun: vi.fn(() =>
@@ -329,6 +332,58 @@ describe("ResumeReviewPage workspace (task 114)", () => {
     expect(await screen.findByTestId("apply-message")).toHaveTextContent(
       "Applied 2 accepted suggestions",
     );
+  });
+
+  it("leaves a project out of the resume and puts it back", async () => {
+    const projects: StructuredResume = {
+      header: { name: "Test Candidate", contact_items: [] },
+      sections: [
+        {
+          id: "sec_projects",
+          type: "experience",
+          heading: "PROJECTS",
+          entries: [
+            { id: "proj_vtrace", title: "VTrace", bullets: ["Built a code index."] },
+            { id: "proj_tckdb", title: "TCKDB", bullets: ["Built a database."] },
+          ],
+        },
+      ],
+    };
+    const removed = [{ section_id: "sec_projects", entry_id: "proj_vtrace" }];
+    const withoutVtrace: StructuredResume = {
+      ...projects,
+      sections: [{ ...projects.sections[0], entries: [projects.sections[0].entries![1]] }],
+    };
+    getResumeSuggestionsMock
+      .mockResolvedValueOnce(payload({ base_resume: projects, suggestions: [] }))
+      .mockResolvedValueOnce(
+        payload({ base_resume: projects, working_resume: withoutVtrace, removed_entries: removed, suggestions: [] }),
+      );
+    setEntryRemovedMock.mockResolvedValue(payload({ base_resume: projects, removed_entries: removed }));
+    applyResumeSuggestionsMock.mockResolvedValue({
+      resume_version_id: "v1",
+      applied_at: "2026-12-21T10:00:00Z",
+      accepted_count: 0,
+      working_resume: withoutVtrace,
+    });
+    const user = userEvent.setup();
+    renderReview();
+
+    const entries = await screen.findByRole("group", { name: "Entries in PROJECTS" });
+    await user.click(within(entries).getByRole("button", { name: "Leave out VTrace" }));
+
+    expect(setEntryRemovedMock).toHaveBeenCalledWith(
+      "v1",
+      { section_id: "sec_projects", entry_id: "proj_vtrace" },
+      true,
+    );
+    expect(applyResumeSuggestionsMock).toHaveBeenCalledWith("v1");
+    expect(await screen.findByTestId("apply-message")).toHaveTextContent("Left out VTrace");
+    // The preview no longer shows it, and the panel offers to put it back.
+    const preview = screen.getByTestId("resume-document-preview");
+    expect(within(preview).queryByText("VTrace")).not.toBeInTheDocument();
+    expect(within(preview).getByText("TCKDB")).toBeInTheDocument();
+    expect(within(entries).getByRole("button", { name: "Put back VTrace" })).toBeInTheDocument();
   });
 
   it("renders the document as labeled pages (Page 1)", async () => {

@@ -619,6 +619,18 @@ export function reviseSuggestion(
   );
 }
 
+/** Leave an entry (a job or project) out of the resume, or put it back. */
+export function setEntryRemoved(
+  versionId: string,
+  entry: { section_id: string; entry_id: string },
+  removed: boolean,
+): Promise<ResumeSuggestions> {
+  return apiRequest(`/resume-versions/${versionId}/removed-entries`, {
+    method: "POST",
+    body: { ...entry, removed },
+  });
+}
+
 export function applyResumeSuggestions(
   versionId: string,
 ): Promise<ApplySuggestionsResult> {

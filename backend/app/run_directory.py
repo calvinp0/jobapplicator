@@ -53,6 +53,10 @@ EXPECTED_OUTPUTS = (
 
 RUNTIME_PROMPT_FILENAME = "resume_tailoring.md"
 REVISION_RUNTIME_PROMPT_FILENAME = "resume_revision.md"
+#: On a revision run, the first-draft prompt, which defines the output files'
+#: structure (the suggestions schema among them). The revision prompt points
+#: here; the model cannot read ``runtime_prompts/`` from inside the run.
+FIRST_DRAFT_CONTRACT_FILENAME = "first_draft_contract.md"
 PROMPT_SNAPSHOT_FILENAME = "prompt_snapshot.md"
 REVISION_FEEDBACK_FILENAME = "revision_feedback.md"
 WRITING_BRIEF_FILENAME = "writing_brief.md"
@@ -317,6 +321,14 @@ def create_run_directory(
         )
     except PromptHarnessError as exc:
         raise RunDirectoryError(str(exc)) from exc
+    first_draft_contract: Optional[str] = None
+    if revision_feedback is not None:
+        try:
+            first_draft_contract = read_effective(
+                get_prompt_definition(PROMPT_ID_RESUME_TAILORING), runtime_prompts_root=prompts_root
+            )[0]
+        except PromptHarnessError:
+            first_draft_contract = None  # the revision prompt still names the file
 
     runs_root = Path(runs_root)
     runs_root.mkdir(parents=True, exist_ok=True)
@@ -382,6 +394,8 @@ def create_run_directory(
     # worker code and prompt-provenance audits working in parallel.
     _write_text(input_dir / PROMPT_SNAPSHOT_FILENAME, prompt_body)
     _write_text(input_dir / "tailoring_prompt.md", prompt_body)
+    if first_draft_contract is not None:
+        _write_text(input_dir / FIRST_DRAFT_CONTRACT_FILENAME, first_draft_contract)
 
     if revision_feedback is not None:
         _write_text(

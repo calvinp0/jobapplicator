@@ -4922,22 +4922,53 @@ fieldset.field legend {
   color: var(--text-subtle);
 }
 
+/* The label column is as wide as the longest label, so no label wraps. */
 .doc-skills {
   margin: 0;
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  column-gap: var(--space-3);
+  row-gap: 2px;
 }
 .doc-skill-row {
-  display: flex;
-  gap: var(--space-2);
-  margin-bottom: 2px;
+  display: contents;
 }
 .doc-skill-row dt {
-  flex: 0 0 130px;
+  white-space: nowrap;
   font-weight: 600;
   color: #2a2c3a;
 }
 .doc-skill-row dd {
   margin: 0;
   min-width: 0;
+}
+
+.review-entries {
+  margin-bottom: var(--space-4);
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--border);
+}
+.review-entries-title {
+  margin: 0 0 var(--space-2);
+  font-weight: 600;
+}
+.review-entries-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.review-entry {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.review-entry-removed .review-entry-label {
+  text-decoration: line-through;
+  color: var(--text-muted);
 }
 
 .doc-entries {

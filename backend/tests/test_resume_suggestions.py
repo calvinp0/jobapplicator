@@ -14,7 +14,7 @@ import pytest
 
 from app.resume_suggestions import (
     SuggestionError,
-    apply_accepted,
+    apply_review,
     find_suggestion,
     index_resume_section_ids,
     validate_section_references,
@@ -238,116 +238,90 @@ def test_validate_section_references_noop_without_declared_ids():
     validate_section_references(doc, legacy)  # does not raise
 
 
-# ---- apply_accepted --------------------------------------------------------
+# ---- apply_review ----------------------------------------------------------
+# The draft's tailored_resume.json already holds every suggestion, so the
+# review undoes what you reject and leaves the rest.
 
 
-def _base_resume():
+def _draft():
+    """A draft with every suggestion below already in it."""
     return {
         "header": {"name": "Test Candidate", "contact_items": []},
         "sections": [
-            {
-                "type": "summary",
-                "heading": "PROFESSIONAL SUMMARY",
-                "paragraphs": ["Old summary."],
-            },
-            {
-                "type": "skills",
-                "heading": "SKILLS",
-                "groups": [{"label": "Languages", "items": ["Python"]}],
-            },
-            {
-                "type": "experience",
-                "heading": "EXPERIENCE",
-                "entries": [
-                    {
-                        "title": "Engineer",
-                        "organization": "Acme",
-                        "bullets": ["Did a thing."],
-                    }
-                ],
-            },
+            {"id": "sec_summary", "type": "summary", "heading": "PROFESSIONAL SUMMARY",
+             "paragraphs": ["New summary emphasizing distributed systems."]},
+            {"id": "sec_skills", "type": "skills", "heading": "SKILLS",
+             "groups": [{"label": "Languages", "items": ["Python", "Rust"]}]},
+            {"id": "sec_experience", "type": "experience", "heading": "EXPERIENCE", "entries": [
+                {"id": "exp_acme", "title": "Engineer", "organization": "Acme",
+                 "bullets": ["Shipped a measurable thing.", "Added a brand new bullet."]},
+                {"id": "exp_beta", "title": "Analyst", "organization": "Beta",
+                 "bullets": ["Wrote reports."]},
+            ]},
+            {"id": "sec_projects", "type": "experience", "heading": "PROJECTS", "entries": [
+                {"id": "proj_vtrace", "title": "VTrace", "bullets": ["Built a code index."]},
+                {"id": "proj_tckdb", "title": "TCKDB", "bullets": ["Built a database."]},
+            ]},
         ],
         "metadata": {},
     }
 
 
-def test_apply_replace_section_text_only_when_accepted():
-    base = _base_resume()
-    sug = _valid_suggestion(status="accepted")
-    working = apply_accepted(base, [sug])
-    assert working["sections"][0]["paragraphs"] == [
-        "New summary emphasizing distributed systems."
+def _sugs(status):
+    return [
+        _valid_suggestion(id="s1", section_id="sec_summary", status=status),
+        _valid_suggestion(id="s2", section_id="sec_experience", entry_id="exp_acme",
+                          operation="rewrite_bullet", current_text="Did a thing.",
+                          suggested_text="Shipped a measurable thing.", status=status),
+        _valid_suggestion(id="s3", section_id="sec_experience", entry_id="exp_acme",
+                          operation="insert_bullet", current_text="",
+                          suggested_text="Added a brand new bullet.", status=status),
+        _valid_suggestion(id="s4", section_id="sec_skills", operation="add_skill",
+                          current_text="", suggested_text="Rust", status=status),
+        _valid_suggestion(id="s5", section_id="sec_experience", entry_id="exp_beta",
+                          operation="delete_bullet", current_text="Ran meetings.",
+                          suggested_text="", bullet_index=0, status=status),
     ]
-    # Base is not mutated.
-    assert base["sections"][0]["paragraphs"] == ["Old summary."]
 
 
-def test_apply_skips_pending_and_rejected():
-    base = _base_resume()
-    working = apply_accepted(
-        base,
-        [
-            _valid_suggestion(id="a", status="pending"),
-            _valid_suggestion(id="b", status="rejected"),
-        ],
-    )
-    assert working["sections"][0]["paragraphs"] == ["Old summary."]
+@pytest.mark.parametrize("status", ["accepted", "pending"])
+def test_accepted_and_pending_suggestions_stay_as_drafted(status):
+    draft = _draft()
+    assert apply_review(draft, _sugs(status)) == draft
 
 
-def test_apply_rewrite_bullet():
-    base = _base_resume()
-    sug = _valid_suggestion(
-        id="b1",
-        section_id="experience",
-        operation="rewrite_bullet",
-        current_text="Did a thing.",
-        suggested_text="Shipped a measurable thing.",
-        status="accepted",
-    )
-    working = apply_accepted(base, [sug])
-    bullets = working["sections"][2]["entries"][0]["bullets"]
-    assert bullets == ["Shipped a measurable thing."]
+def test_rejected_suggestions_are_undone_in_their_own_entry():
+    draft = _draft()
+    working = apply_review(draft, _sugs("rejected"))
+    summary, skills, experience, _ = working["sections"]
+    assert summary["paragraphs"] == ["Old summary."]
+    assert skills["groups"][0]["items"] == ["Python"]
+    acme, beta = experience["entries"]
+    assert acme["bullets"] == ["Did a thing."]
+    assert beta["bullets"] == ["Ran meetings.", "Wrote reports."]
+    # The draft itself is not changed.
+    assert draft["sections"][0]["paragraphs"] == ["New summary emphasizing distributed systems."]
 
 
-def test_apply_insert_bullet():
-    base = _base_resume()
-    sug = _valid_suggestion(
-        id="b2",
-        section_id="experience",
-        operation="insert_bullet",
-        current_text="",
-        suggested_text="Added a brand new bullet.",
-        status="accepted",
-    )
-    working = apply_accepted(base, [sug])
-    bullets = working["sections"][2]["entries"][0]["bullets"]
-    assert "Added a brand new bullet." in bullets
-    assert len(bullets) == 2
+def test_applying_twice_gives_the_same_resume():
+    once = apply_review(_draft(), _sugs("rejected"))
+    assert apply_review(_draft(), _sugs("rejected")) == once
+    # Accepting never adds a second copy of a bullet.
+    acme = apply_review(_draft(), _sugs("accepted"))["sections"][2]["entries"][0]
+    assert acme["bullets"].count("Added a brand new bullet.") == 1
 
 
-def test_apply_add_skill():
-    base = _base_resume()
-    sug = _valid_suggestion(
-        id="s1",
-        section_id="skills",
-        operation="add_skill",
-        current_text="",
-        suggested_text="Rust",
-        status="accepted",
-    )
-    working = apply_accepted(base, [sug])
-    items = working["sections"][1]["groups"][0]["items"]
-    assert "Rust" in items
+def test_a_removed_entry_is_left_out():
+    working = apply_review(_draft(), [], [{"section_id": "sec_projects", "entry_id": "proj_vtrace"}])
+    assert [e["id"] for e in working["sections"][3]["entries"]] == ["proj_tckdb"]
 
 
-def test_apply_unmatched_section_is_skipped():
-    base = _base_resume()
-    sug = _valid_suggestion(
-        id="x", section_id="nonexistent_section", status="accepted"
-    )
-    working = apply_accepted(base, [sug])
-    # Unchanged summary, no crash.
-    assert working["sections"][0]["paragraphs"] == ["Old summary."]
+def test_a_suggestion_that_cannot_be_found_is_skipped():
+    draft = _draft()
+    lost = [_valid_suggestion(id="x", section_id="nonexistent_section", status="rejected"),
+            _valid_suggestion(id="y", section_id="sec_experience", operation="rewrite_bullet",
+                              current_text="a", suggested_text="not in the draft", status="rejected")]
+    assert apply_review(draft, lost) == draft
 
 
 # ---- Prompt contract -------------------------------------------------------
