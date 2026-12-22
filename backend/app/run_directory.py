@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional, Union
 
+from .data_root import data_path, project_root
 from .length_budget import LENGTH_BUDGET_FILENAME, budget_for, render_budget_file
 from .resume_facts import FIXED_FACTS_FILENAME, load_resume_facts
 from .llm_providers import (
@@ -820,42 +821,20 @@ def _resolve_capture_method(job: Job, job_capture: Optional[JobCapture]) -> str:
 
 # --- runtime path resolution (used by the router) ---
 
-def _project_root() -> Path:
-    # backend/app/run_directory.py -> backend/app -> backend -> project root
-    return Path(__file__).resolve().parents[2]
-
-
 def default_candidate_context_root() -> Path:
-    return Path(
-        os.environ.get(
-            "JOBAPPLY_CANDIDATE_CONTEXT_ROOT",
-            str(_project_root() / "candidate_context"),
-        )
-    )
+    return data_path("JOBAPPLY_CANDIDATE_CONTEXT_ROOT", "candidate_context")
 
 
 def default_runs_root() -> Path:
-    return Path(
-        os.environ.get(
-            "JOBAPPLY_RUNS_ROOT",
-            str(_project_root() / "runs"),
-        )
-    )
+    return data_path("JOBAPPLY_RUNS_ROOT", "runs")
 
 
 def default_runtime_prompts_root() -> Path:
+    # Part of the code, not of the user's data.
     return Path(
-        os.environ.get(
-            "JOBAPPLY_RUNTIME_PROMPTS_ROOT",
-            str(_project_root() / "runtime_prompts"),
-        )
+        os.environ.get("JOBAPPLY_RUNTIME_PROMPTS_ROOT") or project_root() / "runtime_prompts"
     )
 
 
 def default_resume_versions_root() -> Path:
-    return Path(
-        os.environ.get(
-            "JOBAPPLY_RESUME_VERSIONS_ROOT",
-            str(_project_root() / "resume_versions"),
-        )
-    )
+    return data_path("JOBAPPLY_RESUME_VERSIONS_ROOT", "resume_versions")

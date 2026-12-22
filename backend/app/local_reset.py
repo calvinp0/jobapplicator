@@ -20,7 +20,6 @@ Safety guarantees mirror the CLI tool:
 
 from __future__ import annotations
 
-import os
 import shutil
 import sqlite3
 from datetime import datetime, timezone
@@ -29,6 +28,7 @@ from typing import Optional
 
 from sqlalchemy.orm import Session
 
+from .data_root import data_path, display_path, project_root
 from .db import _database_url
 from .models import (
     Application,
@@ -46,22 +46,14 @@ from .models import (
 from .run_directory import default_runs_root
 
 
-def _project_root() -> Path:
-    # backend/app/local_reset.py -> backend/app -> backend -> repo root
-    return Path(__file__).resolve().parents[2]
-
-
 def _backups_dir() -> Path:
     """Where reset backups are written.
 
     Overridable via ``JOBAPPLY_BACKUPS_ROOT`` (tests point this at a temp
-    dir). Defaults to ``backups/database`` at the repo root, matching the
+    dir). Defaults to ``backups/database`` in the data folder, matching the
     location used by ``scripts/backup_and_reset_db.py``.
     """
-    explicit = os.environ.get("JOBAPPLY_BACKUPS_ROOT")
-    if explicit:
-        return Path(explicit)
-    return _project_root() / "backups" / "database"
+    return data_path("JOBAPPLY_BACKUPS_ROOT", "backups", "database")
 
 
 def _sqlite_path_from_url(url: str) -> Optional[Path]:
@@ -74,7 +66,7 @@ def _sqlite_path_from_url(url: str) -> Optional[Path]:
         return None
     if rest.startswith("/"):
         return Path(rest)
-    return _project_root() / rest
+    return project_root() / rest
 
 
 def create_backup(now: Optional[datetime] = None) -> Optional[str]:
@@ -109,10 +101,7 @@ def create_backup(now: Optional[datetime] = None) -> Optional[str]:
         # File exists but isn't a valid SQLite db — still snapshot it.
         shutil.copy2(db_path, dest)
 
-    try:
-        return str(dest.resolve().relative_to(_project_root().resolve()))
-    except ValueError:
-        return str(dest)
+    return display_path(dest)
 
 
 # Tables cleared by a reset, in a FK-safe order (children before parents).

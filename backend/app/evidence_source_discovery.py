@@ -19,11 +19,12 @@ served from different storage and a migration would buy nothing.
 from __future__ import annotations
 
 import hashlib
-import os
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
+
+from .data_root import data_path
 
 # File extensions we treat as readable evidence sources. Anything else
 # under the discovered folders is ignored.
@@ -81,12 +82,7 @@ def default_candidate_context_root() -> Path:
     deployment that overrides ``JOBAPPLY_CANDIDATE_CONTEXT_ROOT`` picks
     up evidence discoveries from the same place.
     """
-    explicit = os.environ.get("JOBAPPLY_CANDIDATE_CONTEXT_ROOT")
-    if explicit:
-        return Path(explicit)
-    # backend/app/evidence_source_discovery.py -> backend/app -> backend -> repo
-    repo_root = Path(__file__).resolve().parents[2]
-    return repo_root / "candidate_context"
+    return data_path("JOBAPPLY_CANDIDATE_CONTEXT_ROOT", "candidate_context")
 
 
 def _is_hidden(name: str) -> bool:

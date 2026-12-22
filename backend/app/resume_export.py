@@ -29,6 +29,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Optional, Union
 
+from .data_root import display_path
 from .resume_pdf import final_resume_docx
 from .run_directory import default_candidate_context_root
 
@@ -314,11 +315,6 @@ def resolve_final_artifact(run_dir: Path, artifact_name: str) -> Path:
 # --- managed export folder -------------------------------------------------
 
 
-def _project_root() -> Path:
-    # backend/app/resume_export.py -> backend/app -> backend -> project root
-    return Path(__file__).resolve().parents[2]
-
-
 def default_exports_root() -> Path:
     """Managed exports root, ``candidate_context/exports/`` by default.
 
@@ -332,11 +328,8 @@ def default_exports_root() -> Path:
 
 
 def project_relative_path(path: Path) -> str:
-    """Return ``path`` relative to the project root when possible, else absolute."""
-    try:
-        return str(Path(path).resolve().relative_to(_project_root()))
-    except ValueError:
-        return str(path)
+    """Return ``path`` relative to the data or project folder, else absolute."""
+    return display_path(path)
 
 
 def discover_candidate_name(candidate_context_root: Path) -> Optional[str]:

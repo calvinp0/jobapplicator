@@ -37,6 +37,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
+from .data_root import data_path, project_root
+
 
 # ---- Registry ---------------------------------------------------------
 
@@ -123,26 +125,18 @@ class PromptHarnessError(ValueError):
 # ---- Path resolution --------------------------------------------------
 
 
-def _project_root() -> Path:
-    # backend/app/prompt_harness.py -> backend/app -> backend -> project root
-    return Path(__file__).resolve().parents[2]
-
-
 def default_runtime_prompts_root() -> Path:
     return Path(
         os.environ.get(
             "JOBAPPLY_RUNTIME_PROMPTS_ROOT",
-            str(_project_root() / "runtime_prompts"),
+            str(project_root() / "runtime_prompts"),
         )
     )
 
 
 def default_prompt_overrides_root() -> Path:
-    return Path(
-        os.environ.get(
-            "JOBAPPLY_PROMPT_OVERRIDES_ROOT",
-            str(_project_root() / "candidate_context" / "settings" / "prompt_overrides"),
-        )
+    return data_path(
+        "JOBAPPLY_PROMPT_OVERRIDES_ROOT", "candidate_context", "settings", "prompt_overrides"
     )
 
 
@@ -330,9 +324,9 @@ def build_summary(
         label=definition.label,
         description=definition.description,
         default_path=str(
-            _resolve_default_path(definition, root).relative_to(_project_root())
+            _resolve_default_path(definition, root).relative_to(project_root())
         )
-        if _is_within(_resolve_default_path(definition, root), _project_root())
+        if _is_within(_resolve_default_path(definition, root), project_root())
         else str(_resolve_default_path(definition, root)),
         has_override=has_override,
         effective_source="override" if has_override else "default",

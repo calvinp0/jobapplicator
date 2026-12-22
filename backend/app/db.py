@@ -2,15 +2,15 @@ from __future__ import annotations
 
 import os
 from collections.abc import Iterator
-from pathlib import Path
 
 from sqlalchemy import create_engine
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
+from .data_root import default_database_path
+
+
 def _default_database_url() -> str:
-    backend_dir = Path(__file__).resolve().parents[1]
-    db_path = backend_dir / "jobapply.db"
-    return f"sqlite:///{db_path}"
+    return f"sqlite:///{default_database_path()}"
 
 
 def _database_url() -> str:

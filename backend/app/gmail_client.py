@@ -54,6 +54,8 @@ from email.message import Message
 from pathlib import Path
 from typing import Any, Optional
 
+from .data_root import data_root, resolve_in_data_root
+
 
 GMAIL_READONLY_SCOPE = "https://www.googleapis.com/auth/gmail.readonly"
 GMAIL_SCOPES: tuple[str, ...] = (GMAIL_READONLY_SCOPE,)
@@ -200,13 +202,8 @@ class GmailConfig:
         return missing
 
 
-def _repo_root() -> Path:
-    # backend/app/gmail_client.py -> repo root is parents[2]
-    return Path(__file__).resolve().parents[2]
-
-
 def _default_token_path() -> Path:
-    return _repo_root() / "candidate_context" / "gmail" / "token.json"
+    return data_root() / "candidate_context" / "gmail" / "token.json"
 
 
 # Pending OAuth-state lifetime. Google's consent screen can take time;
@@ -262,7 +259,7 @@ def get_gmail_config() -> GmailConfig:
 
     if stored is not None:
         token_path = (
-            Path(stored.gmail_token_path)
+            resolve_in_data_root(stored.gmail_token_path)
             if stored.gmail_token_path
             else _default_token_path()
         )
@@ -276,7 +273,7 @@ def get_gmail_config() -> GmailConfig:
         )
 
     token_path = (
-        Path(token_path_env) if token_path_env else _default_token_path()
+        resolve_in_data_root(token_path_env) if token_path_env else _default_token_path()
     )
     source = "environment" if (client_id_env and client_secret_env) else "none"
     return GmailConfig(

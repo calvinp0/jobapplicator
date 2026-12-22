@@ -23,6 +23,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterable, Optional
 
+from .data_root import data_path
+
 # File extensions we treat as readable master resumes. Anything else
 # under the directory is ignored.
 SUPPORTED_EXTENSIONS: tuple[str, ...] = (".docx", ".md", ".txt")
@@ -64,17 +66,12 @@ def default_master_resumes_root() -> Path:
 
     Override with ``JOBAPPLY_MASTER_RESUMES_ROOT`` for tests. Falls back
     to ``candidate_context/master_resumes`` under the
-    ``JOBAPPLY_CANDIDATE_CONTEXT_ROOT`` (or the repository default).
+    ``JOBAPPLY_CANDIDATE_CONTEXT_ROOT`` (or the data folder's default).
     """
     explicit = os.environ.get("JOBAPPLY_MASTER_RESUMES_ROOT")
     if explicit:
         return Path(explicit)
-    candidate_root = os.environ.get("JOBAPPLY_CANDIDATE_CONTEXT_ROOT")
-    if candidate_root:
-        return Path(candidate_root) / "master_resumes"
-    # backend/app/master_resume_discovery.py -> backend/app -> backend -> repo
-    repo_root = Path(__file__).resolve().parents[2]
-    return repo_root / "candidate_context" / "master_resumes"
+    return data_path("JOBAPPLY_CANDIDATE_CONTEXT_ROOT", "candidate_context") / "master_resumes"
 
 
 def _is_hidden(name: str) -> bool:

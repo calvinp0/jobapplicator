@@ -19,6 +19,9 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 
+# No test may read or write the operator's real data: the default data folder is
+# an empty one. Tests that need files point the specific variable at their own.
+os.environ["JOBAPPLY_DATA_ROOT"] = tempfile.mkdtemp(prefix="jobapply-test-data-")
 # No test may read the operator's real application profile: the fixed resume
 # facts (``app.resume_facts``) are off unless a test turns them on.
 os.environ["JOBAPPLY_RESUME_FACTS"] = "off"
