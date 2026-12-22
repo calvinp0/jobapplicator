@@ -309,8 +309,8 @@ Filename collision behavior:
 Example:
 
 ```text
-calvin_example_resume.docx
-calvin_example_resume_2.docx
+maya_lindqvist_resume.docx
+maya_lindqvist_resume_2.docx
 ```
 
 ### Original path metadata
