@@ -234,7 +234,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     print(f"Copied and checked {result['files']} files and {result['rows']} database rows to {target}.")
     print(f"Changed {result['paths_moved']} stored paths. The original is untouched.")
-    if elsewhere := paths_elsewhere(database, stored_as):
+    if elsewhere := paths_elsewhere(target / DATABASE, stored_as):
         print(f"Warning: {len(elsewhere)} stored paths are outside {source.root} and were left as they are, e.g. {elsewhere[0]}.")
     return 0
 
