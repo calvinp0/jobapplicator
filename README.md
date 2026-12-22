@@ -62,8 +62,12 @@ those files with your own.
 
 ```bash
 make demo   # an invented person and job, in demo-data/
-make dev    # your own data
+make live   # your own data, for everyday use
+make dev    # your own data, restarting on every code change
 ```
+
+`make live` runs a separate copy of `main` in `~/jobapply-live`, so work on the
+code never interrupts a draft. Starting it again updates it to the latest `main`.
 
 Before pushing, `python scripts/check_private.py` looks through the commits for
 secrets, private files, and the terms you list in `private_terms.txt` in the

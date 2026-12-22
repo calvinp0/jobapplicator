@@ -1,8 +1,12 @@
 SHELL := /bin/bash
-.PHONY: dev api web demo build serve
+.PHONY: dev live api web demo build serve
 
 dev:
 	./scripts/dev.sh
+
+# For everyday use: a separate copy of main that does not restart on edits.
+live:
+	./scripts/live.sh
 
 api:
 	. scripts/data_root.sh && cd backend && uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
