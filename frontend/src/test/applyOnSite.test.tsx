@@ -195,7 +195,7 @@ describe("ApplyOnSite", () => {
     await waitFor(() => expect(changed).toHaveBeenCalledWith(expect.objectContaining({ applied_at: "2026-12-15T09:00:00Z" })));
     expect(calls).toContain("POST /jobs/job-1/mark-applied");
 
-    rerender(<ApplyOnSite job={job({ applied_at: "2026-12-15T09:00:00Z" })} onJobChange={changed} />, { wrapper: MemoryRouter });
+    rerender(<ApplyOnSite job={job({ applied_at: "2026-12-15T09:00:00Z" })} onJobChange={changed} />);
     expect(screen.getByText(/^Applied /)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /fill the application/ })).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Not applied after all" }));
