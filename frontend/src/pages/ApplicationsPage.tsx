@@ -40,6 +40,7 @@ import { ApplicationPipelineStatus } from "../components/applications/Applicatio
 import { ApplicationsRowActions } from "../components/applications/ApplicationsRowActions";
 import { ApplicationBoard } from "../components/applications/ApplicationBoard";
 import type { BoardMove } from "../lib/boardMoves";
+import { usePhone } from "../lib/phone";
 import {
   Button,
   EmptyState,
@@ -154,6 +155,7 @@ function formatSourceLabel(source: string | null | undefined): string | null {
 }
 
 export function ApplicationsPage() {
+  const phone = usePhone();
   const [applications, setApplications] = useState<Application[] | null>(null);
   const [jobs, setJobs] = useState<Job[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -425,7 +427,9 @@ export function ApplicationsPage() {
           />
         ) : (
           <p className="applications-toolbar-hint">
-            Drag a card to the stage it reached, or use its Move to menu.
+            {phone
+              ? "Use a card's Move to menu when it reaches a new stage."
+              : "Drag a card to the stage it reached, or use its Move to menu."}
           </p>
         )}
         <ToolbarGroup align="end">

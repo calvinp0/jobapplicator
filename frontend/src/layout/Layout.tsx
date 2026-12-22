@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 import { listApplications, listCaptures } from "../api";
 import { DATA_CHANGED_EVENT } from "../api/client";
+import { PhoneNav, PhoneTopBar } from "./PhoneNav";
 import { SignedOutNotice } from "./SignedOutNotice";
 import { SidebarActivityCenter } from "../components/activity/SidebarActivityCenter";
 import { Icon, type IconName } from "../components/icons";
@@ -11,6 +12,7 @@ import {
   countByStageBucket,
   type StageBucketId,
 } from "../lib/applicationStages";
+import { usePhone } from "../lib/phone";
 import { useTheme, type ThemeChoice } from "../lib/theme";
 
 interface NavItem {
@@ -137,6 +139,7 @@ export function Layout() {
   const [jumpOpen, setJumpOpen] = useState(false);
   const { choice: theme, cycle: cycleTheme } = useTheme();
   const location = useLocation();
+  const phone = usePhone();
 
   // Bumped after any write through the API client, so the counts follow
   // in-page changes (mark rejected, Gmail sync) and not only navigation.
@@ -270,6 +273,34 @@ export function Layout() {
       <div className="nav-group" key={group.label}>
         <p className="nav-group-label">{group.label}</p>
         <ul className="nav-list">{group.items.map(renderItem)}</ul>
+      </div>
+    );
+  }
+
+  if (phone) {
+    const pending = pendingCount ?? 0;
+    return (
+      <div className="layout layout-phone">
+        <PhoneTopBar onFind={() => setJumpOpen(true)} />
+        <main className={contentClass(location.pathname)}>
+          <SignedOutNotice />
+          <div className={contentInnerClass(location.pathname)}>
+            <Outlet />
+          </div>
+        </main>
+        <PhoneNav
+          tabs={TRACK_GROUP.items}
+          more={[
+            ...(pending > 0 ? [CAPTURES_ITEM] : []),
+            ...CREATE_GROUP.items,
+            ...CONFIGURE_GROUP.items,
+          ]}
+          pendingCount={pending}
+          themeLabel={THEME_LABEL[theme]}
+          themeIcon={THEME_ICON[theme]}
+          onCycleTheme={cycleTheme}
+        />
+        {jumpOpen ? <JumpPalette pages={JUMP_PAGES} onClose={closeJump} /> : null}
       </div>
     );
   }

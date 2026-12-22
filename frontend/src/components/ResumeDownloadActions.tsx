@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { SERVED_TOGETHER } from "../api/client";
 import { downloadRunArtifact, downloadRunResume, exportRun } from "../api";
 import { extractApiDetail } from "../lib/api-errors";
 import { Button } from "./ui";
@@ -6,7 +7,10 @@ import { Button } from "./ui";
 interface ResumeDownloadActionsProps {
   /** The run whose ``output/`` artifacts back the download/export. */
   runId: string;
-  /** Show the "Export to folder" action (managed exports folder). */
+  /**
+   * Show the "Export to folder" action (managed exports folder). Not when the
+   * app runs on a server: the folder would be there, not on this device.
+   */
   showExport?: boolean;
   /** Show the "Download Markdown" action alongside the DOCX. */
   showMarkdown?: boolean;
@@ -112,7 +116,7 @@ export function ResumeDownloadActions({
             Download Markdown
           </Button>
         ) : null}
-        {showExport ? (
+        {showExport && !SERVED_TOGETHER ? (
           <Button
             variant="ghost"
             size="sm"

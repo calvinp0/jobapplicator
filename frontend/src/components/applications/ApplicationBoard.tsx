@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { DragEvent } from "react";
 import { Link } from "react-router-dom";
 import type { Application, Job } from "../../api";
+import { usePhone } from "../../lib/phone";
 import { parseTimestamp } from "../../lib/workflow";
 import { buildApplicationRowActions } from "../../lib/applicationActions";
 import {
@@ -75,7 +76,7 @@ interface ApplicationBoardProps {
 /**
  * Applications as columns by stage. Drag a card to the stage it reached, or
  * use its "Move to" menu (the keyboard path). Columns match the sidebar's
- * stage counts.
+ * stage counts. A phone shows one stage at a time.
  */
 export function ApplicationBoard({
   applications,
@@ -87,6 +88,27 @@ export function ApplicationBoard({
   const [dragging, setDragging] = useState<Application | null>(null);
   const [overColumn, setOverColumn] = useState<StageBucketId | null>(null);
   const now = Date.now();
+  const phone = usePhone();
+  const [pickedStage, setPickedStage] = useState<StageBucketId | null>(null);
+  const countIn = (id: StageBucketId) =>
+    applications.filter((a) => stageBucket(a) === id).length;
+  // Until a stage is picked: the furthest open one that has anything in it.
+  const phoneStage =
+    pickedStage ??
+    [...STAGE_BUCKETS].reverse().find((b) => b.id !== "closed" && countIn(b.id) > 0)
+      ?.id ??
+    "draft";
+
+  // Bring the shown stage into the row without moving the page.
+  const stageRow = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const row = stageRow.current;
+    const shown = row?.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (row && shown) {
+      row.scrollLeft =
+        shown.offsetLeft - row.offsetLeft - (row.clientWidth - shown.offsetWidth) / 2;
+    }
+  }, [phone, phoneStage]);
 
   function dropMove(column: StageBucketId): BoardMove | null {
     if (!dragging) return null;
@@ -110,8 +132,26 @@ export function ApplicationBoard({
   }
 
   return (
+    <>
+    {phone ? (
+      <div ref={stageRow} className="board-stages" role="group" aria-label="Stage">
+        {STAGE_BUCKETS.map((bucket) => (
+          <button
+            key={bucket.id}
+            type="button"
+            className="board-stage"
+            aria-pressed={bucket.id === phoneStage}
+            onClick={() => setPickedStage(bucket.id)}
+          >
+            <span className={`stage-dot stage-dot-${bucket.id}`} aria-hidden="true" />
+            {bucket.label}
+            <span className="board-column-count">{countIn(bucket.id)}</span>
+          </button>
+        ))}
+      </div>
+    ) : null}
     <div className="board" data-testid="application-board">
-      {STAGE_BUCKETS.map((bucket) => {
+      {STAGE_BUCKETS.filter((b) => !phone || b.id === phoneStage).map((bucket) => {
         const cards = applications.filter((a) => stageBucket(a) === bucket.id);
         const droppable = dragging !== null && dropMove(bucket.id) !== null;
         const classes = ["board-column"];
@@ -224,5 +264,6 @@ export function ApplicationBoard({
         );
       })}
     </div>
+    </>
   );
 }

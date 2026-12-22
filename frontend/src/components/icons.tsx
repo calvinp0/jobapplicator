@@ -20,9 +20,11 @@ export type IconName =
   | "moon"
   | "system"
   | "collapse"
-  | "expand";
+  | "expand"
+  | "more";
 
 const PATHS: Record<IconName, ReactElement> = {
+  more: <path d="M3.5 6h13M3.5 10h13M3.5 14h13" />,
   dashboard: (
     <>
       <rect x="3" y="3" width="6" height="8" rx="1" />

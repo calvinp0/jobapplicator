@@ -4637,7 +4637,7 @@ fieldset.field legend {
   display: grid;
   grid-template-columns:
     minmax(150px, 190px)
-    minmax(640px, 1fr)
+    minmax(0, 1fr)
     minmax(320px, 380px);
   gap: var(--space-5);
   align-items: start;
@@ -4959,6 +4959,9 @@ fieldset.field legend {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
+}
+.review-entry .ui-button {
+  flex: none;
 }
 .review-entry {
   display: flex;

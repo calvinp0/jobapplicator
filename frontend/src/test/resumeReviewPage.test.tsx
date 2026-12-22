@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
@@ -58,6 +58,7 @@ vi.mock("../api", () => ({
 }));
 
 import { ResumeReviewPage } from "../pages/ResumeReviewPage";
+import { onPhone } from "./phoneScreen";
 import type {
   ResumeSuggestion,
   ResumeSuggestions,
@@ -582,5 +583,46 @@ describe("ResumeReviewPage workspace (task 114)", () => {
     // Long keyword chip is present and carries the clamped chip class.
     const chip = within(panel).getByText(/a-very-long-ats-keyword-phrase/);
     expect(chip.className).toContain("suggestion-keyword-chip");
+  });
+});
+
+describe("ResumeReviewPage on a phone", () => {
+  let back: () => void;
+  beforeEach(() => {
+    back = onPhone();
+  });
+  afterEach(() => back());
+
+  it("shows the resume first, and opens a tapped section's suggestions", async () => {
+    getResumeSuggestionsMock.mockResolvedValue(payload());
+    const user = userEvent.setup();
+    renderReview();
+    const resumeTab = await screen.findByRole("tab", { name: "Resume" });
+    expect(resumeTab).toHaveAttribute("aria-selected", "true");
+    expect(screen.queryByTestId("review-panel")).toBeNull();
+
+    await user.click(screen.getByRole("heading", { name: "SKILLS" }));
+    expect(within(screen.getByTestId("review-panel")).getByText("Listed as preferred.")).toBeInTheDocument();
+    expect(screen.queryByText("Jane Candidate")).toBeNull();
+
+    await user.click(resumeTab);
+    expect(screen.getByText("Jane Candidate")).toBeInTheDocument();
+  });
+
+  it("counts what is left to decide and moves between sections", async () => {
+    getResumeSuggestionsMock.mockResolvedValue(payload());
+    acceptSuggestionMock.mockResolvedValue(suggestion({ status: "accepted" }));
+    const user = userEvent.setup();
+    renderReview();
+    await user.click(await screen.findByRole("tab", { name: /^Suggestions ?2$/ }));
+    const section = screen.getByRole("combobox", { name: "Section" });
+    expect(section).toHaveDisplayValue("PROFESSIONAL SUMMARY (1 to review)");
+
+    await user.click(screen.getByRole("button", { name: "Accept" }));
+    expect(await screen.findByRole("tab", { name: /^Suggestions ?1$/ })).toBeInTheDocument();
+    expect(section).toHaveDisplayValue("PROFESSIONAL SUMMARY");
+
+    await user.selectOptions(section, "SKILLS (1 to review)");
+    expect(screen.getByText("Listed as preferred.")).toBeInTheDocument();
   });
 });

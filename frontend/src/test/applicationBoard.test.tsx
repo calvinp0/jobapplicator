@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
@@ -25,6 +25,7 @@ vi.mock("../api", () => ({
 }));
 
 import { ApplicationsPage } from "../pages/ApplicationsPage";
+import { onPhone } from "./phoneScreen";
 import { BOARD_MOVES, canMove } from "../lib/boardMoves";
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -225,5 +226,29 @@ describe("Applications board", () => {
     await userEvent.click(screen.getByRole("button", { name: "List" }));
     expect(screen.queryByTestId("application-board")).toBeNull();
     expect(await screen.findByTestId("applications-table")).toBeInTheDocument();
+  });
+});
+
+describe("Applications board on a phone", () => {
+  let back: () => void;
+  beforeEach(() => {
+    back = onPhone();
+  });
+  afterEach(() => back());
+
+  it("shows one stage at a time, starting with the furthest open one", async () => {
+    const user = userEvent.setup();
+    renderBoard();
+    const board = await screen.findByTestId("application-board");
+    expect(within(board).getAllByRole("region")).toHaveLength(1);
+    expect(within(column(/^sent$/i)).getByText("ML Engineer")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Sent/ })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+
+    await user.click(screen.getByRole("button", { name: /^Draft/ }));
+    expect(within(column(/^draft$/i)).getByText("Platform Engineer")).toBeInTheDocument();
+    expect(screen.queryByText("ML Engineer")).toBeNull();
   });
 });
