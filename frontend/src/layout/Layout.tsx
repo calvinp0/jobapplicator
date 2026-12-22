@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
+import { Link, NavLink, Outlet, useLocation, useNavigationType } from "react-router-dom";
 import { listApplications, listCaptures } from "../api";
 import { DATA_CHANGED_EVENT } from "../api/client";
 import { PhoneNav, PhoneTopBar } from "./PhoneNav";
@@ -140,6 +140,13 @@ export function Layout() {
   const { choice: theme, cycle: cycleTheme } = useTheme();
   const location = useLocation();
   const phone = usePhone();
+  const navigation = useNavigationType();
+
+  // On a phone the page itself scrolls, so a new page would open part-way
+  // down. Going back keeps the browser's own place.
+  useEffect(() => {
+    if (phone && navigation !== "POP") window.scrollTo(0, 0);
+  }, [phone, navigation, location.pathname]);
 
   // Bumped after any write through the API client, so the counts follow
   // in-page changes (mark rejected, Gmail sync) and not only navigation.

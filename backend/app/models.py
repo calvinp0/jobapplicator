@@ -230,6 +230,10 @@ class Job(Base):
     posting_checked_at: Mapped[Optional[datetime]] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    # Set while an application waits to be finished on a computer.
+    finish_on_pc_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_now)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_now, onupdate=_now
@@ -561,6 +565,50 @@ class ApplicationFill(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_now, onupdate=_now
     )
+
+
+class ApplicationFile(Base):
+    """A resume file kept for a job: ``edited`` (uploaded after changing it
+    outside the app) or ``sent`` (the exact file an employer got). ``path`` is
+    relative to the application files folder; see ``app.apply_kit``."""
+
+    __tablename__ = "application_files"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    job_id: Mapped[str] = mapped_column(String(36), ForeignKey("jobs.id"), nullable=False, index=True)
+    application_id: Mapped[Optional[str]] = mapped_column(
+        String(36), ForeignKey("applications.id"), nullable=True
+    )
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    path: Mapped[str] = mapped_column(String(255), nullable=False)
+    sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    size: Mapped[int] = mapped_column(Integer, nullable=False)
+    # In words, where the file came from: "Draft v3, approved".
+    source: Mapped[str] = mapped_column(String(128), nullable=False)
+    resume_version_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
+    # What the application pointed at before this file was recorded, for undo.
+    previous_version_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_now)
+
+
+class ApplicationQuestion(Base):
+    """A question copied from an employer's form, and the answer drafted for it.
+
+    Saved because a phone drops a page left in the background, and the answer
+    with it. ``status`` is one of ``application_form``'s ``STATUS_*`` values,
+    or ``edited`` once the user changed the answer.
+    """
+
+    __tablename__ = "application_questions"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    job_id: Mapped[str] = mapped_column(String(36), ForeignKey("jobs.id"), nullable=False, index=True)
+    question: Mapped[str] = mapped_column(Text, nullable=False)
+    answer: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    reason: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_now)
 
 
 class RevisionFeedback(Base):

@@ -885,7 +885,7 @@ export function JobDetailPage() {
     <>
       {job.location ? <p className="job-meta">{job.location}</p> : null}
       {job.external_url ? (
-        <p className="job-meta">
+        <p className="job-meta job-link">
           <a
             href={job.canonical_url ?? job.external_url}
             target="_blank"
@@ -1081,7 +1081,7 @@ export function JobDetailPage() {
                     type="button"
                     onClick={() => void handleImportAgain(latestRun.id)}
                     disabled={isImporting}
-                    className="tailoring-progress-retry"
+                    className="ui-button ui-button-secondary ui-button-sm tailoring-progress-retry"
                   >
                     {isImporting ? "Loading draft…" : "Import again"}
                   </button>
@@ -1091,7 +1091,7 @@ export function JobDetailPage() {
                     type="button"
                     onClick={() => void handleStartRun(latestRun.id)}
                     disabled={isGenerating}
-                    className="tailoring-progress-retry"
+                    className="ui-button ui-button-secondary ui-button-sm tailoring-progress-retry"
                   >
                     {isGenerating ? "Starting…" : "Start tailoring"}
                   </button>
@@ -1126,6 +1126,7 @@ export function JobDetailPage() {
             <div className="tailoring-method-actions">
               <button
                 type="button"
+                className="ui-button ui-button-primary"
                 aria-describedby={skipWarning ? SKIP_WARNING_ID : undefined}
                 onClick={handleGenerate}
                 disabled={
@@ -1162,7 +1163,7 @@ export function JobDetailPage() {
               ) : null}
               <button
                 type="button"
-                className="tailoring-method-secondary"
+                className="ui-button ui-button-secondary"
                 aria-describedby={skipWarning ? SKIP_WARNING_ID : undefined}
                 onClick={handlePrepareWordHandoff}
                 disabled={
@@ -1273,6 +1274,7 @@ export function JobDetailPage() {
                       </span>
                       <button
                         type="button"
+                        className="ui-button ui-button-primary ui-button-sm"
                         onClick={() => handleCreateApplication(v.id)}
                         disabled={applyingVersionId !== null}
                       >

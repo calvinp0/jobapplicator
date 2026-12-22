@@ -201,8 +201,14 @@ def get_resume(request_id: str) -> dict[str, Any]:
 
 
 def _context(db: Session, job_id: str, profile: dict[str, Any]) -> dict[str, str]:
-    job = _job(db, job_id)
     docx_path = forms.choose_resume_file(job_id, profile, suffix=".docx")
+    return answer_context(_job(db, job_id), docx_path, profile)
+
+
+def answer_context(
+    job: Optional[Job], docx_path: Optional[Path], profile: dict[str, Any]
+) -> dict[str, str]:
+    """The facts a model may answer a form's questions from."""
     resume_text = ""
     if docx_path is not None:
         import docx

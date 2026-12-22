@@ -3047,12 +3047,6 @@ fieldset.field legend {
   margin-top: var(--space-2);
 }
 
-.tailoring-method-secondary {
-  background: var(--card-bg);
-  color: var(--content-fg);
-  border: 1px solid var(--border-strong);
-}
-
 .tailoring-provider-select {
   display: inline-flex;
   align-items: center;
@@ -7722,4 +7716,195 @@ h3 .status-badge {
   border-radius: var(--radius-sm);
   color: var(--danger-fg);
   background: var(--danger-soft);
+}
+
+/* ----- Applying by hand (/jobs/:id/apply) ----- */
+
+.apply-page {
+  max-width: 720px;
+}
+
+.apply-back {
+  display: inline-block;
+  padding-block: 8px;
+  font-size: 14px;
+}
+
+.apply-page .page-header .job-meta {
+  margin: 4px 0 0;
+}
+
+.apply-open,
+.apply-edited,
+.form-question-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.apply-open {
+  margin-bottom: var(--space-4);
+}
+
+.apply-files,
+.copy-list,
+.form-question-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.apply-files li {
+  display: flex;
+  flex-direction: column;
+  padding-block: var(--space-2);
+  border-bottom: 1px solid var(--rule-soft);
+}
+
+.apply-files a {
+  padding-block: 6px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.apply-files span,
+.apply-edited > span,
+.form-question-reason,
+.form-question-actions [role="status"] {
+  font-size: 13px;
+  color: var(--graphite);
+  overflow-wrap: anywhere;
+}
+
+.apply-edited {
+  margin-top: var(--space-3);
+}
+
+.apply-warnings {
+  margin: var(--space-4) 0;
+  padding: var(--space-3) var(--space-3) var(--space-3) var(--space-5);
+  background: var(--sheet-sunk);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-md);
+  font-size: 13px;
+}
+
+.copy-list li + li {
+  border-top: 1px solid var(--rule-soft);
+}
+
+.copy-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 var(--space-3);
+  align-items: center;
+  width: 100%;
+  min-height: 52px;
+  padding: var(--space-2) 0;
+  background: none;
+  border: 0;
+  font: inherit;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+
+.copy-row-label {
+  grid-column: 1;
+  font-size: 12px;
+  color: var(--graphite);
+}
+
+.copy-row-value {
+  grid-column: 1;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
+.copy-row-long {
+  font-size: 14px;
+  white-space: pre-line;
+}
+
+.copy-row-action {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.apply-history {
+  border-top: 1px solid var(--rule-soft);
+}
+
+.apply-history > summary {
+  padding-block: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.apply-files-pick {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0 0 var(--space-3);
+  padding: 0;
+  border: 0;
+}
+
+.apply-files-pick legend {
+  padding: 0;
+  font-weight: 600;
+}
+
+.apply-files-pick label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.form-question-ask,
+.form-question {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.form-question-ask > .ui-button {
+  justify-self: start;
+}
+
+.form-question {
+  padding-block: var(--space-4);
+  border-top: 1px solid var(--rule-soft);
+}
+
+.form-question-list {
+  margin-top: var(--space-4);
+}
+
+.form-question label,
+.form-question-ask label {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.form-question textarea,
+.form-question-ask textarea {
+  width: 100%;
+  padding: var(--space-2) var(--space-3);
+  background: var(--sheet);
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius-md);
+  font: inherit;
+  color: var(--ink);
+}
+
+.form-question-reason {
+  margin: 0;
+}
+
+.sent-resume {
+  font-size: 14px;
+  overflow-wrap: anywhere;
 }

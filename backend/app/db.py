@@ -202,6 +202,7 @@ def ensure_runtime_columns() -> None:
             ("posting_state", "ALTER TABLE jobs ADD COLUMN posting_state VARCHAR(16)"),
             ("posting_note", "ALTER TABLE jobs ADD COLUMN posting_note TEXT"),
             ("posting_checked_at", "ALTER TABLE jobs ADD COLUMN posting_checked_at DATETIME"),
+            ("finish_on_pc_at", "ALTER TABLE jobs ADD COLUMN finish_on_pc_at DATETIME"),
             (
                 "canonical_url",
                 "ALTER TABLE jobs ADD COLUMN canonical_url VARCHAR(2048)",

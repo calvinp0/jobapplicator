@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 
 import { JobsPage } from "../pages/JobsPage";
+import { onPhone } from "./phoneScreen";
 import { makeJob } from "./jobFitFixtures";
 
 const JOBS = [
@@ -48,6 +49,19 @@ describe("JobsPage: applied and closed jobs", () => {
     await userEvent.click(screen.getByRole("checkbox", { name: /Show applied and closed \(1\)/ }));
     const row = screen.getByRole("link", { name: /Bravo Role/ }).closest("tr")!;
     expect(row).toHaveTextContent(/Applied /);
+  });
+
+  it("folds the tools away on a phone, so the list comes first", async () => {
+    const back = onPhone();
+    try {
+      setup();
+      await screen.findByRole("table");
+      const tools = screen.getByText("Check postings and score").closest("details")!;
+      expect(tools).not.toHaveAttribute("open");
+      expect(tools).toContainElement(screen.getByText("Check which postings are still open"));
+    } finally {
+      back();
+    }
   });
 
   it("asks the sites and drops the postings that are gone", async () => {

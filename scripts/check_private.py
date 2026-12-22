@@ -31,7 +31,7 @@ SECRETS = {
     "private key": r"-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----",
 }
 PRIVATE_PATHS = re.compile(
-    r"^(?:backend/)?(?:candidate_context|exports|resume_versions|backups)/|^runs/(?!\.gitkeep$)|\.db$|(?:^|/)token\.json$"
+    r"^(?:backend/)?(?:candidate_context|exports|resume_versions|application_files|backups)/|^runs/(?!\.gitkeep$)|\.db$|(?:^|/)token\.json$"
 )
 
 

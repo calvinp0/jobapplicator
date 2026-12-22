@@ -24,6 +24,7 @@ import {
   timelineStageLabel,
   timelineStageVariant,
 } from "../lib/workflow";
+import { SentResumeLine } from "../components/apply/SentResumeLine";
 import { GmailEvidence } from "../components/GmailEvidence";
 import { ResumeDownloadActions } from "../components/ResumeDownloadActions";
 import { CoverLetterPanel } from "../components/applications/CoverLetterPanel";
@@ -386,6 +387,8 @@ export function ApplicationDetailPage() {
           pdfLabel="Download resume"
         />
       ) : null}
+
+      {application.submitted_at ? <SentResumeLine jobId={application.job_id} /> : null}
 
       {actionError ? (
         <p role="alert" className="error">

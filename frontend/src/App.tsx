@@ -6,6 +6,7 @@ import { CaptureDetailPage } from "./pages/CaptureDetailPage";
 import { DiscoverPage } from "./pages/DiscoverPage";
 import { JobsPage } from "./pages/JobsPage";
 import { JobDetailPage } from "./pages/JobDetailPage";
+import { ApplyPage } from "./pages/ApplyPage";
 import { RunsPage } from "./pages/RunsPage";
 import { RunDetailPage } from "./pages/RunDetailPage";
 import { ResumeVersionDetailPage } from "./pages/ResumeVersionDetailPage";
@@ -26,6 +27,7 @@ export function App() {
         <Route path="/discover" element={<DiscoverPage />} />
         <Route path="/jobs" element={<JobsPage />} />
         <Route path="/jobs/:jobId" element={<JobDetailPage />} />
+        <Route path="/jobs/:jobId/apply" element={<ApplyPage />} />
         <Route path="/runs" element={<RunsPage />} />
         <Route path="/runs/:runId" element={<RunDetailPage />} />
         <Route

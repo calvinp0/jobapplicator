@@ -149,6 +149,8 @@ export interface Job {
   posting_checked_at?: string | null;
   // When this job was applied to; null if it was not.
   applied_at?: string | null;
+  /** Set while the application waits to be finished on a computer. */
+  finish_on_pc_at?: string | null;
 }
 
 export interface MasterResume {

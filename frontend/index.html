@@ -4,6 +4,15 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>jobapply cockpit</title>
+    <!-- Added to a phone's home screen, the app opens without the browser's bars.
+         The manifest is asked for with the sign-in, which it sits behind. -->
+    <link rel="manifest" href="/manifest.json" crossorigin="use-credentials" />
+    <link rel="icon" href="/icon-192.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="jobapply" />
+    <meta name="theme-color" content="#eef0ea" />
     <script>
       // Apply the saved theme before first paint (see src/lib/theme.ts).
       (function () {
@@ -16,6 +25,7 @@
           (choice === "system" &&
             window.matchMedia("(prefers-color-scheme: dark)").matches);
         document.documentElement.dataset.theme = dark ? "dark" : "light";
+        document.querySelector('meta[name="theme-color"]').content = dark ? "#121614" : "#eef0ea";
       })();
     </script>
   </head>

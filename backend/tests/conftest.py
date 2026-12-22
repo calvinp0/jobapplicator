@@ -53,6 +53,8 @@ def client() -> Iterator:
         "app.routers.admin_local_llm",
         "app.routers.activity",
         "app.routers.application_form",
+        "app.routers.apply_kit",
+        "app.apply_kit",
         "app.routers.applications",
         "app.routers.application_tracking",
         "app.cover_letter",

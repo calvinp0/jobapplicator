@@ -18,6 +18,7 @@ from .routers import (
     activity,
     admin_local_llm,
     application_form,
+    apply_kit,
     applications,
     captures,
     company_roles,
@@ -386,6 +387,7 @@ def create_app() -> FastAPI:
     app.include_router(applications.router)
     app.include_router(resume_versions.feedback_router)
     app.include_router(application_form.router)
+    app.include_router(apply_kit.router)
     app.include_router(runs.router)
     app.include_router(word_handoff_router)
     app.include_router(resume_versions.router)

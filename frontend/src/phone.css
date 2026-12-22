@@ -13,10 +13,15 @@
   /* ----- Top strip ----- */
 
   .phone-top {
+    position: sticky;
+    top: 0;
+    z-index: 50;
     display: flex;
     align-items: center;
-    gap: var(--space-2);
-    padding: calc(var(--space-2) + env(safe-area-inset-top)) var(--space-4) 0;
+    gap: var(--space-1);
+    padding: env(safe-area-inset-top) var(--space-2) 0 var(--space-4);
+    background: var(--paper);
+    border-bottom: 1px solid var(--rule-soft);
   }
 
   .phone-brand {
@@ -40,6 +45,10 @@
     min-width: 44px;
     min-height: 44px;
     justify-content: center;
+    padding: 0 var(--space-2);
+    background: none;
+    border-color: transparent;
+    font-size: 13px;
   }
 
   .phone-top .sidebar-activity-label {
@@ -48,7 +57,7 @@
 
   .phone-top .activity-popover {
     position: fixed;
-    top: calc(60px + env(safe-area-inset-top));
+    top: calc(50px + env(safe-area-inset-top));
     bottom: auto;
     left: var(--space-3);
     right: var(--space-3);
@@ -203,15 +212,34 @@
   }
 
   .page-header h2,
+  .layout-phone .application-detail > h2,
   .app-page-header-titles h2,
   .applications-page-header-row h2 {
-    font-size: 28px;
+    font-size: 24px;
+    line-height: 1.2;
     overflow-wrap: anywhere;
   }
 
-  .page-header {
-    margin-bottom: var(--space-4);
-    padding-bottom: var(--space-3);
+  .layout-phone .page-header {
+    margin-bottom: var(--space-3);
+    padding-bottom: 0;
+    border-bottom: 0;
+  }
+
+  /* What a page is for is known by the second visit; its content is not. */
+  .layout-phone :is(.page-subtitle, .dashboard-eyebrow) {
+    display: none;
+  }
+
+  .layout-phone .app-page-header-meta {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    margin-top: var(--space-1);
+  }
+
+  .layout-phone .app-page-header-meta .job-meta {
+    margin: 0;
   }
 
   .jump-overlay {
@@ -327,13 +355,42 @@
     clip-path: inset(50%);
   }
 
+  .layout-phone .jobs-page .ui-toolbar {
+    margin-bottom: var(--space-2);
+    padding: 0;
+    background: none;
+    border: 0;
+    box-shadow: none;
+  }
+
+  .jobs-tools {
+    margin-bottom: var(--space-3);
+    border-block: 1px solid var(--rule);
+  }
+
+  .jobs-tools > summary {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--accent);
+  }
+
+  .jobs-tools .ui-toolbar-group {
+    margin-bottom: var(--space-3);
+  }
+
+  /* A score that is there is redone from the job's own page. */
+  .jobs-table .jobs-cell-rescore,
+  .jobs-table tr:not(:has(.jobs-cell-rescore)) td:nth-of-type(2):not(:has(.error)) {
+    display: none;
+  }
+
   .jobs-table tbody tr {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
     gap: var(--space-1) var(--space-3);
-    margin-bottom: var(--space-3);
-    padding: var(--space-3) var(--space-4);
+    margin-bottom: var(--space-2);
+    padding: var(--space-2) var(--space-3) var(--space-3);
     background: var(--sheet);
     border: 1px solid var(--rule);
     border-radius: var(--radius-md);
@@ -345,7 +402,7 @@
     min-width: 0;
   }
 
-  .jobs-table tbody :is(th, td:nth-of-type(1)) {
+  .jobs-table tbody th {
     grid-column: 1 / -1;
   }
 
@@ -566,19 +623,157 @@
     max-height: none;
   }
 
-  /* ----- Dashboard ----- */
+  /* ----- Apply ----- */
+
+  .layout-phone .apply-open > .ui-button {
+    flex: 1 1 100%;
+    text-align: center;
+  }
+
+  /* ----- Job workspace ----- */
+
+  .layout-phone .job-link a {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    padding-block: 10px;
+  }
+
+  .layout-phone .workspace-steps {
+    margin-top: 0;
+    gap: var(--space-3);
+  }
+
+  .layout-phone .workspace-step {
+    padding: var(--space-4);
+  }
+
+  .layout-phone .tailoring-method-actions > .ui-button {
+    width: 100%;
+  }
+
+  /* It repeats, read-only, what step 2 sets. */
+  .layout-phone .workspace-aside {
+    display: none;
+  }
+
+  /* ----- Dashboard: what to do, then the jobs, then the figures ----- */
+
+  .layout-phone .dashboard {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .layout-phone .dashboard > :is(.insights, .dashboard-later) {
+    order: 1;
+  }
+
+  .layout-phone .dashboard-standing {
+    font-size: 17px;
+    line-height: 1.45;
+  }
+
+  .layout-phone .next-action-card {
+    padding: var(--space-4);
+  }
+
+  .layout-phone .next-action-card .button {
+    width: 100%;
+    text-align: center;
+  }
 
   .layout-phone .summary-cards {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(4, 1fr);
+    margin-bottom: var(--space-4);
   }
 
   .layout-phone .summary-card {
-    padding: var(--space-3) var(--space-4);
+    flex-direction: column-reverse;
+    justify-content: flex-end;
+    gap: 2px;
+    padding: var(--space-2);
+    text-align: center;
+    border-block: 0;
+  }
+
+  .layout-phone .summary-card + .summary-card {
+    border-left: 1px solid var(--rule);
+  }
+
+  .layout-phone .summary-card-value {
+    font-size: 22px;
+  }
+
+  .layout-phone .summary-card-label {
+    font-size: 11px;
+    line-height: 1.25;
+  }
+
+  .layout-phone :is(.summary-card-link, .summary-card-meta) {
+    display: none;
+  }
+
+  /* The title opens the job, where every one of these actions is. */
+  .layout-phone .application-card {
+    position: relative;
+    gap: var(--space-2);
+    padding: var(--space-3);
+  }
+
+  .layout-phone .application-card-title {
+    font-size: 16px;
+  }
+
+  .layout-phone .application-card-title::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+  }
+
+  .layout-phone .application-card-state {
+    display: flex;
+    flex-flow: row wrap;
+    align-items: center;
+    gap: var(--space-1) var(--space-3);
+  }
+
+  .layout-phone .application-card-grid {
+    gap: var(--space-2);
+  }
+
+  .layout-phone :is(.application-card-actions, .application-card-activity) {
+    display: none;
+  }
+
+  /* ----- Discover ----- */
+
+  .layout-phone .discover-run-bar {
+    margin-bottom: var(--space-2);
+    padding: 0;
+    background: none;
+    border: 0;
+    box-shadow: none;
+  }
+
+  .layout-phone :is(.discover-run-bar-text, .discover-page .section-card-description) {
+    display: none;
+  }
+
+  .layout-phone .discover-run-bar .discover-form-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: var(--space-2);
+  }
+
+  .layout-phone .discover-run-bar .ui-button {
+    padding-inline: var(--space-2);
+    font-size: 14px;
   }
 
   /* ----- Cards, and the scored lists on Discover ----- */
 
-  .layout-phone :is(.section-card, .discover-run-bar) {
+  .layout-phone .section-card {
     padding: var(--space-4);
   }
 

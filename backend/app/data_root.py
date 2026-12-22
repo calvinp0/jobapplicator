@@ -8,6 +8,7 @@ that holds all of it::
     <data root>/runs/
     <data root>/resume_versions/
     <data root>/exports/
+    <data root>/application_files/
     <data root>/backups/
 
 Each part still has its own variable (``JOBAPPLY_RUNS_ROOT`` and so on), which

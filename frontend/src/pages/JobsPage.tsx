@@ -27,6 +27,7 @@ import {
 } from "../components/ui";
 import { extractApiDetail } from "../lib/api-errors";
 import { checkWorkdayPostings, extensionIsThere } from "../lib/extensionBridge";
+import { usePhone } from "../lib/phone";
 import { summarizePostingCheck, workdayToAsk } from "../lib/postingCheck";
 
 type JobSort = "newest" | "fit";
@@ -43,6 +44,7 @@ function loadErrorMessage(err: unknown): string {
 }
 
 export function JobsPage() {
+  const phone = usePhone();
   const ids = useId();
   const captionId = `${ids}-caption`;
   const hintId = `${ids}-hint`;
@@ -229,6 +231,44 @@ export function JobsPage() {
   const scoring = scoringId !== null;
   const reloading = loadedSort !== sort && !error;
 
+  const checkTools = (
+    <ToolbarGroup>
+      <Button
+        size="sm"
+        variant="secondary"
+        aria-disabled={checking ? "true" : undefined}
+        onClick={checkPostings}
+      >
+        {checking ? "Checking…" : "Check which postings are still open"}
+      </Button>
+      <label className="jobs-show-done">
+        <input
+          type="checkbox"
+          checked={showDone}
+          onChange={(event) => setShowDone(event.target.checked)}
+        />
+        {` Show applied and closed (${doneCount})`}
+      </label>
+    </ToolbarGroup>
+  );
+  const fitBatch = (
+    <FitBatchBar
+      onProgress={() => {
+        // Swap rows in place, as the single-job poll does, so nothing jumps.
+        listJobs(sort === "fit" ? { sort: "fit" } : undefined)
+          .then((rows) => {
+            const byId = new Map(rows.map((row) => [row.id, row]));
+            setJobs((current) =>
+              current ? current.map((row) => byId.get(row.id) ?? row) : current,
+            );
+          })
+          .catch(() => {
+            // The next score to land tries again.
+          });
+      }}
+    />
+  );
+
   return (
     <section className="jobs-page">
       {header}
@@ -250,41 +290,18 @@ export function JobsPage() {
                 ariaLabel="Sort jobs by"
               />
             </ToolbarGroup>
-            <ToolbarGroup>
-              <Button
-                size="sm"
-                variant="secondary"
-                aria-disabled={checking ? "true" : undefined}
-                onClick={checkPostings}
-              >
-                {checking ? "Checking…" : "Check which postings are still open"}
-              </Button>
-              <label className="jobs-show-done">
-                <input
-                  type="checkbox"
-                  checked={showDone}
-                  onChange={(event) => setShowDone(event.target.checked)}
-                />
-                {` Show applied and closed (${doneCount})`}
-              </label>
-            </ToolbarGroup>
+            {phone ? null : checkTools}
           </Toolbar>
 
-          <FitBatchBar
-            onProgress={() => {
-              // Swap rows in place, as the single-job poll does, so nothing jumps.
-              listJobs(sort === "fit" ? { sort: "fit" } : undefined)
-                .then((rows) => {
-                  const byId = new Map(rows.map((row) => [row.id, row]));
-                  setJobs((current) =>
-                    current ? current.map((row) => byId.get(row.id) ?? row) : current,
-                  );
-                })
-                .catch(() => {
-                  // The next score to land tries again.
-                });
-            }}
-          />
+          {phone ? (
+            <details className="jobs-tools">
+              <summary>Check postings and score</summary>
+              {checkTools}
+              {fitBatch}
+            </details>
+          ) : (
+            fitBatch
+          )}
 
           <div
             className="jobs-table-wrap"
@@ -339,7 +356,7 @@ export function JobsPage() {
                           </span>
                         ) : null}
                       </td>
-                      <td>
+                      <td className={scored && !busy ? "jobs-cell-rescore" : undefined}>
                         <span aria-busy={busy ? "true" : undefined}>
                           <Button
                             size="sm"

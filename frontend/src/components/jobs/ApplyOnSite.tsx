@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import {
   checkJobPosting,
   launchApplicationFill,
@@ -15,6 +16,7 @@ import {
   fillStateLabel,
   jobStandingLabel,
 } from "../../lib/applicationFill";
+import { usePhone } from "../../lib/phone";
 import { Button } from "../ui/Button";
 
 const POLL_MS = 3000;
@@ -39,6 +41,7 @@ export function ApplyOnSite({ job, onJobChange }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const jobId = job.id;
+  const phone = usePhone();
 
   const refresh = useCallback(async () => {
     try {
@@ -98,7 +101,8 @@ export function ApplyOnSite({ job, onJobChange }: Props) {
   const applied = Boolean(job.applied_at);
   const closed = job.posting_state === "closed";
   const standing = jobStandingLabel(job);
-  const fillable = canFillOnSite(job.external_url);
+  // A phone has no extension to fill the form in.
+  const fillable = canFillOnSite(job.external_url) && !phone;
   const disabled = busy ? "true" : undefined;
 
   let line = "";
@@ -110,6 +114,14 @@ export function ApplyOnSite({ job, onJobChange }: Props) {
   return (
     <div className="apply-on-site" data-testid="apply-on-site">
       {standing ? <strong className="apply-standing">{standing}</strong> : null}
+      {!closed || applied ? (
+        <Link
+          to={`/jobs/${jobId}/apply`}
+          className={`ui-button ui-button-sm ui-button-${phone && !applied ? "primary" : "secondary"}`}
+        >
+          {applied ? "What you sent" : phone ? "Apply" : "Apply by hand"}
+        </Link>
+      ) : null}
       {fillable && !applied && !closed ? (
         <Button variant="primary" size="sm" onClick={apply} aria-disabled={disabled}>
           {fill ? "Fill the application again" : "Apply: fill the application"}

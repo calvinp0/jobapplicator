@@ -33,6 +33,10 @@ export function readThemeChoice(): ThemeChoice {
 export function applyTheme(choice: ThemeChoice): void {
   const dark = choice === "dark" || (choice === "system" && systemPrefersDark());
   document.documentElement.dataset.theme = dark ? "dark" : "light";
+  // The strip around a phone's clock takes the page's own colour (--paper).
+  document
+    .querySelector('meta[name="theme-color"]')
+    ?.setAttribute("content", dark ? "#121614" : "#eef0ea");
 }
 
 const NEXT: Record<ThemeChoice, ThemeChoice> = {

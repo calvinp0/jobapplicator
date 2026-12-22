@@ -12,7 +12,8 @@ Safety guarantees mirror the CLI tool:
 * A timestamped SQLite backup is always written before anything is
   deleted (when the DB is a real SQLite file).
 * Only application rows are removed. Master resumes, evidence banks,
-  candidate context files, and Gmail tokens are left untouched.
+  candidate context files, and Gmail tokens are left untouched. Copies of
+  sent and edited resumes go with the applications they belong to.
 * On-disk cleanup is restricted to directories *inside* the configured
   runs root — a run row whose ``run_dir`` points outside the project is
   never deleted.
@@ -28,11 +29,15 @@ from typing import Optional
 
 from sqlalchemy.orm import Session
 
+from .apply_kit import remove_all_files
 from .data_root import data_path, display_path, project_root
 from .db import _database_url
 from .models import (
     Application,
     ApplicationEvent,
+    ApplicationFile,
+    ApplicationFill,
+    ApplicationQuestion,
     CoverLetterDraft,
     Interview,
     Offer,
@@ -114,6 +119,9 @@ _RESET_MODELS: tuple[tuple[str, type], ...] = (
     ("cover_letter_drafts", CoverLetterDraft),
     ("interviews", Interview),
     ("offers", Offer),
+    ("application_files", ApplicationFile),
+    ("application_questions", ApplicationQuestion),
+    ("application_fills", ApplicationFill),
     ("applications", Application),
     ("resume_versions", ResumeVersion),
     ("claude_runs", ClaudeRun),
@@ -157,6 +165,7 @@ def reset_local_data(db: Session) -> dict[str, int]:
     db.commit()
 
     _clean_run_dirs(run_dirs)
+    remove_all_files()
 
     return {
         "applications": counts["applications"],

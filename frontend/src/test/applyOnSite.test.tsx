@@ -1,4 +1,6 @@
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { onPhone } from "./phoneScreen";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -100,7 +102,7 @@ describe("ApplyOnSite", () => {
 
   it("offers only the applied mark for a job on a site it cannot fill", () => {
     respond({ "/application-form/fills": [] });
-    render(<ApplyOnSite job={job({ external_url: "https://www.linkedin.com/jobs/view/1" })} onJobChange={vi.fn()} />);
+    render(<ApplyOnSite job={job({ external_url: "https://www.linkedin.com/jobs/view/1" })} onJobChange={vi.fn()} />, { wrapper: MemoryRouter });
     expect(screen.queryByRole("button", { name: /fill the application/ })).toBeNull();
     expect(screen.getByRole("button", { name: "Mark as applied" })).toBeInTheDocument();
   });
@@ -112,7 +114,7 @@ describe("ApplyOnSite", () => {
       "/application-form/launch": fill(),
     });
     const changed = vi.fn();
-    render(<ApplyOnSite job={job()} onJobChange={changed} />);
+    render(<ApplyOnSite job={job()} onJobChange={changed} />, { wrapper: MemoryRouter });
     await userEvent.click(screen.getByRole("button", { name: "Apply: fill the application" }));
     await waitFor(() => expect(opened.location.href).toBe(URL_));
     expect(calls.indexOf("POST /jobs/job-1/check-posting")).toBeGreaterThan(-1);
@@ -122,13 +124,25 @@ describe("ApplyOnSite", () => {
     expect(screen.getByRole("button", { name: "Fill the application again" })).toBeInTheDocument();
   });
 
+  it("offers the apply screen first on a phone, where no extension can fill the form", () => {
+    const back = onPhone();
+    try {
+      respond({ "/application-form/fills": [] });
+      render(<ApplyOnSite job={job()} onJobChange={vi.fn()} />, { wrapper: MemoryRouter });
+      expect(screen.getByRole("link", { name: "Apply" })).toHaveAttribute("href", "/jobs/job-1/apply");
+      expect(screen.queryByRole("button", { name: /fill the application/ })).toBeNull();
+    } finally {
+      back();
+    }
+  });
+
   it("does not open a posting the site says is gone", async () => {
     const calls = respond({
       "/application-form/fills": [],
       "/check-posting": job({ posting_state: "closed", posting_note: "The site no longer has this posting." }),
     });
     const changed = vi.fn();
-    render(<ApplyOnSite job={job()} onJobChange={changed} />);
+    render(<ApplyOnSite job={job()} onJobChange={changed} />, { wrapper: MemoryRouter });
     await userEvent.click(screen.getByRole("button", { name: "Apply: fill the application" }));
     await waitFor(() => expect(opened.close).toHaveBeenCalled());
     expect(calls).not.toContain("POST /application-form/launch");
@@ -141,7 +155,7 @@ describe("ApplyOnSite", () => {
       "/check-posting": { __status: 500, body: { detail: "down" } },
       "/application-form/launch": fill(),
     });
-    render(<ApplyOnSite job={job()} onJobChange={vi.fn()} />);
+    render(<ApplyOnSite job={job()} onJobChange={vi.fn()} />, { wrapper: MemoryRouter });
     await userEvent.click(screen.getByRole("button", { name: "Apply: fill the application" }));
     await waitFor(() => expect(opened.location.href).toBe(URL_));
   });
@@ -149,7 +163,7 @@ describe("ApplyOnSite", () => {
   it("shows a closed posting with no way to fill it, and can check again", async () => {
     const calls = respond({ "/application-form/fills": [], "/check-posting": job({ posting_state: "open" }) });
     const changed = vi.fn();
-    render(<ApplyOnSite job={job({ posting_state: "closed" })} onJobChange={changed} />);
+    render(<ApplyOnSite job={job({ posting_state: "closed" })} onJobChange={changed} />, { wrapper: MemoryRouter });
     expect(screen.getByText("Posting closed")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /fill the application/ })).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Check again" }));
@@ -163,7 +177,7 @@ describe("ApplyOnSite", () => {
       "/posting-answer": job({ posting_state: "closed" }),
     });
     const changed = vi.fn();
-    render(<ApplyOnSite job={job()} onJobChange={changed} />);
+    render(<ApplyOnSite job={job()} onJobChange={changed} />, { wrapper: MemoryRouter });
     await userEvent.click(screen.getByRole("button", { name: "The posting is gone" }));
     await waitFor(() => expect(changed).toHaveBeenCalledWith(expect.objectContaining({ posting_state: "closed" })));
     expect(calls).toContain("POST /jobs/job-1/posting-answer");
@@ -176,12 +190,12 @@ describe("ApplyOnSite", () => {
       "/mark-applied": job({ applied_at: "2026-12-15T09:00:00Z" }),
     });
     const changed = vi.fn();
-    const { rerender } = render(<ApplyOnSite job={job()} onJobChange={changed} />);
+    const { rerender } = render(<ApplyOnSite job={job()} onJobChange={changed} />, { wrapper: MemoryRouter });
     await userEvent.click(screen.getByRole("button", { name: "Mark as applied" }));
     await waitFor(() => expect(changed).toHaveBeenCalledWith(expect.objectContaining({ applied_at: "2026-12-15T09:00:00Z" })));
     expect(calls).toContain("POST /jobs/job-1/mark-applied");
 
-    rerender(<ApplyOnSite job={job({ applied_at: "2026-12-15T09:00:00Z" })} onJobChange={changed} />);
+    rerender(<ApplyOnSite job={job({ applied_at: "2026-12-15T09:00:00Z" })} onJobChange={changed} />, { wrapper: MemoryRouter });
     expect(screen.getByText(/^Applied /)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /fill the application/ })).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Not applied after all" }));
@@ -192,7 +206,7 @@ describe("ApplyOnSite", () => {
     respond({
       "/application-form/fills": [fill({ state: "needs_you", step: "My Experience", detail: "2 item(s) need you." })],
     });
-    render(<ApplyOnSite job={job()} onJobChange={vi.fn()} />);
+    render(<ApplyOnSite job={job()} onJobChange={vi.fn()} />, { wrapper: MemoryRouter });
     await waitFor(() =>
       expect(screen.getByRole("status")).toHaveTextContent(
         "Stopped: needs you (My Experience): 2 item(s) need you.",
@@ -206,7 +220,7 @@ describe("ApplyOnSite", () => {
       "/check-posting": job({ posting_state: "open" }),
       "/application-form/launch": { __status: 409, body: { detail: "This job is marked as applied to." } },
     });
-    render(<ApplyOnSite job={job()} onJobChange={vi.fn()} />);
+    render(<ApplyOnSite job={job()} onJobChange={vi.fn()} />, { wrapper: MemoryRouter });
     await userEvent.click(screen.getByRole("button", { name: "Apply: fill the application" }));
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("This job is marked as applied to."));
     expect(opened.close).toHaveBeenCalled();

@@ -220,8 +220,12 @@ class JobRead(_ORMModel):
     posting_note: Optional[str] = None
     posting_checked_at: Optional[datetime] = None
     applied_at: Optional[datetime] = None
+    # Set while the application waits to be finished on a computer.
+    finish_on_pc_at: Optional[datetime] = None
 
-    @field_validator("fit_scored_at", "fit_scoring_started_at", "posting_checked_at", "applied_at")
+    @field_validator(
+        "fit_scored_at", "fit_scoring_started_at", "posting_checked_at", "applied_at", "finish_on_pc_at"
+    )
     @classmethod
     def _fit_scored_at_utc(cls, value: Optional[datetime]) -> Optional[datetime]:
         return _as_utc(value)

@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from .. import job_fit, posting_check
 from ..db import get_db
 from ..models import Application, ApplicationEvent, EmailLink, Job
+from . import apply_kit
 from ..schemas import JobCreate, JobEvidenceSelectionRead, JobEvidenceSelectionUpdate, JobRead
 
 router = APIRouter(prefix="/jobs", tags=["jobs"])
@@ -173,10 +174,26 @@ def check_posting(job_id: str, db: Session = Depends(get_db)) -> Job:
     return job
 
 
+class AppliedWith(BaseModel):
+    """Which of the apply screen's resume files was sent."""
+
+    sent_file: Optional[str] = None
+
+
 @router.post("/{job_id}/mark-applied", response_model=JobRead)
-def mark_applied(job_id: str, db: Session = Depends(get_db)) -> Job:
-    """Record that the applicant applied to this job, here or elsewhere."""
+def mark_applied(
+    job_id: str, payload: Optional[AppliedWith] = None, db: Session = Depends(get_db)
+) -> Job:
+    """Record that the applicant applied to this job, here or elsewhere.
+
+    ``sent_file`` says which resume went with it; a copy of that exact file is
+    kept. Without one, which resume was sent stays unknown: nothing is assumed.
+    """
     job = _require(db, job_id)
+    shot = None
+    if payload is not None and payload.sent_file:
+        # Read before anything is saved: a file that cannot be made stops this.
+        shot = apply_kit.sent_snapshot(db, job, payload.sent_file)
     if job.applied_at is None:
         now = datetime.now(timezone.utc)
         # An application already prepared for this job is the one submitted.
@@ -184,6 +201,7 @@ def mark_applied(job_id: str, db: Session = Depends(get_db)) -> Job:
         application = max(open_ones, key=lambda a: a.updated_at) if open_ones else Application(job_id=job.id)
         application.status = "submitted"
         application.submitted_at = now
+        job.finish_on_pc_at = None
         db.add(application)
         db.flush()
         db.add(
@@ -192,6 +210,9 @@ def mark_applied(job_id: str, db: Session = Depends(get_db)) -> Job:
             )
         )
         db.commit()
+        db.refresh(job)
+    if shot is not None:
+        apply_kit.kit.record_sent(db, apply_kit.submitted_application(job), shot)
         db.refresh(job)
     return job
 
@@ -320,8 +341,9 @@ def unmark_applied(job_id: str, db: Session = Depends(get_db)) -> Job:
                 status_code=409,
                 detail="This application has moved on since it was submitted. Change it on its own page.",
             )
-        application.status = "approved" if application.resume_version_id else "draft"
         application.submitted_at = None
+        apply_kit.kit.forget_sent(db, application)
+        application.status = "approved" if application.resume_version_id else "draft"
     db.commit()
     db.refresh(job)
     return job

@@ -23,7 +23,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-FOLDERS = ("candidate_context", "runs", "resume_versions", "exports", "backups")
+FOLDERS = ("candidate_context", "runs", "resume_versions", "exports", "application_files", "backups")
 DATABASE = "jobapply.db"
 # Every column that stores full paths. ``leftovers`` finds any this misses.
 PATH_COLUMNS = (

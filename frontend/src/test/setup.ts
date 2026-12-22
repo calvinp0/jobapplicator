@@ -31,3 +31,6 @@ if (typeof window !== "undefined") {
     });
   }
 }
+
+// jsdom has no page to scroll.
+if (typeof window !== "undefined") window.scrollTo = () => {};

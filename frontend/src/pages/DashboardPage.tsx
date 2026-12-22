@@ -24,6 +24,7 @@ import { buildJobView, type JobView } from "../lib/dashboardJobs";
 import {
   DashboardActiveJobs,
   DashboardComingUp,
+  DashboardFinishOnPc,
   DashboardInsights,
 } from "../components/dashboard";
 import { QUIET_AFTER_DAYS, stageBucket } from "../lib/applicationStages";
@@ -391,13 +392,15 @@ export function DashboardPage() {
         )}
       </section>
 
+      <DashboardFinishOnPc jobs={jobs} />
+
       <DashboardComingUp />
 
       <DashboardInsights />
 
       <DashboardActiveJobs views={activeJobViews} />
 
-      <section className="dashboard-section" aria-labelledby="dashboard-runs">
+      <section className="dashboard-section dashboard-later" aria-labelledby="dashboard-runs">
         <h3 id="dashboard-runs">In-flight runs</h3>
         {inFlightRuns.length === 0 ? (
           <p className="dashboard-empty">
@@ -428,7 +431,7 @@ export function DashboardPage() {
       </section>
 
       <section
-        className="dashboard-section"
+        className="dashboard-section dashboard-later"
         aria-labelledby="dashboard-activity"
       >
         <h3 id="dashboard-activity">Recent activity</h3>
