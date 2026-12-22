@@ -447,7 +447,7 @@ Add frontend tests for:
 Run:
 
 ```bash
-cd example/code/jobapply
+cd /home/user/code/jobapply
 python -m pytest backend/tests/test_local_llm.py
 python -m pytest backend/tests
 cd frontend

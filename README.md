@@ -43,24 +43,28 @@ must not write outside the run directory.
 backend/             FastAPI service (owns DB, runs, hashes, imports)
 frontend/            Local web UI
 extension/           Browser extension for current-page capture
-candidate_context/   Durable candidate source material (master resumes,
-                     evidence bank, project notes, skills, preferences)
+examples/            An invented candidate, showing the files the app reads
 runtime_prompts/     Versioned prompt files used by Claude Code
 docs/                Product requirements and architecture
 docs/adr/            Architectural Decision Records
 docs/contracts/      Stable contracts (e.g., Claude run directory)
 agent_tasks/         Scoped task specs for coding agents
 evals/               Fixtures and harnesses for offline evaluation
-runs/                Per-run Claude Code working directories (gitignored)
 ```
 
-The `candidate_context/` tree is the long-lived source of truth for
-resume content. The `runs/` tree is ephemeral per-run scratch space:
-its contents are gitignored, but the directory itself is anchored by
-`runs/.gitkeep` so the contract is structurally enforced.
+## Your data stays out of this repository
 
-## Status
+The code is public and the data is not. Everything private (the database,
+resumes, evidence, runs, exports, tokens and backups) lives in one folder,
+`~/jobapply-data` unless `JOBAPPLY_DATA_ROOT` names another. The first
+`make dev` creates it with the invented candidate from `examples/`; replace
+those files with your own.
 
-Scaffold only. Backend, frontend, extension, Claude Code invocation,
-and resume generation are not implemented yet. Subsequent work is
-tracked under `agent_tasks/`.
+```bash
+make demo   # an invented person and job, in demo-data/
+make dev    # your own data
+```
+
+Before pushing, `python scripts/check_private.py` looks through the commits for
+secrets, private files, and the terms you list in `private_terms.txt` in the
+data folder.

@@ -13,6 +13,7 @@ Claude, does not contact LinkedIn or Gmail, and does not submit anything.
 
 from __future__ import annotations
 
+import json
 import shutil
 import sys
 from pathlib import Path
@@ -39,130 +40,184 @@ from app.run_directory import (  # noqa: E402
     default_runs_root,
     default_runtime_prompts_root,
 )
-from app.run_import import approve_resume_version, import_run_outputs  # noqa: E402
+from app.resume_docx_renderer import render_resume_from_run  # noqa: E402
+from app.run_import import (  # noqa: E402
+    EXPECTED_OUTPUT_FILES,
+    approve_resume_version,
+    import_run_outputs,
+)
 
 
-DEMO_JOB_URL = "https://www.linkedin.com/jobs/view/demo-sciml-engineer"
+DEMO_JOB_URL = "https://www.linkedin.com/jobs/view/demo-backend-engineer"
 DEMO_RUN_ID = "demo-run-0001"
 DEMO_MASTER_RESUME_NAME = "Demo Master Resume"
 DEMO_EVIDENCE_BANK_NAME = "Demo Evidence Bank"
 
 
-JOB_DESCRIPTION = """Example Aero Labs is hiring a Scientific Machine Learning Engineer to build graph neural network models for chemical kinetics and molecular simulation workflows.
+# The person is invented; the files in examples/candidate_context match.
+EXAMPLES = REPO_ROOT / "examples" / "candidate_context"
+
+JOB_DESCRIPTION = """Example Aero Labs is hiring a Backend Engineer to build the services behind its flight-data platform.
 
 Responsibilities:
-- Build Python and PyTorch models for molecular and reaction data.
-- Develop backend workflows for scientific data provenance.
-- Work with computational chemistry datasets.
-- Collaborate with researchers and software engineers.
+- Build Python APIs for flight and maintenance data.
+- Move batch jobs to an event-driven design.
+- Work with the teams that use the data.
 
 Requirements:
 - Python
-- PyTorch
-- Graph neural networks
-- Scientific software engineering
-- Chemistry, materials, or molecular simulation experience
-- API/backend experience preferred
+- PostgreSQL
+- Message queues
+- Clear written communication
+- Kubernetes experience preferred
 """
 
-MASTER_RESUME_MD = """# Demo Master Resume
+MASTER_RESUME_MD = (EXAMPLES / "master_resumes" / "resume_content.md").read_text(encoding="utf-8")
+EVIDENCE_BANK_MD = (EXAMPLES / "evidence_bank.md").read_text(encoding="utf-8")
+
+TAILORED_RESUME_MD = """# Maya Lindqvist
 
 ## Summary
 
-PhD researcher in quantum chemistry working at the intersection of computational chemistry, machine learning, and scientific software engineering.
+Backend engineer who builds reliable data services in Python and PostgreSQL, from ingestion pipelines to the APIs other teams depend on.
 
 ## Experience
 
-### Research Software / Scientific ML
-- Developed Python workflows for computational chemistry and reaction kinetics.
-- Built graph neural network models for molecular and reaction-property prediction.
-- Worked with PyTorch, RDKit, FastAPI, SQLAlchemy, and scientific data pipelines.
-
-## Projects
-
-### ARC / RMG Workflows
-- Worked on automated electronic-structure and kinetic-modeling workflows.
-- Used Gaussian, ORCA, CREST, and Arkane-style calculation pipelines.
-
-### TCKDB
-- Designed backend schemas and APIs for scientific chemistry data, provenance, and calculation results.
-"""
-
-EVIDENCE_BANK_MD = """# Demo Evidence Bank
-
-- Strong evidence for Python, PyTorch, graph neural networks, computational chemistry, scientific software, FastAPI, SQLAlchemy, and RDKit.
-- Strong evidence for reaction kinetics and quantum chemistry workflows.
-- Moderate evidence for frontend/UI work.
-- Weak evidence for large-scale production ML infrastructure.
-"""
-
-TAILORED_RESUME_MD = """# Demo Tailored Resume
-
-## Summary
-
-Scientific machine learning researcher with experience in computational chemistry, graph neural networks, Python, PyTorch, and backend infrastructure for scientific data workflows.
-
-## Selected Experience
-
-- Built graph neural network workflows for molecular and reaction-property prediction using Python and PyTorch.
-- Developed computational chemistry automation workflows involving reaction kinetics and electronic-structure calculations.
-- Designed backend APIs and data models for provenance-aware scientific datasets.
+- Designed and run the shipment tracking API used by three internal teams (Python, FastAPI, PostgreSQL).
+- Replaced nightly batch jobs with a RabbitMQ queue and idempotent workers, cutting late updates from hours to minutes.
+- Presented monthly reliability reports to utility customers.
 """
 
 CLAIM_AUDIT_MD = """# Claim Audit
 
 ## Supported Claims
 
-- Python and PyTorch experience: supported by master resume and evidence bank.
-- Graph neural networks: supported by master resume and evidence bank.
-- Computational chemistry workflows: supported by master resume and evidence bank.
-- Backend/API experience: supported by TCKDB project evidence.
+- Python, FastAPI and PostgreSQL: evidence bank, Software engineering.
+- Message queues: the RabbitMQ migration.
+- Communication: customer reports and the onboarding guide.
 
 ## Weak or Unsupported
 
-- Large-scale production ML infrastructure: weak support; not added as a strong claim.
+- Kubernetes: used in a course only, so it was left out.
 """
 
 CHANGE_LOG_MD = """# Change Log
 
-- Emphasized graph neural networks, PyTorch, computational chemistry, and backend scientific data workflows.
-- Reordered project bullets toward the job requirements.
-- Did not add unsupported production ML infrastructure claims.
+- Put the shipment tracking API and the queue migration first.
+- Kept the customer reports as evidence of clear communication.
+- Did not claim Kubernetes.
 """
 
 
-def _write_placeholder_docx(path: Path) -> None:
-    """Write a minimal DOCX file for the demo output.
+TAILORED_RESUME = {
+    "header": {
+        "name": "Maya Lindqvist",
+        "contact_items": ["maya.lindqvist@example.com", "github.com/example", "Gothenburg, Sweden"],
+    },
+    "sections": [
+        {
+            "id": "sec_summary",
+            "type": "summary",
+            "heading": "SUMMARY",
+            "paragraphs": [
+                "Backend engineer who builds reliable data services in Python and PostgreSQL, "
+                "from ingestion pipelines to the APIs other teams depend on."
+            ],
+        },
+        {
+            "id": "sec_experience",
+            "type": "experience",
+            "heading": "EXPERIENCE",
+            "entries": [
+                {
+                    "id": "exp_northwind",
+                    "title": "Backend Engineer",
+                    "organization": "Northwind Freight",
+                    "dates": "2021 – Present",
+                    "bullets": [
+                        "Designed and run the shipment tracking API used by three internal teams (Python, FastAPI, PostgreSQL).",
+                        "Replaced nightly batch jobs with a RabbitMQ queue and idempotent workers, cutting late updates from hours to minutes.",
+                    ],
+                },
+                {
+                    "id": "exp_tallgrass",
+                    "title": "Software Developer",
+                    "organization": "Tallgrass Energy Analytics",
+                    "dates": "2018 – 2021",
+                    "bullets": ["Presented monthly reliability reports to utility customers."],
+                },
+            ],
+        },
+        {
+            "id": "sec_skills",
+            "type": "skills",
+            "heading": "SKILLS",
+            "groups": [{"label": "Services", "items": ["FastAPI", "PostgreSQL", "RabbitMQ"]}],
+        },
+        {
+            "id": "sec_education",
+            "type": "education",
+            "heading": "EDUCATION",
+            "entries": [
+                {
+                    "institution": "Example University of Technology",
+                    "degree": "MSc Computer Science",
+                    "dates": "2016 – 2018",
+                    "location": "Sweden",
+                }
+            ],
+        },
+    ],
+    "metadata": {
+        "target_company": "Example Aero Labs",
+        "target_job_title": "Backend Engineer",
+        "generated_for_ats": True,
+    },
+}
 
-    Tries python-docx first so the file is openable in real Word readers.
-    Falls back to a placeholder byte string — the importer hashes the
-    bytes but does not validate OOXML structure, so this is acceptable
-    for local smoke testing.
-    """
-    try:
-        from docx import Document  # type: ignore[import-not-found]
 
-        doc = Document()
-        for line in TAILORED_RESUME_MD.splitlines():
-            doc.add_paragraph(line)
-        doc.save(str(path))
-    except Exception:
-        path.write_bytes(b"DEMO-PLACEHOLDER-DOCX\n" + TAILORED_RESUME_MD.encode("utf-8"))
+SUGGESTIONS = {
+    "target_company": "Example Aero Labs",
+    "target_job_title": "Backend Engineer",
+    "suggestions": [
+        {
+            "id": "sug_001",
+            "section_id": "sec_experience",
+            "entry_id": "exp_northwind",
+            "bullet_index": 1,
+            "section_heading": "EXPERIENCE",
+            "operation": "rewrite_bullet",
+            "current_text": "Moved nightly batch jobs to a queue.",
+            "suggested_text": TAILORED_RESUME["sections"][1]["entries"][0]["bullets"][1],
+            "reason": "The job asks for an event-driven design, and this says what changed.",
+            "evidence_refs": [
+                {
+                    "source": "evidence_bank.md",
+                    "quote": "Replaced nightly batch jobs with a RabbitMQ queue and idempotent workers.",
+                }
+            ],
+            "ats_keywords": ["message queues"],
+            "confidence": "high",
+            "risk": "low",
+            "status": "pending",
+        }
+    ],
+}
 
 
 def _existing_demo_job(db) -> Job | None:
     return db.query(Job).filter(Job.external_url == DEMO_JOB_URL).first()
 
 
-def remove_stale_demo_run_dir(repo_root: Path) -> None:
+def remove_stale_demo_run_dir(runs_root: Path) -> None:
     """Remove runs/demo-run-0001 if it exists.
 
     The seed script owns the fixed demo run id, so it's allowed to clear
     its own namespace before recreating it. Refuses to delete anything
-    that isn't exactly runs/demo-run-0001 under repo_root.
+    that isn't exactly runs/demo-run-0001 under runs_root.
     """
-    demo_run_dir = (repo_root / "runs" / DEMO_RUN_ID).resolve()
-    allowed_parent = (repo_root / "runs").resolve()
+    demo_run_dir = (runs_root / DEMO_RUN_ID).resolve()
+    allowed_parent = runs_root.resolve()
 
     if not demo_run_dir.exists():
         return
@@ -196,7 +251,6 @@ def _print_summary(
 
 def seed() -> int:
     Base.metadata.create_all(bind=engine)
-    remove_stale_demo_run_dir(REPO_ROOT)
 
     db = SessionLocal()
     try:
@@ -218,12 +272,14 @@ def seed() -> int:
             )
             return 0
 
+        # Only without its record: an existing demo still uses the folder.
+        remove_stale_demo_run_dir(default_runs_root())
         capture = JobCapture(
             source_platform="linkedin",
             capture_method="manual_paste",
             external_url=DEMO_JOB_URL,
             company="Example Aero Labs",
-            title="Scientific Machine Learning Engineer",
+            title="Backend Engineer",
             location="Remote",
             description_text=JOB_DESCRIPTION,
             application_method="easy_apply",
@@ -236,7 +292,7 @@ def seed() -> int:
             source_platform="linkedin",
             external_url=DEMO_JOB_URL,
             company="Example Aero Labs",
-            title="Scientific Machine Learning Engineer",
+            title="Backend Engineer",
             location="Remote",
             description_text=JOB_DESCRIPTION,
             application_method="easy_apply",
@@ -286,7 +342,16 @@ def seed() -> int:
         )
         (output_dir / "change_log.md").write_text(CHANGE_LOG_MD, encoding="utf-8")
         (output_dir / "claim_audit.md").write_text(CLAIM_AUDIT_MD, encoding="utf-8")
-        _write_placeholder_docx(output_dir / "tailored_resume.docx")
+        for name in EXPECTED_OUTPUT_FILES:
+            if name.endswith(".md") and not (output_dir / name).exists():
+                (output_dir / name).write_text("Example data.\n", encoding="utf-8")
+        (output_dir / "tailored_resume.json").write_text(
+            json.dumps(TAILORED_RESUME, indent=2), encoding="utf-8"
+        )
+        (output_dir / "resume_suggestions.json").write_text(
+            json.dumps(SUGGESTIONS, indent=2), encoding="utf-8"
+        )
+        render_resume_from_run(info.run_dir)
 
         db.commit()
 

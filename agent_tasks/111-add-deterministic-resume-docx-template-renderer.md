@@ -130,10 +130,10 @@ Suggested schema:
 ```json
 {
   "header": {
-    "name": "Calvin example",
+    "name": "Maya Lindqvist",
     "contact_items": [
-      "example",
-      "linkedin.com/in/calvin-example",
+      "maya.lindqvist@example.com",
+      "linkedin.com/in/maya-lindqvist",
       "github.com/calvinp0",
       "Haifa, Israel"
     ],
@@ -178,7 +178,7 @@ Suggested schema:
       "heading": "EDUCATION",
       "entries": [
         {
-          "institution": "example – Israel Institute of Technology",
+          "institution": "Example Institute of Technology",
           "degree": "PhD Candidate, Chemical Engineering",
           "dates": "2023 – Present",
           "location": "Israel"

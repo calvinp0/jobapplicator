@@ -21,6 +21,17 @@ Chrome and Firefox setup.
 This guide is the top-level entry point; those documents are the
 canonical reference for skill/MCP details.
 
+
+## Where your data lives
+
+`make dev` keeps private data in `~/jobapply-data`; set `JOBAPPLY_DATA_ROOT` to
+use another folder. Paths below that start with `candidate_context/` or `runs/`
+are inside it.
+
+An older version kept this data inside the checkout. The first `make dev` copies
+it out with `scripts/copy_data.py`, compares every file, and leaves the original
+alone. Once you have checked the app, the old copies are yours to delete.
+
 ## 1. Prerequisites
 
 Required:
@@ -700,7 +711,7 @@ export GOOGLE_CLIENT_ID="<your client id>.apps.googleusercontent.com"
 export GOOGLE_CLIENT_SECRET="<your client secret>"
 export GOOGLE_REDIRECT_URI="http://localhost:8000/gmail/oauth/callback"
 # Optional; defaults to candidate_context/gmail/token.json
-export GMAIL_TOKEN_PATH="$PWD/candidate_context/gmail/token.json"
+export GMAIL_TOKEN_PATH="$HOME/jobapply-data/candidate_context/gmail/token.json"
 ```
 
 Treat the Settings-stored secret as a local development secret: it is
@@ -937,8 +948,10 @@ default. Performs no filesystem changes.
 python scripts/backup_and_reset_db.py --confirm-reset
 ```
 
-1. Resolves the active database from `JOBAPPLY_DATABASE_URL` (default:
-   `backend/jobapply.db`).
+1. Resolves the active database from `JOBAPPLY_DATABASE_URL`, then
+   `JOBAPPLY_DATA_ROOT` (`<data folder>/jobapply.db`), then
+   `backend/jobapply.db`. Set `JOBAPPLY_DATA_ROOT` when you run it, or it
+   resets the old database in the checkout.
 2. Copies it to `backups/database/jobapply_<YYYY-MM-DD_HHMMSS>.db`
    using SQLite's online backup API.
 3. Removes the active DB file (plus any `-wal`/`-shm`/`-journal`

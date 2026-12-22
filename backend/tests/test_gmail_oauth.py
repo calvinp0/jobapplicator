@@ -129,14 +129,14 @@ def test_status_reports_connected_when_valid_token_exists(gmail_client_app):
             "client_id": "fake-client-id.apps.googleusercontent.com",
             "client_secret": "fake-client-secret",
             "scopes": [gmail_client.GMAIL_READONLY_SCOPE],
-            "email": "calvin@example.com",
+            "email": "maya@example.com",
         }
     )
     body = client.get("/gmail/status").json()
     assert body["connected"] is True
     assert body["configured"] is True
     assert body["missing_config"] == []
-    assert body["email"] == "calvin@example.com"
+    assert body["email"] == "maya@example.com"
     assert body["scopes"] == [gmail_client.GMAIL_READONLY_SCOPE]
     assert body["token_path_configured"] is True
     assert body["last_checked_at"] is not None
@@ -249,7 +249,7 @@ def test_oauth_callback_stores_token(gmail_client_app, monkeypatch):
             "token": "from-fake-exchange",
             "refresh_token": "refresh",
             "scopes": [gmail_client.GMAIL_READONLY_SCOPE],
-            "email": "calvin@example.com",
+            "email": "maya@example.com",
         }
         gmail_client.save_token(token)
         return token
@@ -267,7 +267,7 @@ def test_oauth_callback_stores_token(gmail_client_app, monkeypatch):
     # The status endpoint now reports connected because the token file exists.
     body = client.get("/gmail/status").json()
     assert body["connected"] is True
-    assert body["email"] == "calvin@example.com"
+    assert body["email"] == "maya@example.com"
 
 
 def test_oauth_callback_rejects_missing_code(gmail_client_app):
@@ -553,13 +553,9 @@ def test_callback_returns_friendly_html_for_missing_config(
 # ---- OAuth-state file safety -----------------------------------------
 
 
-def test_gitignore_excludes_oauth_state_file():
+def test_gitignore_excludes_oauth_state_file(git_ignores):
     """The repo .gitignore must keep the pending OAuth state out of git."""
-    repo_root = Path(__file__).resolve().parents[2]
-    gitignore = (repo_root / ".gitignore").read_text()
-    # candidate_context/gmail/*.json covers oauth_state.json too.
-    assert "candidate_context/gmail/*.json" in gitignore
-    assert "candidate_context/gmail/oauth_state.json" in gitignore
+    assert git_ignores("candidate_context/gmail/oauth_state.json")
 
 
 # ---- /gmail/test-search ----------------------------------------------
@@ -580,7 +576,7 @@ def test_test_search_returns_metadata_only(gmail_client_app, monkeypatch):
         {
             "token": "fake",
             "scopes": [gmail_client.GMAIL_READONLY_SCOPE],
-            "email": "calvin@example.com",
+            "email": "maya@example.com",
         }
     )
 
@@ -737,12 +733,10 @@ def test_default_token_path_lives_under_candidate_context(gmail_client_app, monk
     assert cfg.token_path.name == "token.json"
 
 
-def test_gitignore_excludes_gmail_token_files():
+def test_gitignore_excludes_gmail_token_files(git_ignores):
     """The repo .gitignore must keep local OAuth tokens out of git."""
-    repo_root = Path(__file__).resolve().parents[2]
-    gitignore = (repo_root / ".gitignore").read_text()
-    assert "candidate_context/gmail/token.json" in gitignore
-    assert "candidate_context/gmail/*.json" in gitignore
+    assert git_ignores("candidate_context/gmail/token.json")
+    assert git_ignores("backend/candidate_context/gmail/token.json")
 
 
 def test_save_token_writes_file_atomically(gmail_client_app):

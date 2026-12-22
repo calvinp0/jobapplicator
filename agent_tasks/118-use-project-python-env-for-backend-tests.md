@@ -7,7 +7,7 @@ environment, not whatever conda env happens to be active when the
 harness or operator runs verification.
 
 Observed failure: `pytest` ran under
-`example/miniforge3/envs/rmg_env` and could not import the backend
+`/home/user/miniforge3/envs/rmg_env` and could not import the backend
 dependencies (`fastapi`, `pydantic`, `docx` / `python-docx`).
 
 Do not change Gmail behavior.

@@ -8,7 +8,7 @@ folder. This module bridges the two worlds:
 
 * :func:`build_resume_export_filename` turns ``(candidate, company, job,
   date, run_id, ext)`` into a safe, descriptive download name such as
-  ``Calvin_example__Example_Aero_Labs__Scientific_Machine_Learning_Engineer__2026-05-27.docx``.
+  ``Maya_Lindqvist__Example_Aero_Labs__Scientific_Machine_Learning_Engineer__2026-05-27.docx``.
 * :func:`resolve_output_artifact` resolves a *known* artifact name to a
   path inside a run's ``output/`` directory, refusing anything outside
   the allow-list or that escapes the directory (path-traversal guard).
@@ -153,7 +153,7 @@ def build_resume_export_filename(
     ``Sam_Example__Example_Aero_Labs__JR1234__Engineer__2026-05-27.docx``.
 
     Produces e.g.
-    ``Calvin_example__Example_Aero_Labs__Scientific_Machine_Learning_Engineer__2026-05-27.docx``.
+    ``Maya_Lindqvist__Example_Aero_Labs__Scientific_Machine_Learning_Engineer__2026-05-27.docx``.
     When the candidate name is unavailable the lead component falls back to
     ``Resume`` (``Resume__Company__Job_Title__Date.docx``). Components that
     sanitize to empty are dropped. A short ``run_id`` suffix is appended
@@ -256,7 +256,7 @@ def download_filename_for(
     :func:`resume_file_name`; every other artifact keeps its
     stable basename but is prefixed with the same descriptive stem so a pile
     of downloads stays attributable, e.g.
-    ``Calvin_example__Acme__SDE__2026-05-27__claim_audit.md``.
+    ``Maya_Lindqvist__Acme__SDE__2026-05-27__claim_audit.md``.
     """
     ext = Path(artifact_name).suffix
     if artifact_name in RESUME_ARTIFACTS:

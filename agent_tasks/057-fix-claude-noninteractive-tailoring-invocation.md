@@ -7,7 +7,7 @@ Fix the backend Claude tailoring worker so resume generation runs as a non-inter
 Current observed run log:
 
 ```text
-$ claude input/tailoring_prompt.md  (cwd=example/code/jobapply/runs/<run_id>)
+$ claude input/tailoring_prompt.md  (cwd=/home/user/code/jobapply/runs/<run_id>)
 Let me know which direction — and if it's #1, I'd want to first peek at what's in input/...
 Claude Code process exited with code 0
 validating output files

@@ -1187,7 +1187,7 @@ above. They are never renamed.
 User-facing downloads and exports use a separate, human-readable filename
 derived from `(candidate, company, job title, run created date)` so a
 folder of generated resumes is distinguishable, e.g.
-`Calvin_example__Example_Aero_Labs__Scientific_Machine_Learning_Engineer__2026-05-27.docx`.
+`Maya_Lindqvist__Example_Aero_Labs__Scientific_Machine_Learning_Engineer__2026-05-27.docx`.
 The mapping lives in `backend/app/resume_export.py`
 (`build_resume_export_filename`); the candidate name is a best-effort read
 of `candidate_context/candidate_profile.md` and falls back to `Resume`

@@ -35,7 +35,15 @@ from typing import Iterable
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 BACKEND_ROOT = REPO_ROOT / "backend"
-DEFAULT_BACKUP_DIR = REPO_ROOT / "backups" / "database"
+
+
+def _data_root() -> Path:
+    """The private data folder, or the checkout when none is configured."""
+    configured = os.environ.get("JOBAPPLY_DATA_ROOT", "").strip()
+    return Path(configured).expanduser().resolve() if configured else REPO_ROOT
+
+
+DEFAULT_BACKUP_DIR = _data_root() / "backups" / "database"
 
 # Paths the reset path must never delete by default. These are documented
 # in agent_tasks/094-add-safe-database-backup-and-reset.md and in
@@ -84,7 +92,12 @@ def resolve_database(
     """
     environ = env if env is not None else os.environ
     root = repo_root if repo_root is not None else REPO_ROOT
-    backend_default = root / "backend" / "jobapply.db"
+    data_root = environ.get("JOBAPPLY_DATA_ROOT", "").strip()
+    backend_default = (
+        Path(data_root).expanduser().resolve() / "jobapply.db"
+        if data_root
+        else root / "backend" / "jobapply.db"
+    )
     url = environ.get("JOBAPPLY_DATABASE_URL", f"sqlite:///{backend_default}")
 
     if not url.startswith("sqlite"):
@@ -215,8 +228,8 @@ def _confirm_interactively(stream_in=sys.stdin, stream_out=sys.stdout) -> bool:
 
 
 def _delete_repo_path(rel_path: str, *, repo_root: Path | None = None) -> list[Path]:
-    """Delete a single whitelisted repo-relative path. Returns what was removed."""
-    root = repo_root if repo_root is not None else REPO_ROOT
+    """Delete a single whitelisted path in the data folder. Returns what was removed."""
+    root = repo_root if repo_root is not None else _data_root()
     target = (root / rel_path).resolve()
     repo_resolved = root.resolve()
     try:

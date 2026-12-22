@@ -15,7 +15,7 @@ REQUEST_CHANGES
 
 - Remove the `frontend/node_modules` entry committed in 81501b1 ("Some
   dirtiness"). It is a machine-specific symlink pointing at the absolute path
-  `example/code/jobapply/frontend/node_modules` (mode 120000), is unrelated
+  `/home/user/code/jobapply/frontend/node_modules` (mode 120000), is unrelated
   to the task, slips past `frontend/.gitignore` (which only ignores the
   `node_modules/` directory, not the symlink), and would pollute/break other
   checkouts. The commit message is also non-descriptive. Drop the file (and

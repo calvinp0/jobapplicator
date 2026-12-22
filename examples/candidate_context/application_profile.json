@@ -1,0 +1,43 @@
+{
+  "_about": "An invented person. The extension and the resume header read this file.",
+  "personal": {
+    "first_name": "Maya",
+    "last_name": "Lindqvist",
+    "email": "maya.lindqvist@example.com",
+    "city": "Gothenburg",
+    "country": "Sweden",
+    "phone_type": "Mobile",
+    "phone_country_code": "+46",
+    "phone": "700000000",
+    "previous_worker": "No",
+    "source": ["Company website"]
+  },
+  "links": {
+    "linkedin": "https://www.linkedin.com/in/example",
+    "github": "https://github.com/example",
+    "websites": ["https://example.com"]
+  },
+  "employers": [
+    {"match": "Northwind", "job_title": "Backend Engineer", "company": "Northwind Freight", "location": "Gothenburg, Sweden", "from": "2021-03", "to": null, "intro": ""},
+    {"match": "Tallgrass", "job_title": "Software Developer", "company": "Tallgrass Energy Analytics", "location": "Malmo, Sweden", "from": "2018-08", "to": "2021-02", "intro": ""}
+  ],
+  "education": [
+    {"school": "Example University of Technology", "degree": "MSc", "field_of_study": "Computer Science", "from_year": 2016, "to_year": 2018}
+  ],
+  "skills": [],
+  "attachments": [],
+  "answers": [
+    {"question": "notice period", "answer": "Three months"}
+  ],
+  "resume_files": {},
+  "resume": {
+    "header": {
+      "name": "Maya Lindqvist",
+      "subtitle": "",
+      "contact_items": ["maya.lindqvist@example.com", "+46 70 000 00 00", "github.com/example"]
+    },
+    "education": [
+      {"degree": "MSc Computer Science", "institution": "Example University of Technology", "dates": "2016 – 2018"}
+    ]
+  }
+}

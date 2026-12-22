@@ -392,8 +392,6 @@ def test_auth_url_error_mentions_settings_or_env(gmail_settings_client):
 # ---- Gitignore safety ---------------------------------------------------
 
 
-def test_gitignore_excludes_settings_secret_files():
-    repo_root = Path(__file__).resolve().parents[2]
-    gitignore = (repo_root / ".gitignore").read_text()
-    assert "candidate_context/settings/gmail_oauth.json" in gitignore
-    assert "candidate_context/settings/*.secret.json" in gitignore
+def test_gitignore_excludes_settings_secret_files(git_ignores):
+    assert git_ignores("candidate_context/settings/gmail_oauth.json")
+    assert git_ignores("candidate_context/settings/x.secret.json")

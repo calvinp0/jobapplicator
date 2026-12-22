@@ -91,7 +91,7 @@ The documentation must be portable across Linux, macOS, and Windows.
 Do not hardcode user-specific paths such as:
 
 ```text
-example/...
+/home/user/...
 C:\Users\Calvin\...
 ```
 
@@ -444,7 +444,7 @@ Update tests to prove:
 1. Docs recommend explicit virtualenv Python for Word MCP.
 2. Docs recommend explicit conda Python for Word MCP.
 3. Docs warn not to rely on system `python` or `python3`.
-4. Docs avoid hardcoded user-specific home paths like `example`.
+4. Docs avoid hardcoded user-specific home paths like `/home/user`.
 5. Docs include Linux/macOS path verification commands.
 6. Docs include Windows PowerShell path verification commands.
 7. Docs include Claude Code MCP registration with variables/placeholders.

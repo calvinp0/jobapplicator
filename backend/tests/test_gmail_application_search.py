@@ -433,7 +433,7 @@ def test_search_returns_candidates_and_safe_metadata(gmail_app, monkeypatch):
         {
             "token": "fake",
             "scopes": [gmail_client.GMAIL_READONLY_SCOPE],
-            "email": "calvin@example.com",
+            "email": "maya@example.com",
         }
     )
 

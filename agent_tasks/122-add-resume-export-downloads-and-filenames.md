@@ -33,8 +33,8 @@ runs/<run_id>/output/recruiter_review.md
 But expose human-readable user-facing export/download names:
 
 ```text
-Calvin_example__Amazon__Software_Development_Engineer__2026-05-27.docx
-Calvin_example__Example_Aero_Labs__Scientific_Machine_Learning_Engineer__2026-05-27.docx
+Maya_Lindqvist__Amazon__Software_Development_Engineer__2026-05-27.docx
+Maya_Lindqvist__Example_Aero_Labs__Scientific_Machine_Learning_Engineer__2026-05-27.docx
 ```
 
 The internal artifact can remain `tailored_resume.docx`; the download/export filename should be descriptive.
@@ -80,7 +80,7 @@ run id short suffix if needed
 Suggested format:
 
 ```text
-Calvin_example__Example_Aero_Labs__Scientific_Machine_Learning_Engineer__2026-05-27.docx
+Maya_Lindqvist__Example_Aero_Labs__Scientific_Machine_Learning_Engineer__2026-05-27.docx
 ```
 
 Rules:
@@ -185,7 +185,7 @@ with a subfolder per export:
 ```text
 candidate_context/exports/
   2026-05-27__Example_Aero_Labs__Scientific_Machine_Learning_Engineer__d6df714b/
-    Calvin_example__Example_Aero_Labs__Scientific_Machine_Learning_Engineer__2026-05-27.docx
+    Maya_Lindqvist__Example_Aero_Labs__Scientific_Machine_Learning_Engineer__2026-05-27.docx
     tailored_resume.md
     claim_audit.md
     ats_audit.md
@@ -217,7 +217,7 @@ Suggested response:
   "export_dir": "candidate_context/exports/2026-05-27__Example_Aero_Labs__Scientific_Machine_Learning_Engineer__d6df714b",
   "files": [
     {
-      "name": "Calvin_example__Example_Aero_Labs__Scientific_Machine_Learning_Engineer__2026-05-27.docx",
+      "name": "Maya_Lindqvist__Example_Aero_Labs__Scientific_Machine_Learning_Engineer__2026-05-27.docx",
       "source": "runs/<run_id>/output/tailored_resume.docx"
     }
   ]
@@ -274,7 +274,7 @@ Suggested:
 ```json
 {
   "tailored_resume.docx": {
-    "download_filename": "Calvin_example__Example_Aero_Labs__Scientific_Machine_Learning_Engineer__2026-05-27.docx",
+    "download_filename": "Maya_Lindqvist__Example_Aero_Labs__Scientific_Machine_Learning_Engineer__2026-05-27.docx",
     "created_by": "deterministic_renderer"
   }
 }
@@ -340,7 +340,7 @@ Manual verification:
 4. Confirm downloaded filename is descriptive, e.g.:
 
 ```text
-Calvin_example__Example_Aero_Labs__Scientific_Machine_Learning_Engineer__2026-05-27.docx
+Maya_Lindqvist__Example_Aero_Labs__Scientific_Machine_Learning_Engineer__2026-05-27.docx
 ```
 
 5. Open resume review workspace.

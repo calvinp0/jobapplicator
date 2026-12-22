@@ -117,3 +117,22 @@ def client() -> Iterator:
     import shutil
 
     shutil.rmtree(master_resumes_dir, ignore_errors=True)
+
+
+@pytest.fixture()
+def git_ignores():
+    """Ask git itself whether the repository's own rules ignore a path."""
+    import subprocess
+
+    repo = ROOT.parent
+    if not (repo / ".git").exists():
+        pytest.skip("not a git checkout")
+
+    def ignored(path: str) -> bool:
+        # Only the committed rules count, not one developer's own exclude file.
+        found = subprocess.run(
+            ["git", "check-ignore", "-v", "--no-index", path], cwd=repo, capture_output=True, text=True
+        )
+        return found.returncode == 0 and found.stdout.startswith(".gitignore:")
+
+    return ignored

@@ -7,7 +7,7 @@ Fix the backend Claude runtime invocation so tailored-resume generation can writ
 Current observed run log:
 
 ```text
-$ claude input/tailoring_prompt.md  (cwd=example/code/jobapply/runs/<run_id>)
+$ claude input/tailoring_prompt.md  (cwd=/home/user/code/jobapply/runs/<run_id>)
 The write keeps being denied...
 Need write permission on output/.
 ```

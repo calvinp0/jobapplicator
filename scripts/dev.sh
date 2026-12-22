@@ -14,6 +14,9 @@ VITE_API_BASE="${VITE_API_BASE:-http://${API_HOST}:${API_PORT}}"
 # to choose a different model, or to an empty string to use the CLI default.
 export JOBAPPLY_CLAUDE_MODEL="${JOBAPPLY_CLAUDE_MODEL-claude-opus-5-5}"
 
+# shellcheck source=scripts/data_root.sh
+source "$ROOT/scripts/data_root.sh"
+
 API_PID=""
 WEB_PID=""
 

@@ -69,7 +69,8 @@ Claude Code must not directly mutate the database.
 
 ## Candidate Context
 
-Persistent candidate context lives in `candidate_context/`.
+Persistent candidate context lives in `candidate_context/` in the private data
+folder (`JOBAPPLY_DATA_ROOT`), outside this repository. `examples/` shows its shape.
 
 Each Claude run receives a snapshot of selected candidate context under `runs/<run_id>/input/`.
 

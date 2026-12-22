@@ -134,7 +134,7 @@ def _connect(gmail_client) -> None:
         {
             "token": "fake",
             "scopes": [gmail_client.GMAIL_READONLY_SCOPE],
-            "email": "calvin@example.com",
+            "email": "maya@example.com",
         }
     )
 

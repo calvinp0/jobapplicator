@@ -293,3 +293,14 @@ def test_non_sqlite_backend_is_rejected_gracefully(
 def test_delete_repo_path_refuses_outside_repo(tmp_path):
     with pytest.raises(RuntimeError):
         br._delete_repo_path("../outside", repo_root=tmp_path)
+
+
+@pytest.fixture(autouse=True)
+def _no_data_folder(monkeypatch):
+    """These tests build their own checkout; conftest's data folder is not it."""
+    monkeypatch.delenv("JOBAPPLY_DATA_ROOT", raising=False)
+
+
+def test_the_data_folder_is_used_when_one_is_configured(tmp_path):
+    resolved = br.resolve_database(env={"JOBAPPLY_DATA_ROOT": str(tmp_path)})
+    assert resolved.sqlite_path == tmp_path / "jobapply.db"

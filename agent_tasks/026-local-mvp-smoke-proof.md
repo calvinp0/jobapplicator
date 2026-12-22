@@ -105,7 +105,7 @@ backend/jobapply.db
 The smoke script must set:
 
 ```bash
-JOBAPPLY_DATABASE_URL="sqlite:///example/code/jobapply/backend/jobapply.db"
+JOBAPPLY_DATABASE_URL="sqlite:////home/user/code/jobapply/backend/jobapply.db"
 ```
 
 or compute the absolute repo-root path dynamically and use:

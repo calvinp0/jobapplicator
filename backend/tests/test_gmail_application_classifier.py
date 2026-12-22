@@ -37,7 +37,7 @@ def test_rejection_opener_cut_off_by_the_snippet_still_classifies_as_rejection()
         subject="Similarweb (Job Application Update)",
         from_="no-reply@us.greenhouse-mail.io",
         snippet=(
-            "Dear Calvin, Thank you so much for taking the time to apply for "
+            "Dear Maya, Thank you so much for taking the time to apply for "
             "the AI Engineer at Similarweb. We truly appreciate your interest "
             "in being part of our journey. After thoughtful consideration, we've"
         ),

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import sys
 import textwrap
@@ -909,14 +910,8 @@ def test_word_mcp_docs_avoid_hardcoded_user_paths():
         ("docs/office_word_mcp_setup.md", _word_mcp_doc_text()),
         ("docs/install.md", _install_doc_text()),
     ):
-        # Literal "example" / "C:\Users\Calvin" must never appear —
-        # those are the most likely hardcoded leak from a local install.
-        assert "example" not in text, (
-            f"{path_str} contains a hardcoded example path"
-        )
-        assert "C:\\Users\\Calvin" not in text, (
-            f"{path_str} contains a hardcoded C:\\Users\\Calvin path"
-        )
+        found = re.search(r"/(?:home|Users)/(?!<|you\b|user\b|\.\.\.)\w+|C:\\Users\\(?!<|you\b)\w+", text)
+        assert found is None, f"{path_str} contains a hardcoded home path: {found.group(0)}"
         # Portable variables must be present.
         assert "$WORD_MCP_DIR" in text
         assert "$WORD_MCP_PYTHON" in text

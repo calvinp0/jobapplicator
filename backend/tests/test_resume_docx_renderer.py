@@ -16,10 +16,10 @@ import pytest
 
 MINIMAL_VALID_PAYLOAD = {
     "header": {
-        "name": "Calvin example",
+        "name": "Maya Lindqvist",
         "contact_items": [
-            "example",
-            "linkedin.com/in/calvin-example",
+            "maya.lindqvist@example.com",
+            "linkedin.com/in/maya-lindqvist",
             "Haifa, Israel",
         ],
         "subtitle": "Australian citizen currently based in Israel.",
@@ -59,7 +59,7 @@ MINIMAL_VALID_PAYLOAD = {
             "heading": "EDUCATION",
             "entries": [
                 {
-                    "institution": "example – Israel Institute of Technology",
+                    "institution": "Example Institute of Technology",
                     "degree": "PhD Candidate, Chemical Engineering",
                     "dates": "2023 – Present",
                     "location": "Israel",
@@ -95,7 +95,7 @@ def test_validate_resume_payload_accepts_minimal_payload():
     from app.resume_docx_renderer import validate_resume_payload
 
     validated = validate_resume_payload(MINIMAL_VALID_PAYLOAD)
-    assert validated["header"]["name"] == "Calvin example"
+    assert validated["header"]["name"] == "Maya Lindqvist"
     assert len(validated["sections"]) == 4
 
 
@@ -203,7 +203,7 @@ def test_rendered_docx_has_centered_header(tmp_path):
 
     doc = Document(str(result.docx_path))
     name_paragraph = next(p for p in doc.paragraphs if p.text.strip())
-    assert name_paragraph.text.strip() == "Calvin example"
+    assert name_paragraph.text.strip() == "Maya Lindqvist"
     alignment = name_paragraph.alignment
     assert getattr(alignment, "name", str(alignment)).upper() == "CENTER"
 
@@ -219,7 +219,7 @@ def test_rendered_docx_has_centered_contact_line(tmp_path):
     nonempty = [p for p in doc.paragraphs if p.text.strip()]
     # name (centered) → contact line (centered) → subtitle (centered) → headings
     contact = nonempty[1]
-    assert "example" in contact.text
+    assert "maya.lindqvist@example.com" in contact.text
     assert getattr(contact.alignment, "name", "").upper() == "CENTER"
 
 
