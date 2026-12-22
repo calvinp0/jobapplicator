@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
 # From inside the running container: what can it reach? Run this before real
 # data goes in. Every address given must be blocked, and the internet open.
-#   deploy/check_network.sh 192.168.1.1:80 127.0.0.1:8010 <tailscale address>:22
+#   sudo bash deploy/check_network.sh 192.168.1.1:80 127.0.0.1:8010 <tailscale address>:22
 set -euo pipefail
-exec podman exec -i "${CONTAINER:-jobapply}" python - "$@" <<'PY'
+uid="$(id -u jobapply)"
+cd /
+exec setpriv --reuid "$uid" --regid "$(id -g jobapply)" --init-groups env -i HOME="$(getent passwd jobapply | cut -d: -f6)" \
+  PATH=/usr/bin:/bin XDG_RUNTIME_DIR="/run/user/$uid" podman exec -i jobapply python - "$@" <<'PY'
 import socket, sys
 bad = 0
 for target, wanted in [("api.anthropic.com:443", "open")] + [(t, "blocked") for t in sys.argv[1:]]:

@@ -1,0 +1,35 @@
+# The user service of the separate `jobapply` user, for Podman 4.3 (Debian 12):
+#   ~jobapply/.config/systemd/user/jobapply.service
+[Unit]
+Description=JobApply
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+# In the foreground, so systemd watches Podman itself. Podman 4.3 leaves the
+# service's process group, and with Type=notify systemd then stops the app.
+Type=exec
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=40
+# keep-id: the person inside is the jobapply user outside, never root.
+# read-only: nothing but /data, /claude and /tmp can be written to.
+# slirp4netns: IPv4 only, names looked up through this computer's own resolver,
+#   and no way to this computer's 127.0.0.1. firewall.nft closes the rest.
+# publish: only this computer can open it; the tunnel does the rest.
+# env-file: the public address, Access settings and Claude token. Never in git.
+ExecStart=/usr/bin/podman run --name jobapply --replace --rm \
+  --sdnotify=ignore --log-driver=none --pull=never \
+  --user 10001:10001 --userns keep-id:uid=10001,gid=10001 \
+  --cap-drop all --security-opt no-new-privileges \
+  --read-only --read-only-tmpfs=false --tmpfs /tmp:rw,size=512m,mode=1777 \
+  --volume %h/data:/data --volume %h/claude:/claude \
+  --memory 3g --memory-swap 3g --pids-limit 512 \
+  --network slirp4netns:allow_host_loopback=false,enable_ipv6=false --dns-search . \
+  --publish 127.0.0.1:8020:8020 \
+  --env-file %h/jobapply.env \
+  localhost/jobapply:latest
+ExecStop=/usr/bin/podman stop --ignore --time 30 jobapply
+
+[Install]
+WantedBy=default.target
