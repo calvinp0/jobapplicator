@@ -20,6 +20,7 @@ python-docx>=1.0          # provides the `docx` module the deterministic
                           # resume DOCX renderer imports
 jsonschema>=4.18          # validates Claude CLI structured results against
                           # the caller's JSON Schema (app/claude_structured.py)
+pyjwt[crypto]>=2.8         # checks Cloudflare Access sign-ins (app/access_guard.py)
 
 # --- Tests ---
 pytest>=8

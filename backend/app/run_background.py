@@ -61,7 +61,13 @@ UNEXPECTED_STOP_PREFIX = "Background run stopped unexpectedly: "
 # Set to 0/false/no/off to stop the one automatic revision after a first draft.
 AUTO_REVISION_ENV = "JOBAPPLY_AUTO_REVISION"
 
+# How many drafts may be written at once; the others wait their turn. Each one
+# is a Claude Code process, which a small computer cannot run many of.
+MAX_RUNS_ENV = "JOBAPPLY_MAX_RUNS"
+
 _LOCK = threading.Lock()
+_SLOTS = threading.Condition()
+_working = 0
 _LIVE: dict[str, Optional[threading.Thread]] = {}
 
 
@@ -271,8 +277,47 @@ def _auto_revise(run_id: str, version_id: str, db: Session) -> None:
         logger.exception("could not request the automatic revision of run %s", run_id)
 
 
+def max_runs() -> Optional[int]:
+    """The limit from ``JOBAPPLY_MAX_RUNS``, or ``None`` for no limit."""
+    raw = os.environ.get(MAX_RUNS_ENV, "").strip()
+    return max(1, int(raw)) if raw.isdigit() else None
+
+
+@contextmanager
+def _turn() -> Iterator[bool]:
+    """Wait for a free place. Yields whether there was a wait."""
+    global _working
+
+    def free() -> bool:
+        limit = max_runs()
+        return limit is None or _working < limit
+
+    with _SLOTS:
+        waited = not free()
+        _SLOTS.wait_for(free)
+        _working += 1
+    try:
+        yield waited
+    finally:
+        with _SLOTS:
+            _working -= 1
+            _SLOTS.notify_all()
+
+
 def _execute(run_id: str) -> None:
-    """Worker body: invoke Claude for the run, then import its outputs."""
+    """Worker body: wait for a place, then do the run."""
+    with _turn() as waited:
+        if waited:
+            # The time shown on the page is the draft's own, not the queue's.
+            try:
+                _record(run_id, lambda run: setattr(run, "started_at", _now()))
+            except Exception:  # noqa: BLE001 - only the time shown is wrong
+                logger.exception("could not record the start of run %s", run_id)
+        _work(run_id)
+
+
+def _work(run_id: str) -> None:
+    """Invoke Claude for the run, then import its outputs."""
     try:
         from .claude_worker import invoke_claude_run
         from .db import SessionLocal

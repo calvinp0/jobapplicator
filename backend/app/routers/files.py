@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from ..db import get_db
 from ..models import ResumeVersion
+from ..public_address import is_public
 from ..run_directory import default_resume_versions_root, default_runs_root
 from ..schemas import FileOpenRequest
 
@@ -47,6 +48,11 @@ def _is_inside_allowed_root(resolved: Path, roots: Iterable[Path]) -> bool:
 
 @router.post("/open", status_code=status.HTTP_204_NO_CONTENT)
 def open_file(payload: FileOpenRequest, db: Session = Depends(get_db)) -> Response:
+    if is_public():
+        raise HTTPException(
+            status_code=409,
+            detail="Files open only on the computer that runs the app. Use Download instead.",
+        )
     if payload.resume_version_id is None and not payload.path:
         raise HTTPException(
             status_code=422,

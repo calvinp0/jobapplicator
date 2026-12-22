@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 import { listApplications, listCaptures } from "../api";
 import { DATA_CHANGED_EVENT } from "../api/client";
+import { SignedOutNotice } from "./SignedOutNotice";
 import { SidebarActivityCenter } from "../components/activity/SidebarActivityCenter";
 import { Icon, type IconName } from "../components/icons";
 import { JumpPalette, type JumpPage } from "../components/JumpPalette";
@@ -337,6 +338,7 @@ export function Layout() {
         </div>
       </aside>
       <main className={contentClass(location.pathname)}>
+        <SignedOutNotice />
         <div className={contentInnerClass(location.pathname)}>
           <Outlet />
         </div>

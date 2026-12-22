@@ -10,6 +10,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from . import run_background
+from .background_requests import BackgroundRequests
 from .db import Base, engine, ensure_runtime_columns, get_db
 from .models import ClaudeRun
 from .routers import (
@@ -339,6 +340,8 @@ async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
 def create_app() -> FastAPI:
     app = FastAPI(title="jobapply backend", version="0.1.0", lifespan=_lifespan)
 
+    # Before CORS, so that its headers are on these answers too.
+    app.add_middleware(BackgroundRequests)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=[

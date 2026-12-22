@@ -33,12 +33,15 @@ import type {
   LocalLlmSettings,
   MasterResume,
 } from "../api";
+import { API_BASE, SERVED_TOGETHER } from "../api/client";
 import { extractApiDetail } from "../lib/api-errors";
 import { JSearchKeyCard } from "../components/settings/JSearchKeyCard";
 import { ResumeLengthCard } from "../components/settings/ResumeLengthCard";
 import { Button, PageHeader, SettingInfo, SettingsGroup } from "../components/ui";
 
-const DEFAULT_REDIRECT_URI = "http://localhost:8000/gmail/oauth/callback";
+const DEFAULT_REDIRECT_URI = SERVED_TOGETHER
+  ? `${window.location.origin}${API_BASE}/gmail/oauth/callback`
+  : "http://localhost:8000/gmail/oauth/callback";
 const DEFAULT_TOKEN_PATH = "candidate_context/gmail/token.json";
 
 interface SourceListEntry {

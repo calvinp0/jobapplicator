@@ -1,5 +1,5 @@
 SHELL := /bin/bash
-.PHONY: dev api web demo
+.PHONY: dev api web demo build serve
 
 dev:
 	./scripts/dev.sh
@@ -9,6 +9,14 @@ api:
 
 web:
 	cd frontend && VITE_API_BASE=http://127.0.0.1:8000 npm run dev -- --host 127.0.0.1 --port 5173
+
+# The site as plain files that call the API at /api on their own address.
+build:
+	cd frontend && VITE_API_BASE=/api npm run build
+
+# The built site and the API together on one port, as on a server.
+serve: build
+	. scripts/data_root.sh && cd backend && uvicorn --factory app.server:create_server --host 127.0.0.1 --port $${PORT:-8020}
 
 # The app with an invented person and job, in its own folder.
 demo: export JOBAPPLY_DATA_ROOT := $(CURDIR)/demo-data

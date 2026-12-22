@@ -55,6 +55,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from .data_root import data_root, resolve_in_data_root
+from .public_address import gmail_redirect_uri
 
 
 GMAIL_READONLY_SCOPE = "https://www.googleapis.com/auth/gmail.readonly"
@@ -222,10 +223,6 @@ def _oauth_state_path() -> Path:
     return cfg.token_path.parent / "oauth_state.json"
 
 
-def _default_redirect_uri() -> str:
-    return "http://localhost:8000/gmail/oauth/callback"
-
-
 def _env(name: str) -> str | None:
     """Tiny wrapper around ``os.environ.get`` for test/monkeypatch reach."""
     return os.environ.get(name)
@@ -266,7 +263,7 @@ def get_gmail_config() -> GmailConfig:
         return GmailConfig(
             client_id=stored.google_client_id,
             client_secret=stored.google_client_secret,
-            redirect_uri=stored.google_redirect_uri,
+            redirect_uri=gmail_redirect_uri(stored.google_redirect_uri),
             redirect_uri_explicit=True,
             token_path=token_path,
             source="settings",
@@ -279,7 +276,7 @@ def get_gmail_config() -> GmailConfig:
     return GmailConfig(
         client_id=client_id_env,
         client_secret=client_secret_env,
-        redirect_uri=redirect_uri_env or _default_redirect_uri(),
+        redirect_uri=gmail_redirect_uri(redirect_uri_env),
         redirect_uri_explicit=redirect_uri_env is not None,
         token_path=token_path,
         source=source,

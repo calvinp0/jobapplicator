@@ -22,6 +22,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import threading
 from pathlib import Path
 from typing import Optional
 
@@ -42,6 +43,10 @@ def measurement_enabled() -> bool:
         "false",
         "no",
     }
+
+
+# LibreOffice takes a few hundred MB while it runs, so one at a time.
+SOFFICE_LOCK = threading.Lock()
 
 
 def find_soffice() -> Optional[str]:
@@ -110,21 +115,22 @@ def count_docx_pages(docx_path: Path) -> Optional[int]:
             # A private profile, so a LibreOffice window the user has open
             # does not swallow the conversion.
             profile = (tmp_dir / "profile").as_uri()
-            subprocess.run(
-                [
-                    soffice,
-                    f"-env:UserInstallation={profile}",
-                    "--headless",
-                    "--convert-to",
-                    "pdf",
-                    "--outdir",
-                    str(tmp_dir),
-                    str(docx_path),
-                ],
-                check=True,
-                capture_output=True,
-                timeout=CONVERT_TIMEOUT_SECONDS,
-            )
+            with SOFFICE_LOCK:
+                subprocess.run(
+                    [
+                        soffice,
+                        f"-env:UserInstallation={profile}",
+                        "--headless",
+                        "--convert-to",
+                        "pdf",
+                        "--outdir",
+                        str(tmp_dir),
+                        str(docx_path),
+                    ],
+                    check=True,
+                    capture_output=True,
+                    timeout=CONVERT_TIMEOUT_SECONDS,
+                )
             pdf_path = tmp_dir / (docx_path.stem + ".pdf")
             pages = count_pdf_pages(pdf_path.read_bytes())
     except (OSError, subprocess.SubprocessError):

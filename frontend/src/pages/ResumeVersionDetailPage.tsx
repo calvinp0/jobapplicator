@@ -18,6 +18,7 @@ import type {
   RecruiterReview,
   ResumeVersion,
 } from "../api";
+import { SERVED_TOGETHER } from "../api/client";
 import { draftLabel, draftStatusLabel } from "../lib/workflow";
 import { extractApiDetail } from "../lib/api-errors";
 import { RefineChat } from "../components/review/RefineChat";
@@ -248,13 +249,16 @@ export function ResumeVersionDetailPage() {
       </dl>
 
       <div className="run-actions">
-        <button
-          type="button"
-          onClick={handleOpenDocx}
-          disabled={!version.docx_path || isOpening}
-        >
-          {isOpening ? "Opening…" : "Open draft file"}
-        </button>
+        {/* It opens on the computer that runs the app. */}
+        {SERVED_TOGETHER ? null : (
+          <button
+            type="button"
+            onClick={handleOpenDocx}
+            disabled={!version.docx_path || isOpening}
+          >
+            {isOpening ? "Opening…" : "Open draft file"}
+          </button>
+        )}
         <Link
           className="resume-version-review-link"
           to={`/resume-versions/${version.id}/review`}

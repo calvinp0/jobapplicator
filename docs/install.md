@@ -1077,3 +1077,25 @@ stops the process group and writes no drafts), `JOBAPPLY_CLAUDE_ISOLATED`,
 `JOBAPPLY_CLAUDE_MODEL`, `JOBAPPLY_CLAUDE_MCP_CONFIG`,
 `JOBAPPLY_CLAUDE_PERMISSION_MODE`, `JOBAPPLY_CLAUDE_EXTRA_ARGS` and
 `JOBAPPLY_CLAUDE_DRY_RUN`. See `docs/llm_providers.md` for what each does.
+
+## One port, and a public address
+
+`make serve` builds the site and serves it with the API on
+`http://127.0.0.1:8020`. Only this computer can use it.
+
+To reach it from elsewhere, put it behind a Cloudflare Tunnel with an Access
+application, create the Access application first, and set:
+
+| Variable | Value |
+|---|---|
+| `JOBAPPLY_PUBLIC_URL` | `https://jobs.example.com` |
+| `JOBAPPLY_ACCESS_TEAM` | your Cloudflare team name |
+| `JOBAPPLY_ACCESS_AUD` | the Access application's audience tag |
+| `JOBAPPLY_ACCESS_EMAILS` | the addresses that may sign in, separated by commas |
+| `JOBAPPLY_ACCESS_SERVICE_TOKENS` | client ids for the extension (optional) |
+| `JOBAPPLY_MAX_RUNS` | drafts written at once; `1` suits a small computer |
+
+The app does not start with a public address and without the first three Access
+settings. Google also needs the new redirect address,
+`https://jobs.example.com/api/gmail/oauth/callback`. The reasons are in
+[ADR-018](adr/018-one-address-behind-cloudflare-access.md).

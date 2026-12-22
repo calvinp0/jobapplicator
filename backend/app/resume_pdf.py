@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Optional
 
 from .docx_links import linkify_docx
-from .docx_pages import find_soffice
+from .docx_pages import SOFFICE_LOCK, find_soffice
 
 RESUME_DOCX_NAME = "tailored_resume.docx"
 RESUME_PDF_NAME = "tailored_resume.pdf"
@@ -47,21 +47,22 @@ def render_pdf(docx_path: Path) -> Optional[Path]:
         return None
     profile_dir = tempfile.mkdtemp(prefix="jobapply-soffice-")
     try:
-        subprocess.run(
-            [
-                soffice,
-                f"-env:UserInstallation=file://{profile_dir}",
-                "--headless",
-                "--convert-to",
-                "pdf",
-                "--outdir",
-                str(docx_path.parent),
-                str(docx_path),
-            ],
-            check=True,
-            capture_output=True,
-            timeout=PDF_TIMEOUT_SECONDS,
-        )
+        with SOFFICE_LOCK:
+            subprocess.run(
+                [
+                    soffice,
+                    f"-env:UserInstallation=file://{profile_dir}",
+                    "--headless",
+                    "--convert-to",
+                    "pdf",
+                    "--outdir",
+                    str(docx_path.parent),
+                    str(docx_path),
+                ],
+                check=True,
+                capture_output=True,
+                timeout=PDF_TIMEOUT_SECONDS,
+            )
     except (OSError, subprocess.SubprocessError):
         return None
     finally:

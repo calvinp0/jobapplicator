@@ -1,4 +1,4 @@
-import { API_BASE, ApiError, apiRequest, apiUpload } from "./client";
+import { API_BASE, ApiError, apiHeaders, apiRequest, apiUpload } from "./client";
 import {
   parseContentDispositionFilename,
   triggerBrowserDownload,
@@ -491,7 +491,7 @@ export async function downloadRunArtifact(
     artifactName,
   )}/download`;
   const response = await fetch(`${API_BASE}${path}`, {
-    headers: { Accept: "*/*" },
+    headers: apiHeaders("*/*"),
   });
   if (!response.ok) {
     let body: unknown = null;
@@ -800,8 +800,8 @@ export async function pullLocalLlmModel(
   const response = await fetch(`${API_BASE}${path}`, {
     method: "POST",
     headers: {
+      ...apiHeaders("application/x-ndjson"),
       "Content-Type": "application/json",
-      Accept: "application/x-ndjson",
     },
     body: JSON.stringify(payload),
     signal: options.signal,

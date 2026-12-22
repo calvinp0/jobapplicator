@@ -26,13 +26,13 @@ from typing import Any
 
 from .db import SessionLocal
 from .models import AppSetting
+from .public_address import gmail_redirect_uri
 
 
 GMAIL_OAUTH_SETTING_KEY = "gmail_oauth_config"
 
 SECRET_PREVIEW_MASK = "•" * 8  # 8 bullets
 
-_DEFAULT_REDIRECT_URI = "http://localhost:8000/gmail/oauth/callback"
 _DEFAULT_TOKEN_PATH = "candidate_context/gmail/token.json"
 
 
@@ -111,7 +111,7 @@ def save_config(
     """
     client_id = (google_client_id or "").strip()
     client_secret = (google_client_secret or "").strip()
-    redirect_uri = (google_redirect_uri or "").strip() or _DEFAULT_REDIRECT_URI
+    redirect_uri = (google_redirect_uri or "").strip() or gmail_redirect_uri()
     token_path = (gmail_token_path or "").strip() or None
 
     missing: list[str] = []
@@ -186,7 +186,7 @@ def get_settings_view() -> dict[str, Any]:
             "google_client_id": stored.google_client_id,
             "has_google_client_secret": True,
             "google_client_secret_preview": SECRET_PREVIEW_MASK,
-            "google_redirect_uri": stored.google_redirect_uri,
+            "google_redirect_uri": gmail_redirect_uri(stored.google_redirect_uri),
             "gmail_token_path": stored.gmail_token_path
             or _DEFAULT_TOKEN_PATH,
             "updated_at": stored.updated_at,
@@ -198,7 +198,7 @@ def get_settings_view() -> dict[str, Any]:
             "google_client_id": env_client_id,
             "has_google_client_secret": True,
             "google_client_secret_preview": "from environment",
-            "google_redirect_uri": env_redirect or _DEFAULT_REDIRECT_URI,
+            "google_redirect_uri": gmail_redirect_uri(env_redirect),
             "gmail_token_path": env_token_path or _DEFAULT_TOKEN_PATH,
             "updated_at": None,
         }
@@ -208,7 +208,7 @@ def get_settings_view() -> dict[str, Any]:
         "google_client_id": env_client_id or None,
         "has_google_client_secret": False,
         "google_client_secret_preview": "",
-        "google_redirect_uri": env_redirect or _DEFAULT_REDIRECT_URI,
+        "google_redirect_uri": gmail_redirect_uri(env_redirect),
         "gmail_token_path": env_token_path or _DEFAULT_TOKEN_PATH,
         "updated_at": None,
     }

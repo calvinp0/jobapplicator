@@ -24,6 +24,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from ..db import get_db
 from ..models import Application, ApplicationEvent, EmailLink, Job
+from ..public_address import site_url
 
 
 router = APIRouter(prefix="/gmail", tags=["gmail"])
@@ -140,7 +141,7 @@ def _gmail_callback_error_html(reason: str, status_code: int = 400) -> HTMLRespo
         "<h1>Gmail connection failed.</h1>"
         f"<p>Reason: {reason}</p>"
         "<p>Return to Settings and click Connect Gmail again.</p>"
-        "<p><a href=\"http://localhost:5173/settings\">"
+        f"<p><a href=\"{site_url('/settings')}\">"
         "Open Settings</a></p>"
         "</body></html>"
     )
@@ -187,7 +188,7 @@ def gmail_oauth_callback(
         "<title>Gmail connected</title></head><body>"
         "<h1>Gmail connected.</h1>"
         "<p>You can close this window and return to the app.</p>"
-        "<p><a href=\"http://localhost:5173/settings?gmail=connected\">"
+        f"<p><a href=\"{site_url('/settings?gmail=connected')}\">"
         "Open Settings</a></p>"
         "</body></html>"
     )
