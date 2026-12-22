@@ -1,0 +1,35 @@
+#!/usr/sbin/nft -f
+# Keeps the jobapply user, and so its container, off the home network.
+#
+# Rootless Podman opens every connection as the user that runs it, so matching
+# that user covers whatever the container does. It may reach the internet over
+# IPv4, and answer connections made to it. It may not start one to this
+# computer (Pi-hole, Vaultwarden, databases), the home network or Tailscale.
+# IPv6 is closed: home devices have public IPv6 addresses.
+#
+# One exception: port 53 of the resolver in /etc/resolv.conf, to look up names.
+#
+#   sudo nft -D jobapply_uid=$(id -u jobapply) -D jobapply_dns=<resolver> -f firewall.nft
+
+table inet jobapply
+delete table inet jobapply
+
+table inet jobapply {
+  set private {
+    type ipv4_addr
+    flags interval
+    elements = {
+      0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16,
+      172.16.0.0/12, 192.168.0.0/16, 198.18.0.0/15, 224.0.0.0/3
+    }
+  }
+
+  chain output {
+    type filter hook output priority 10; policy accept;
+    meta skuid != $jobapply_uid accept
+    ct state established,related accept
+    meta nfproto ipv6 counter reject
+    ip daddr $jobapply_dns meta l4proto { tcp, udp } th dport 53 accept
+    ip daddr @private counter reject
+  }
+}

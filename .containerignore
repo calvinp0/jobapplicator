@@ -1,0 +1,11 @@
+# Only what the image needs, so nothing private can get into it.
+*
+!backend/app
+!backend/pyproject.toml
+!deploy/constraints.txt
+!frontend
+!runtime_prompts
+frontend/node_modules
+frontend/dist
+**/__pycache__
+**/*.tsbuildinfo

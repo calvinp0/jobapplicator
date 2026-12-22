@@ -1,0 +1,38 @@
+# Podman's systemd unit, for the separate `jobapply` user:
+#   ~jobapply/.config/containers/systemd/jobapply.container
+[Unit]
+Description=JobApply
+
+[Container]
+Image=localhost/jobapply:latest
+ContainerName=jobapply
+Pull=never
+# The person inside is the jobapply user outside, never root.
+User=10001
+Group=10001
+UserNS=keep-id:uid=10001,gid=10001
+# Nothing but these folders can be written to.
+ReadOnly=true
+ReadOnlyTmpfs=false
+Tmpfs=/tmp:rw,size=512m,mode=1777
+Volume=%h/data:/data
+Volume=%h/claude:/claude
+DropCapability=all
+NoNewPrivileges=true
+PidsLimit=512
+PodmanArgs=--memory=3g --memory-swap=3g
+# Only this computer can open it; the tunnel does the rest.
+PublishPort=127.0.0.1:8020:8020
+# IPv4 only. Names are looked up through this computer's own resolver, the one
+# home address firewall.nft lets through.
+Network=pasta:-4
+DNSSearch=.
+# The public address, Access settings and Claude token. Never in this repository.
+EnvironmentFile=%h/jobapply.env
+
+[Service]
+Restart=on-failure
+TimeoutStopSec=30
+
+[Install]
+WantedBy=default.target

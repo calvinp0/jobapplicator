@@ -159,6 +159,22 @@ def missing_paths(path: Path, target: Path, stored_root: str) -> list[str]:
         db.close()
 
 
+def paths_elsewhere(path: Path, root: str) -> list[str]:
+    """Stored full paths outside ``root``: the copy cannot take these along."""
+    db = _connect(path)
+    try:
+        tables = _tables(db)
+        return [
+            value
+            for table, column in PATH_COLUMNS[:3]
+            if table in tables
+            for (value,) in db.execute(f'select "{column}" from "{table}" where "{column}" like \'/%\'')
+            if not value.startswith(root + "/")
+        ]
+    finally:
+        db.close()
+
+
 def copy(source: Source, target: Path, stored_as: str) -> dict[str, int]:
     files = files_to_copy(source)
     target.mkdir(parents=True, exist_ok=True)
@@ -218,6 +234,8 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     print(f"Copied and checked {result['files']} files and {result['rows']} database rows to {target}.")
     print(f"Changed {result['paths_moved']} stored paths. The original is untouched.")
+    if elsewhere := paths_elsewhere(database, stored_as):
+        print(f"Warning: {len(elsewhere)} stored paths are outside {source.root} and were left as they are, e.g. {elsewhere[0]}.")
     return 0
 
 

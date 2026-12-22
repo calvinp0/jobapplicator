@@ -1,0 +1,48 @@
+# JobApply on one port, with LibreOffice and a pinned Claude Code.
+#   podman build -t localhost/jobapply -f deploy/Containerfile .
+FROM docker.io/library/node:26-trixie-slim AS site
+WORKDIR /src
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY frontend/ ./
+RUN VITE_API_BASE=/api npm run build
+
+FROM docker.io/library/node:26-trixie-slim AS claude
+ARG CLAUDE_CODE_VERSION=2.1.355
+# Its install step puts the program for this processor in place.
+RUN npm install --global --prefix /opt/claude --allow-scripts=@anthropic-ai/claude-code \
+      "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" \
+ && /opt/claude/bin/claude --version
+
+FROM docker.io/library/python:3.14-slim-trixie
+# Carlito stands in for Calibri, with the same widths: line breaks, and so page
+# counts, depend on it.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+      libreoffice-writer-nogui fonts-crosextra-carlito fonts-liberation fonts-opensymbol \
+      ca-certificates git ripgrep tini \
+ && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+COPY deploy/constraints.txt /tmp/constraints.txt
+COPY backend/pyproject.toml backend/
+RUN mkdir -p backend/app && touch backend/app/__init__.py \
+ && pip install --no-cache-dir -c /tmp/constraints.txt "./backend[gmail]" \
+ && pip uninstall -y jobapply-backend && rm -rf backend/build backend/*.egg-info
+COPY --from=claude /opt/claude /opt/claude
+COPY backend/app backend/app
+COPY runtime_prompts runtime_prompts
+COPY --from=site /src/dist frontend/dist
+RUN python -m compileall -q backend/app && useradd --uid 10001 --no-create-home app
+ENV PATH=/opt/claude/bin:/usr/local/bin:/usr/bin:/bin \
+    PYTHONUNBUFFERED=1 \
+    HOME=/tmp \
+    JOBAPPLY_DATA_ROOT=/data \
+    CLAUDE_CONFIG_DIR=/claude \
+    DISABLE_AUTOUPDATER=1 \
+    JOBAPPLY_CLAUDE_MODEL=claude-opus-5-5 \
+    JOBAPPLY_MAX_RUNS=1
+USER app
+WORKDIR /app/backend
+EXPOSE 8020
+ENTRYPOINT ["tini", "--"]
+CMD ["uvicorn", "--factory", "app.server:create_server", "--host", "0.0.0.0", "--port", "8020"]

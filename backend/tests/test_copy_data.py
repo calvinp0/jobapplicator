@@ -117,3 +117,15 @@ def test_a_folder_with_something_in_it_is_refused(script, checkout, tmp_path):
     (target / "mine.txt").write_text("keep")
     assert script.main([str(target), "--source", str(checkout), "--copy"]) == 1
     assert [p.name for p in target.iterdir()] == ["mine.txt"]
+
+
+def test_it_says_when_a_stored_path_is_somewhere_else(script, checkout, tmp_path, capsys):
+    target = str(tmp_path / "data")
+    assert script.main([target, "--source", str(checkout), "--copy"]) == 0
+    assert "Warning" not in capsys.readouterr().out
+    db = sqlite3.connect(checkout / "backend" / "jobapply.db")
+    db.execute("insert into claude_runs values ('r2', '/old/place/runs/r2', 'imported')")
+    db.commit()
+    db.close()
+    assert script.main([target + "2", "--source", str(checkout), "--copy"]) == 0
+    assert "1 stored paths are outside" in capsys.readouterr().out
