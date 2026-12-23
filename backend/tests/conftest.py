@@ -62,6 +62,8 @@ def client() -> Iterator:
         "app.routers.company_roles",
         "app.routers.fit_batch",
         "app.company_roles",
+        "app.introductions",
+        "app.routers.introductions",
         "app.inbox_shortlist",
         "app.routers.inbox_shortlist",
         "app.fit_batch",

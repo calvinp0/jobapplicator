@@ -40,6 +40,7 @@ from .models import (
     ApplicationQuestion,
     CoverLetterDraft,
     Interview,
+    Introduction,
     Offer,
     ClaudeRun,
     EmailLink,
@@ -113,6 +114,7 @@ def create_backup(now: Optional[datetime] = None) -> Optional[str]:
 # Master resumes and evidence banks are intentionally absent: imported
 # source material survives a reset.
 _RESET_MODELS: tuple[tuple[str, type], ...] = (
+    ("introductions", Introduction),
     ("application_events", ApplicationEvent),
     ("email_links", EmailLink),
     ("revision_feedbacks", RevisionFeedback),

@@ -861,3 +861,46 @@ class CompanyRole(Base):
     def fit(self) -> Optional[Dict[str, Any]]:
         """Decode ``fit_json`` into a dict, or ``None`` when absent or invalid."""
         return _decode_json_object(self.fit_json)
+
+
+class Contact(Base):
+    """Someone you are connected to, from the file LinkedIn gives you (ADR-019).
+
+    Only what matching needs is kept: the email address in the file is not.
+    """
+
+    __tablename__ = "contacts"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    name: Mapped[str] = mapped_column(String(256), nullable=False)
+    # The profile's address, which names the person across imports.
+    linkedin_url: Mapped[Optional[str]] = mapped_column(String(512), nullable=True, index=True)
+    company: Mapped[str] = mapped_column(String(512), nullable=False, default="")
+    position: Mapped[str] = mapped_column(String(512), nullable=False, default="")
+    connected_on: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    imported_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_now)
+
+
+class Introduction(Base):
+    """One ask: a connection of yours, a company, and who they can reach there.
+
+    The names are stored here as text, so an ask outlives a new import.
+    """
+
+    __tablename__ = "introductions"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    # The job it is for; an ask can also be about a company alone.
+    job_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True, index=True)
+    company: Mapped[str] = mapped_column(String(512), nullable=False)
+    # Your connection: the person you write to.
+    connector_name: Mapped[str] = mapped_column(String(256), nullable=False)
+    # True when your connection works at the company themselves.
+    direct: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    # Whom they could introduce you to; blank when you are asking who they know.
+    employee_name: Mapped[str] = mapped_column(String(256), nullable=False, default="")
+    employee_position: Mapped[str] = mapped_column(String(512), nullable=False, default="")
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="to_ask")
+    status_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_now)
+    note: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_now)

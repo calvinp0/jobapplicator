@@ -28,6 +28,7 @@ from .routers import (
     files,
     fit_batch,
     inbox_shortlist,
+    introductions,
     gmail,
     jobs,
     llm_providers,
@@ -401,6 +402,7 @@ def create_app() -> FastAPI:
     app.include_router(fit_batch.router)
     app.include_router(inbox_shortlist.router)
     app.include_router(company_roles.router)
+    app.include_router(introductions.router)
     app.include_router(gmail.router)
     app.include_router(prompts.router)
 

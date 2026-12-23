@@ -343,7 +343,7 @@ describe("DiscoverPage structure", () => {
     expect(within(run).getByText(/reads all 1 board you have switched on/i)).toBeInTheDocument();
 
     const tabs = screen.getAllByRole("tab");
-    expect(tabs.map((t) => t.textContent)).toEqual(["To review0", "Boards1", "Referrals", "Filters", "Run history"]);
+    expect(tabs.map((t) => t.textContent)).toEqual(["To review0", "Boards1", "Referrals", "Introductions", "Filters", "Run history"]);
     expect(screen.getByRole("tab", { name: /to review/i })).toHaveAttribute("aria-selected", "true");
 
     for (const [tab, region] of [

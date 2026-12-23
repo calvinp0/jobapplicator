@@ -63,6 +63,7 @@ import {
   usePollWhile,
   verdictLabel,
 } from "../components/jobs";
+import { JobIntroductions } from "../components/introductions/JobIntroductions";
 import { PageHeader } from "../components/ui";
 
 const STEP_TITLES = [
@@ -1024,6 +1025,7 @@ export function JobDetailPage() {
                 )
               }
             />
+            <JobIntroductions key={`intro-${job.id}`} job={job} />
           </WorkspaceStep>
         </li>
 

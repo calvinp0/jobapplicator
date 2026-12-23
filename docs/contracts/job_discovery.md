@@ -1111,3 +1111,19 @@ by side.
   on. The queue lives in memory: restarting the backend drops it, and a
   posting's own `fit_scoring` flag clears as with a single score.
 
+
+## Introductions (added 2026-12-24, ADR-019)
+
+- `GET /contacts`: `{total, imported_at}`. `PUT /contacts {csv}` replaces the
+  list with LinkedIn's `Connections.csv` (422 with a message when it is another
+  file, and the old list stays). `DELETE /contacts` forgets it.
+- `GET /jobs/{id}/introductions`: `{connections, contacts, introductions}`.
+  `contacts` are your connections at the job's company, each with `field`
+  (`technical`, `recruiting`, `other`, from the job title) and `match` (`yes`,
+  or `maybe` when one company name only starts like the other).
+- `GET /introductions` lists every ask; `POST /introductions` records one from
+  `job_id` or `company`, with `connector_name` and optionally `direct`,
+  `employee_name` and `employee_position`. `PATCH /introductions/{id}` takes
+  `status` (`to_ask`, `asked`, `introduced`, `no`; a change stamps
+  `status_at`) and `note`. `DELETE` removes one.
+- Nothing here is sent to LinkedIn, to a contact or to a model.

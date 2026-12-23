@@ -16,6 +16,7 @@ import {
 import { PageHeader, Tabs } from "../components/ui";
 import { InboxShortlist } from "../components/discover/InboxShortlist";
 import { ReferralsSection } from "../components/discover/ReferralsSection";
+import { IntroductionsSection } from "../components/introductions/IntroductionsSection";
 import type { TabItem } from "../components/ui";
 import { extractApiDetail } from "../lib/api-errors";
 
@@ -69,8 +70,8 @@ function useLatestList<T>(fetchRows: () => Promise<T[]>) {
 
 const fetchRecentRuns = () => listDiscoveryRuns();
 
-type DiscoverTab = "review" | "boards" | "referrals" | "filters" | "history";
-const TAB_KEYS: DiscoverTab[] = ["review", "boards", "referrals", "filters", "history"];
+type DiscoverTab = "review" | "boards" | "referrals" | "introductions" | "filters" | "history";
+const TAB_KEYS: DiscoverTab[] = ["review", "boards", "referrals", "introductions", "filters", "history"];
 
 export function DiscoverPage() {
   const sourcesList = useLatestList<DiscoverySource>(listDiscoverySources);
@@ -112,6 +113,7 @@ export function DiscoverPage() {
     { key: "review", label: "To review", count: toReview },
     { key: "boards", label: "Boards", count: sources ? sources.length : null },
     { key: "referrals", label: "Referrals" },
+    { key: "introductions", label: "Introductions" },
     { key: "filters", label: "Filters" },
     { key: "history", label: "Run history" },
   ];
@@ -146,6 +148,8 @@ export function DiscoverPage() {
           />
         ) : tab === "referrals" ? (
           <ReferralsSection />
+        ) : tab === "introductions" ? (
+          <IntroductionsSection />
         ) : tab === "filters" ? (
           <FiltersSection />
         ) : (
