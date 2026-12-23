@@ -60,7 +60,7 @@ its own method (for example `browser_extension_current_page`).
 | Provider | Board URL shape |
 | --- | --- |
 | `greenhouse` | `https://boards.greenhouse.io/<board_token>` |
-| `lever` | `https://jobs.lever.co/<board_token>` |
+| `lever` | `https://jobs.lever.co/<board_token>`, or `https://jobs.eu.lever.co/<name>` for a board on Lever's European server, stored as `<name>@eu`. `https://careers.mobileye.com/` is read as `mobileye@eu`. Posting ids never carry `@eu` |
 | `ashby` | `https://jobs.ashbyhq.com/<board_token>` |
 | `comeet` | `https://www.comeet.com/jobs/<slug>/<company_uid>` (the company's hosted page; a position path may follow) |
 | `amazon` | `https://www.amazon.jobs/en/search?country=<ISO3>`; `board_token` is one to ten three-letter country codes, `ISR` or `ISR,AUS` (see below) |
@@ -914,6 +914,10 @@ manual run in that state returns `409`.
   Descriptions are read only for postings that are filed. A posting whose id
   is already held from Workday is a duplicate. These sites also limit request
   volume: a second scan soon after the first is refused.
+- **Microsoft** (`apply.careers.microsoft.com/microsoft.com`) refuses the
+  backend outright, so the extension reads it with the Workday sources. Each
+  source in the plan has a `kind`, `workday` or `eightfold`; `browser` on a
+  source says whether it is read this way.
 
 ## Amazon (added 2026-12-20)
 
@@ -1019,6 +1023,10 @@ OpenWeb Ninja's JSearch API, which does the collecting.
   search was last checked: `today` (up to a day), `3days`, `week`, else
   `month`, which is also used for a search never checked. A 401 or 403 is `error_kind: "key_rejected"`; a 429
   is a rate limit.
+- **Company searches:** a query that starts with `@`, such as `il:@Google`,
+  asks for "jobs at Google" and keeps only postings whose employer name holds
+  the company's. Adding a Google careers address makes this search: Google
+  has no job feed.
 - **Filing:** results go through the same filters, duplicate check and run
   cap as a board, and are filed as pending captures with `capture_method:
   "aggregator_search"` and `source_platform: "jsearch"`. A posting's link is

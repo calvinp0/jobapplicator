@@ -5,7 +5,7 @@
 // posting id is the whole URL path, so the id reads "<token>:<token>/<id>".
 
 const GREENHOUSE_HOSTS = new Set(["boards.greenhouse.io", "job-boards.greenhouse.io"]);
-const LEVER_HOSTS = new Set(["jobs.lever.co"]);
+const LEVER_HOSTS = new Set(["jobs.lever.co", "jobs.eu.lever.co"]);
 const ASHBY_HOSTS = new Set(["jobs.ashbyhq.com"]);
 
 const LEVER_ID_RE = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;

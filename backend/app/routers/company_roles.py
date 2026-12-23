@@ -9,14 +9,14 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from .. import company_roles, fit_batch
+from .. import company_roles, fit_batch, job_boards
 from ..db import get_db
 from ..models import CompanyRole, DiscoverySource
 from .fit_batch import status_view
 
 router = APIRouter(prefix="/company-roles", tags=["company-roles"])
 
-#: Boards the backend reads itself for a company scan.
+#: Boards the backend reads itself for a company scan (Microsoft excepted).
 SERVER_PROVIDERS = ("greenhouse", "lever", "ashby", "comeet", "eightfold", "amazon", "deloitte")
 BROWSER_PROVIDERS = ("workday",)
 
@@ -111,7 +111,7 @@ def list_companies(db: Session = Depends(get_db)) -> list[dict[str, Any]]:
                 "id": source.id,
                 "provider": source.provider,
                 "board_token": source.board_token,
-                "browser": source.provider in BROWSER_PROVIDERS,
+                "browser": job_boards.is_browser_source(source.provider, source.board_token),
             }
         )
     for role in db.query(CompanyRole).filter(CompanyRole.gone_at.is_(None)):
@@ -167,10 +167,11 @@ def scan(payload: CompanyRequest, db: Session = Depends(get_db)) -> dict[str, An
         company_roles.scan_source(db, source)
         for source in sources
         if source.provider in SERVER_PROVIDERS
+        and not job_boards.is_browser_source(source.provider, source.board_token)
     ]
     return {
         "results": results,
-        "browser_source_ids": [s.id for s in sources if s.provider in BROWSER_PROVIDERS],
+        "browser_source_ids": [s.id for s in sources if job_boards.is_browser_source(s.provider, s.board_token)],
     }
 
 
@@ -184,8 +185,8 @@ def browser_plan(company: str = Query(min_length=1, max_length=512), db: Session
 def browser_results(payload: BrowserResult, db: Session = Depends(get_db)) -> dict:
     """Store what the extension read from one Workday board."""
     source = db.get(DiscoverySource, payload.source_id)
-    if source is None or source.provider != "workday":
-        raise HTTPException(status_code=404, detail="workday source not found")
+    if source is None or not job_boards.is_browser_source(source.provider, source.board_token):
+        raise HTTPException(status_code=404, detail="no source the browser reads has this id")
     return {
         "result": company_roles.record_browser_result(
             db,

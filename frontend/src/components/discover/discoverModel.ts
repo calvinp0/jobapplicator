@@ -100,9 +100,10 @@ export function sourceMeta(
 ): string {
   if (source.provider === "jsearch") {
     const { country, query } = jsearchParts(source.board_token);
+    if (query.startsWith("@")) return `JSearch search · jobs at ${query.slice(1)} in ${country} · one request each run`;
     return `JSearch search · “${query}” in ${country} · one request each run`;
   }
-  const base = `${providerLabel(source.provider)} · ${source.board_token}`;
+  const base = `${providerLabel(source.provider)} · ${source.board_token.replace(/@eu$/, "")}`;
   return source.api_token_masked ? `${base} · token ${source.api_token_masked}` : base;
 }
 
@@ -322,11 +323,15 @@ export function enabledSources(sources: DiscoverySource[]): DiscoverySource[] {
   return sources.filter((s) => s.enabled);
 }
 
+/** Read by the browser extension, because the site turns programs away. */
+export const readByBrowser = (source: DiscoverySource): boolean =>
+  source.browser ?? source.provider === "workday";
+
 /** How many switched-on sources a run reads, and by which route. */
 export interface RunScope {
   /** Company boards the backend reads itself. */
   boards: number;
-  /** Workday boards, read through the browser extension. */
+  /** Workday and Microsoft boards, read through the browser extension. */
   workday: number;
   /** JSearch searches, one request each (ADR-016). */
   searches: number;
@@ -334,17 +339,17 @@ export interface RunScope {
 
 export function runScope(sources: DiscoverySource[]): RunScope {
   const enabled = enabledSources(sources);
-  const workday = enabled.filter((s) => s.provider === "workday").length;
+  const workday = enabled.filter(readByBrowser).length;
   const searches = enabled.filter((s) => s.provider === "jsearch").length;
   return { boards: enabled.length - workday - searches, workday, searches };
 }
 
-/** "105 boards, 2 JSearch searches and 10 Workday boards", leaving out zeros. */
+/** "105 boards, 2 JSearch searches and 10 boards through the browser extension", leaving out zeros. */
 export function scopeText(scope: RunScope): string {
   const parts = [
     scope.boards ? plural(scope.boards, "company board") : "",
     scope.searches ? plural(scope.searches, "JSearch search", "JSearch searches") : "",
-    scope.workday ? `${plural(scope.workday, "Workday board")} through the browser extension` : "",
+    scope.workday ? `${plural(scope.workday, "board")} through the browser extension` : "",
   ].filter(Boolean);
   return parts.length <= 1
     ? (parts[0] ?? "")

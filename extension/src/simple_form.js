@@ -23,6 +23,7 @@ import {
   waitFor,
 } from "./workday_form.js";
 
+const LEVER_HOSTS = new Set(["jobs.lever.co", "jobs.eu.lever.co"]);
 const GREENHOUSE_HOSTS = new Set(["boards.greenhouse.io", "job-boards.greenhouse.io"]);
 const LEVER_ID = "[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}";
 
@@ -41,7 +42,7 @@ export function formPlatform(url) {
   if (GREENHOUSE_HOSTS.has(u.hostname)) {
     return /^\/[^/]+\/jobs\/\d+/.test(u.pathname) || u.pathname === "/embed/job_app" ? "greenhouse" : null;
   }
-  if (u.hostname === "jobs.lever.co") {
+  if (LEVER_HOSTS.has(u.hostname)) {
     return new RegExp(`^/[^/]+/${LEVER_ID}/apply/?$`, "i").test(u.pathname) ? "lever" : null;
   }
   return null;
@@ -50,7 +51,7 @@ export function formPlatform(url) {
 /** A Lever posting, which has its form on a second page at ``/apply``. */
 export function leverPostingUrl(url) {
   const u = parsed(url);
-  if (!u || u.hostname !== "jobs.lever.co") return null;
+  if (!u || !LEVER_HOSTS.has(u.hostname)) return null;
   const match = u.pathname.match(new RegExp(`^(/[^/]+/${LEVER_ID})(?:/apply)?/?$`, "i"));
   return match ? `${u.origin}${match[1]}` : null;
 }

@@ -357,7 +357,7 @@ export function WatchlistSection({
               address, for example https://boards.greenhouse.io/example-co.{" "}
               {"For Workday, paste any page of the employer's careers site (…myworkdayjobs.com/…); it is searched by your filter's places and keywords. "}
               {"For a Comeet company, open any job on the company's careers page; the address starts with comeet.com/jobs/… "}
-              {"For Amazon, paste an amazon.jobs search for one country, such as https://www.amazon.jobs/en/search?country=ISR. The Nefesh B'Nefesh job board is https://www.nbn.org.il/jobboard/, and Deloitte Israel is https://careers.deloitte.co.il/."}
+              {"For Amazon, paste an amazon.jobs search for one country, such as https://www.amazon.jobs/en/search?country=ISR. The Nefesh B'Nefesh job board is https://www.nbn.org.il/jobboard/, and Deloitte Israel is https://careers.deloitte.co.il/. Microsoft (https://apply.careers.microsoft.com/), Mobileye (https://careers.mobileye.com/) and Google (https://www.google.com/about/careers/) work too."}
             </p>
           </>
         )}

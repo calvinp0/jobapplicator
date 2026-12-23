@@ -127,7 +127,7 @@ def load_profile(path: Optional[Path] = None) -> dict[str, Any]:
 
 
 _GREENHOUSE_HOSTS = {"boards.greenhouse.io", "job-boards.greenhouse.io"}
-_LEVER_HOSTS = {"jobs.lever.co"}
+_LEVER_HOSTS = {"jobs.lever.co", "jobs.eu.lever.co"}
 _LEVER_ID_RE = re.compile(r"^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$", re.IGNORECASE)
 
 

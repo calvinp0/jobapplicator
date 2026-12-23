@@ -2,20 +2,16 @@
 // browser. Workday answers a program with a security check, so the backend
 // never asks it; the plan of what to read comes from the backend, the browser
 // reads it slowly, and the result goes back to be filtered and filed.
+// ``scanAll`` also reads the other careers sites that refuse the backend.
+import { eightfoldId, scanEightfold } from "./eightfold_scan.js";
+import { PAUSE_MS, readerFor, Stopped, titleExcluded } from "./scan_common.js";
 
-const PAUSE_MS = 1500;
+export { titleExcluded };
+
 const PAGE_SIZE = 20; // the most the site gives per request
 const MAX_LIST_REQUESTS = 30; // per company
 const MAX_DETAILS = 40; // descriptions read per company
 const MAX_DETAILS_LIMIT = 200; // the most a plan may ask for
-const STOP_AT = new Set([401, 403, 429, 503]);
-
-class Stopped extends Error {
-  constructor(status) {
-    super(`HTTP ${status}`);
-    this.status = status;
-  }
-}
 
 /** True for a site filter that is about where the job is. */
 export const isPlaceFilter = (name) => /location|country/i.test(String(name || ""));
@@ -54,22 +50,6 @@ export function locationFacet(facets, wanted) {
   return best ? { name: best[0], ids: best[1].map((h) => h[0]), labels: best[1].map((h) => h[1]) } : null;
 }
 
-/**
- * True when a title starts a word with one of ``words`` (lower case), as the
- * backend's title screen does: words of four letters or fewer match only
- * whole ("ic", not "icon").
- */
-export function titleExcluded(title, words) {
-  const text = String(title || "").toLowerCase();
-  return (Array.isArray(words) ? words : []).some((w) => {
-    const word = String(w || "").toLowerCase();
-    if (!word) return false;
-    const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const end = word.length <= 4 ? "(?![a-z0-9])" : "";
-    return new RegExp(`(?<![a-z0-9])${escaped}${end}`).test(text);
-  });
-}
-
 const reqId = (job) => (Array.isArray(job.bulletFields) && typeof job.bulletFields[0] === "string" ? job.bulletFields[0].trim() : "");
 
 /**
@@ -79,7 +59,6 @@ const reqId = (job) => (Array.isArray(job.bulletFields) && typeof job.bulletFiel
  * site's list items, each new one with its ``description``.
  */
 export async function scanSource(source, plan, { fetchImpl = fetch, sleep, pause = PAUSE_MS } = {}) {
-  const wait = sleep || ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
   const api = String(source.api_url || "");
   if (!/^https:\/\/[a-z0-9-]+\.wd\d+\.myworkdayjobs\.com\/wday\/cxs\//i.test(api)) {
     return { jobs: [], labels: [], stopped: 0 };
@@ -88,25 +67,7 @@ export async function scanSource(source, plan, { fetchImpl = fetch, sleep, pause
   const searches = (plan.keywords || []).map((k) => String(k).trim()).filter(Boolean);
   if (!searches.length) searches.push("");
   const known = new Set(plan.known_ids || []);
-  let requests = 0;
-
-  const ask = async (url, body) => {
-    if (requests) await wait(pause);
-    requests += 1;
-    const response = await fetchImpl(url, {
-      method: body ? "POST" : "GET",
-      headers: body ? { Accept: "application/json", "Content-Type": "application/json" } : { Accept: "application/json" },
-      body: body ? JSON.stringify(body) : undefined,
-      credentials: "include",
-    });
-    if (STOP_AT.has(response.status)) throw new Stopped(response.status);
-    if (!response.ok) return null;
-    try {
-      return await response.json();
-    } catch {
-      return null;
-    }
-  };
+  const ask = readerFor({ fetchImpl, sleep, pause });
   const page = (applied, text, offset) =>
     ask(`${api}/jobs`, { appliedFacets: applied, limit: PAGE_SIZE, offset, searchText: text });
 
@@ -182,11 +143,15 @@ function listItems(found) {
   }));
 }
 
+/** The scan for a source, by the kind of site the plan says it is. */
+export const scanAny = (source, plan, options) =>
+  source.kind === "eightfold" ? scanEightfold(source, plan, options) : scanSource(source, plan, options);
+
 /**
  * Read every source of the plan in turn and hand each result to ``report``.
  * Resolves to ``{sources, created, listed, stopped, errors}``.
  */
-export async function scanAll(plan, { report, scan = scanSource, sleep, pause = PAUSE_MS, fetchImpl } = {}) {
+export async function scanAll(plan, { report, scan = scanAny, sleep, pause = PAUSE_MS, fetchImpl } = {}) {
   const wait = sleep || ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
   const summary = { sources: 0, created: 0, listed: 0, stopped: [], errors: [] };
   const sources = Array.isArray(plan.sources) ? plan.sources : [];
@@ -207,7 +172,7 @@ export async function scanAll(plan, { report, scan = scanSource, sleep, pause = 
       const row = filed && filed.result;
       if (row && Number.isInteger(row.created)) summary.created += row.created;
       // New ones are known from here on, for a company listed twice.
-      for (const job of result.jobs) (plan.known_ids = plan.known_ids || []).push(reqId(job));
+      for (const job of result.jobs) (plan.known_ids = plan.known_ids || []).push(reqId(job) || eightfoldId(job));
     } catch (err) {
       summary.errors.push(`${source.company_name || source.id}: ${err && err.message ? err.message : err}`);
     }

@@ -229,18 +229,18 @@ async function runFill(all) {
   }
 }
 
-// New jobs at the Workday companies on the app's watchlist, read by this
+// New jobs at the Workday companies, and Microsoft, on the app's watchlist, read by this
 // browser for the same reason. Slow on purpose: a few minutes for ten companies.
 async function runWorkdayScan() {
   const button = $("scan-workday-btn");
   button.disabled = true;
-  setStatus("Reading each Workday company's careers site, slowly. Leave this open; it can take several minutes.", "ok");
+  setStatus("Reading each careers site, slowly. Leave this open; it can take several minutes.", "ok");
   try {
     const response = await browserApi.runtime.sendMessage({ type: "SCAN_WORKDAY_SOURCES" });
     if (!response || !response.ok) throw new Error((response && response.error) || "No response.");
     const { total, created, listed, stopped, errors } = response.data;
     if (!total) {
-      setStatus("The app's watchlist has no Workday companies. Add one on the Discover page.", "ok");
+      setStatus("The app's watchlist has no Workday or Microsoft boards. Add one on the Discover page.", "ok");
     } else {
       const parts = [`Read ${total} ${total === 1 ? "company" : "companies"}: ${listed} matching jobs listed, ${created} new in the app's Discover page.`];
       if (stopped.length) parts.push(`Turned away by: ${stopped.join(", ")}. Open one of their job pages, pass its check if shown, and try again later.`);

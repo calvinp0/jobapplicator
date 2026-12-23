@@ -759,7 +759,7 @@ def test_sources_endpoints_return_only_the_masked_token(discovery_client):
     assert rows["greenhouse"]["api_token_masked"] is None
     assert set(rows["greenhouse"]) == {
         "id", "provider", "board_token", "company_name", "enabled", "last_polled_at",
-        "last_error", "created_at", "updated_at", "api_token_masked",
+        "last_error", "created_at", "updated_at", "api_token_masked", "browser",
     }  # fmt: skip
     assert gh["api_token_masked"] is None
 

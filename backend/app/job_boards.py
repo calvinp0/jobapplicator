@@ -615,8 +615,20 @@ def _greenhouse_posting(job: dict, token: str) -> Optional[NormalizedPosting]:
     )
 
 
+# Lever keeps some employers on a European server (Mobileye). Their boards are
+# at jobs.eu.lever.co, and their ``board_token`` is the board's name with this
+# suffix. The posting ids do not carry it: they match the ones read from a page.
+LEVER_EU_SUFFIX = "@eu"
+
+
+def lever_api_host(eu: bool) -> str:
+    return "api.eu.lever.co" if eu else "api.lever.co"
+
+
 def _lever_url(token: str) -> str:
-    return f"https://api.lever.co/v0/postings/{_quote_token(token)}?mode=json"
+    eu = token.endswith(LEVER_EU_SUFFIX)
+    board = token.removesuffix(LEVER_EU_SUFFIX)
+    return f"https://{lever_api_host(eu)}/v0/postings/{_quote_token(board)}?mode=json"
 
 
 _LEVER_REMOTE = {"remote": True, "on-site": False, "hybrid": False}
@@ -653,7 +665,7 @@ def _lever_posting(job: dict, token: str) -> Optional[NormalizedPosting]:
     workplace = job.get("workplaceType")
     return _build(
         "lever",
-        token,
+        token.removesuffix(LEVER_EU_SUFFIX),
         _vendor_id(job.get("id")),
         job.get("text"),
         job.get("hostedUrl"),
@@ -1131,8 +1143,14 @@ def _fetch_workday(
 
 ERROR_NEEDS_BROWSER = "needs_browser"
 WORKDAY_NEEDS_BROWSER = (
-    "Workday turns programs away. Scan Workday companies from the browser "
-    "extension (its popup has the button)."
+    "Workday turns programs away. The browser extension reads it: use Find "
+    "new jobs, or the button in the extension's popup."
+)
+
+
+EIGHTFOLD_NEEDS_BROWSER = (
+    "This careers site turns programs away. The browser extension reads it "
+    "along with the Workday companies."
 )
 
 
@@ -1192,6 +1210,11 @@ EIGHTFOLD_SITES = {
     "apply.careers.microsoft.com": "microsoft.com",
     "jobs.nvidia.com": "nvidia.com",
 }
+
+
+# Sites that refuse this program (HTTP 429 to its first request), read by the
+# browser extension instead. Its manifest lists the same hosts.
+EIGHTFOLD_BROWSER_HOSTS = frozenset({"apply.careers.microsoft.com"})
 
 
 def normalize_eightfold_token(value: Any) -> str:
@@ -1329,6 +1352,62 @@ def _fetch_eightfold(
     result = _ok(list(found.values()))
     result.describe = describe
     return result
+
+
+def eightfold_postings_from_browser(token: str, jobs: Any) -> list[NormalizedPosting]:
+    """Postings a browser read from an Eightfold site, checked like our own."""
+    host, _, domain = normalize_eightfold_token(token).partition("/")
+    found: dict[str, NormalizedPosting] = {}
+    for job in jobs if isinstance(jobs, list) else []:
+        posting = _eightfold_posting(job, host, domain) if isinstance(job, dict) else None
+        if posting is None:
+            continue
+        description = job.get("description")
+        text = _html_or_plain(description, None) if isinstance(description, str) else ""
+        found.setdefault(posting.external_job_id, dataclasses.replace(posting, description_text=text))
+    return list(found.values())
+
+
+# ---- Sources the browser extension reads ----
+
+
+def is_browser_source(provider: str, board_token: str) -> bool:
+    """True for a site that turns programs away, so only a browser reads it."""
+    if provider == "workday":
+        return True
+    return provider == "eightfold" and board_token.partition("/")[0].lower() in EIGHTFOLD_BROWSER_HOSTS
+
+
+def browser_source_plan(provider: str, board_token: str) -> Optional[dict[str, str]]:
+    """How the extension reads this source, or ``None`` if it does not."""
+    if not is_browser_source(provider, board_token):
+        return None
+    try:
+        if provider == "workday":
+            site_url, api_url = workday_site(board_token)
+            return {"kind": "workday", "site_url": site_url, "api_url": api_url}
+        host, _, domain = normalize_eightfold_token(board_token).partition("/")
+    except ValueError:
+        return None
+    return {
+        "kind": "eightfold",
+        "site_url": f"https://{host}/careers",
+        "api_url": f"https://{host}/api/pcsx",
+        "domain": domain,
+    }
+
+
+def postings_from_browser(
+    provider: str,
+    board_token: str,
+    jobs: Any,
+    *,
+    locations: Optional[list[str]] = None,
+    labels: Optional[list[str]] = None,
+) -> list[NormalizedPosting]:
+    if provider == "eightfold":
+        return eightfold_postings_from_browser(board_token, jobs)
+    return workday_postings_from_browser(board_token, jobs, locations=locations, labels=labels)
 
 
 # provider -> (list URL builder, jobs extractor, per-job mapper)

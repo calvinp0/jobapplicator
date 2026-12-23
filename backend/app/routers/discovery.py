@@ -36,6 +36,7 @@ router = APIRouter(prefix="/discovery", tags=["discovery"])
 _BOARD_HOSTS = {
     "boards.greenhouse.io": "greenhouse",
     "jobs.lever.co": "lever",
+    "jobs.eu.lever.co": "lever",
     "jobs.ashbyhq.com": "ashby",
 }
 
@@ -50,8 +51,10 @@ _UNSUPPORTED_URL_MESSAGE = (
     "(https://<tenant>.<wdN>.myworkdayjobs.com/<site>); also the careers sites "
     "apply.careers.microsoft.com and jobs.nvidia.com, amazon.jobs searches "
     "(https://www.amazon.jobs/en/search?country=ISR), the Nefesh B'Nefesh "
-    "job board (https://www.nbn.org.il/jobboard/) and Deloitte Israel's careers "
-    "site (https://careers.deloitte.co.il/)"
+    "job board (https://www.nbn.org.il/jobboard/), Deloitte Israel's careers "
+    "site (https://careers.deloitte.co.il/), Mobileye's "
+    "(https://careers.mobileye.com/) and Google's "
+    "(https://www.google.com/about/careers/, searched through JSearch)"
 )
 
 # Hosts of Comeet's hosted pages. A bare comeet.com is read as www.comeet.com.
@@ -62,6 +65,21 @@ _COMEET_URL_MESSAGE = (
     "for example https://www.comeet.com/jobs/example-corp/E6.001"
 )
 _COMEET_BY_HAND = "Enter the company uid and token by hand."
+
+
+# Employers whose own careers address fronts a board on a supported system.
+_CAREERS_FRONTS = {"careers.mobileye.com": ("lever", "mobileye" + job_boards.LEVER_EU_SUFFIX)}
+_CAREERS_NAMES = {"mobileye" + job_boards.LEVER_EU_SUFFIX: "Mobileye"}
+
+# Google has no job feed and draws its list with a script, so it is searched
+# through JSearch (ADR-016), in Israel.
+GOOGLE_SEARCH = "il:@Google"
+
+
+def _is_google_careers(host: str, path: str) -> bool:
+    if host == "careers.google.com":
+        return True
+    return host in ("www.google.com", "google.com") and path.startswith("/about/careers")
 
 
 def parse_board_url(url: str) -> tuple[str, str]:
@@ -109,6 +127,10 @@ def parse_board_url(url: str) -> tuple[str, str]:
         return "eightfold", job_boards.normalize_eightfold_token(
             f"{host}/{job_boards.EIGHTFOLD_SITES[host]}"
         )
+    if parts.scheme.lower() == "https" and host in _CAREERS_FRONTS:
+        return _CAREERS_FRONTS[host]
+    if parts.scheme.lower() == "https" and _is_google_careers(host, parts.path):
+        return "jsearch", jsearch.normalize_token(GOOGLE_SEARCH)
     provider = _BOARD_HOSTS.get(host)
     if parts.scheme.lower() not in ("http", "https") or provider is None:
         raise ValueError(_UNSUPPORTED_URL_MESSAGE)
@@ -119,6 +141,8 @@ def parse_board_url(url: str) -> tuple[str, str]:
             "Board URL has no board token after the host; supported providers: "
             "greenhouse, lever, ashby"
         )
+    if host == "jobs.eu.lever.co":
+        token += job_boards.LEVER_EU_SUFFIX
     return provider, token
 
 
@@ -300,6 +324,12 @@ def create_source(
                 company_name = company_name or job_boards.WPJM_NAMES.get(board_token, board_token)
             elif provider == "deloitte":
                 company_name = company_name or job_boards.DELOITTE_NAME
+            elif provider == "jsearch":
+                company_name = company_name or jsearch.company_of(board_token) or board_token
+            elif provider == "lever":
+                company_name = company_name or _CAREERS_NAMES.get(board_token) or board_token.removesuffix(
+                    job_boards.LEVER_EU_SUFFIX
+                )
             company_name = company_name or board_token
     else:
         provider = payload.provider
@@ -317,7 +347,7 @@ def create_source(
                 board_token = jsearch.normalize_token(board_token)
             except ValueError as exc:
                 raise _unprocessable(str(exc)) from exc
-            company_name = company_name or board_token.partition(":")[2]
+            company_name = company_name or jsearch.company_of(board_token) or board_token.partition(":")[2]
         elif provider == "comeet":
             # Checked here, not in the schema, so a rejected token is not echoed.
             try:
@@ -404,10 +434,10 @@ def delete_source(source_id: str, db: Session = Depends(get_db)) -> Response:
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-# ---- Workday, read by the browser extension ----
+# ---- Workday and Microsoft, read by the browser extension ----
 #
-# Workday answers the backend with a security check, so the extension reads
-# those sites from the user's own browser and hands the result over here.
+# These sites turn the backend away, so the extension reads them from the
+# user's own browser and hands the result over here.
 
 BROWSER_SCAN_MAX_JOBS = 200
 BROWSER_SCAN_MAX_DESCRIPTION = 200_000
@@ -423,7 +453,8 @@ class BrowserScanResult(BaseModel):
 
 @router.get("/browser-scan/plan")
 def browser_scan_plan(db: Session = Depends(get_db)) -> dict:
-    """What the extension should read: the enabled Workday sources and the filter.
+    """What the extension should read: the enabled sources only a browser can
+    read, and the filter.
 
     ``known_ids`` are postings the app already holds, so the browser does not
     read their descriptions again.
@@ -433,27 +464,18 @@ def browser_scan_plan(db: Session = Depends(get_db)) -> dict:
         row[0]
         for model in (Job, JobCapture)
         for row in db.query(model.external_job_id)
-        .filter(model.source_platform == "workday", model.external_job_id.isnot(None))
+        .filter(model.source_platform.in_(("workday", "eightfold")), model.external_job_id.isnot(None))
         .all()
     }
     sources = []
     for source in (
         db.query(DiscoverySource)
-        .filter(DiscoverySource.provider == "workday", DiscoverySource.enabled.is_(True))
+        .filter(DiscoverySource.enabled.is_(True))
         .order_by(DiscoverySource.created_at)
     ):
-        try:
-            site_url, api_url = job_boards.workday_site(source.board_token)
-        except ValueError:
-            continue
-        sources.append(
-            {
-                "id": source.id,
-                "company_name": source.company_name,
-                "site_url": site_url,
-                "api_url": api_url,
-            }
-        )
+        how = job_boards.browser_source_plan(source.provider, source.board_token)
+        if how is not None:
+            sources.append({"id": source.id, "company_name": source.company_name, **how})
     return {
         "locations": list(filters.locations),
         "keywords": list(filters.include_keywords),
@@ -465,14 +487,14 @@ def browser_scan_plan(db: Session = Depends(get_db)) -> dict:
 
 @router.post("/browser-scan/results")
 def browser_scan_results(payload: BrowserScanResult, db: Session = Depends(get_db)) -> dict:
-    """File what the extension read for one Workday source.
+    """File what the extension read for one source.
 
     The postings go through the same filter, duplicate check and limit as a
     scan the backend made itself; they arrive as pending captures.
     """
     source = db.get(DiscoverySource, payload.source_id)
-    if source is None or source.provider != "workday":
-        raise HTTPException(status_code=404, detail="workday source not found")
+    if source is None or not job_boards.is_browser_source(source.provider, source.board_token):
+        raise HTTPException(status_code=404, detail="no source the browser reads has this id")
     filters = get_discovery_filters()
     jobs = [
         {**job, "description": str(job.get("description") or "")[:BROWSER_SCAN_MAX_DESCRIPTION]}
@@ -490,8 +512,8 @@ def browser_scan_results(payload: BrowserScanResult, db: Session = Depends(get_d
             )
         return job_boards.BoardFetchResult(
             ok=True,
-            postings=job_boards.workday_postings_from_browser(
-                board_token, jobs, locations=list(filters.locations), labels=payload.labels
+            postings=job_boards.postings_from_browser(
+                provider, board_token, jobs, locations=list(filters.locations), labels=payload.labels
             ),
             error=None,
             error_kind=None,

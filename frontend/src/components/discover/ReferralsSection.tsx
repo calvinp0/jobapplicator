@@ -127,17 +127,17 @@ export function ReferralsSection() {
       const listed = result.results.reduce((n, r) => n + (r.listed ?? 0), 0);
       if (result.results.length) lines.push(`${plural(listed, "role")} listed in your places.`);
       if (result.browser_source_ids.length) {
-        setStatus(`Reading ${selected.company}'s Workday site through the browser extension. This takes a few minutes…`);
+        setStatus(`Reading ${selected.company}'s careers site through the browser extension. This takes a few minutes…`);
         try {
           const read = await scanCompanyWorkday(selected.key);
-          lines.push(`Workday: ${plural(read.listed, "role")} listed.`);
-          if (read.stopped.length) lines.push("Workday turned the browser away part way; try again later.");
-          for (const e of read.errors) lines.push(`Workday: ${e}`);
+          lines.push(`Through your browser: ${plural(read.listed, "role")} listed.`);
+          if (read.stopped.length) lines.push("The site turned the browser away part way; try again later.");
+          for (const e of read.errors) lines.push(e);
         } catch (err: unknown) {
           lines.push(
             err instanceof ExtensionMissing
-              ? "Workday was not read: the browser extension did not answer. Install or reload it, then scan again."
-              : `Workday was not read: ${err instanceof Error ? err.message : String(err)}`,
+              ? "The careers site was not read: the browser extension did not answer. Install or reload it, then scan again."
+              : `The careers site was not read: ${err instanceof Error ? err.message : String(err)}`,
           );
         }
       }

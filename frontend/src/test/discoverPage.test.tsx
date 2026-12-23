@@ -2041,7 +2041,7 @@ describe("boards only the browser can read, and the cap", () => {
     setup({ sources: [greenhouse, workday] });
     await ready();
     expect(
-      within(runRegion()).getByText(/reads everything you have switched on: 1 company board and 1 workday board through the browser extension/i),
+      within(runRegion()).getByText(/reads everything you have switched on: 1 company board and 1 board through the browser extension/i),
     ).toBeInTheDocument();
   });
 
@@ -2053,7 +2053,7 @@ describe("boards only the browser can read, and the cap", () => {
     await user.click(within(runRegion()).getByRole("button", { name: "Find new jobs" }));
     expect(
       await within(runRegion()).findByText(
-        "Found 3 new jobs from 1 board. 4 more matching jobs wait for the next run, which takes turns across boards. The browser extension read 1 Workday board and found 2 new jobs.",
+        "Found 3 new jobs from 1 board. 4 more matching jobs wait for the next run, which takes turns across boards. The browser extension read 1 board and found 2 new jobs.",
       ),
     ).toBeInTheDocument();
     expect(asked).toEqual(["PING", "SCAN_WORKDAY_SOURCES"]);
@@ -2068,7 +2068,7 @@ describe("boards only the browser can read, and the cap", () => {
     await ready();
     await user.click(within(runRegion()).getByRole("button", { name: "Find new jobs" }));
     expect(
-      await within(runRegion()).findByText(/1 Workday board was not read: Workday answers only your browser\. Install or reload the browser extension/, undefined, { timeout: 3000 }),
+      await within(runRegion()).findByText(/1 board was not read: Workday and Microsoft answer only your browser\. Install or reload the browser extension/, undefined, { timeout: 3000 }),
     ).toBeInTheDocument();
   });
 });

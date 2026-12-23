@@ -8,7 +8,7 @@ only the rest are read in full and scored. A role a later full scan no
 longer finds is marked gone.
 
 Boards the backend may read (Eightfold, Amazon, Greenhouse, ...) are scanned
-here; a Workday board is read by the browser extension, which asks for
+here; a Workday board, or Microsoft's site, is read by the browser extension, which asks for
 :func:`browser_plan` and sends back what it read to
 :func:`record_browser_result`.
 """
@@ -269,16 +269,14 @@ def browser_plan(db: Session, key: str) -> dict[str, Any]:
     sources = []
     for source in (
         db.query(DiscoverySource)
-        .filter(DiscoverySource.provider == "workday", DiscoverySource.enabled.is_(True))
+        .filter(DiscoverySource.enabled.is_(True))
         .order_by(DiscoverySource.created_at)
     ):
         if company_key(source.company_name) != key:
             continue
-        try:
-            site_url, api_url = job_boards.workday_site(source.board_token)
-        except ValueError:
-            continue
-        sources.append({"id": source.id, "company_name": source.company_name, "site_url": site_url, "api_url": api_url})
+        how = job_boards.browser_source_plan(source.provider, source.board_token)
+        if how is not None:
+            sources.append({"id": source.id, "company_name": source.company_name, **how})
     known = [
         role.external_job_id
         for role in db.query(CompanyRole).filter(CompanyRole.company_key == key)
@@ -312,11 +310,11 @@ def record_browser_result(
     """
     filters = get_discovery_filters()
     places = list(filters.locations)
-    detailed = job_boards.workday_postings_from_browser(
-        source.board_token, jobs, locations=places, labels=labels
+    detailed = job_boards.postings_from_browser(
+        source.provider, source.board_token, jobs, locations=places, labels=labels
     )
-    everyone = job_boards.workday_postings_from_browser(
-        source.board_token, listed, locations=places, labels=labels
+    everyone = job_boards.postings_from_browser(
+        source.provider, source.board_token, listed, locations=places, labels=labels
     )
     by_id = {p.external_job_id: p for p in everyone}
     for posting in detailed:

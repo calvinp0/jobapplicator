@@ -17,7 +17,7 @@ import urllib.request
 from typing import Any, Optional
 from urllib.parse import quote, urlsplit
 
-from .job_boards import USER_AGENT, _default_opener
+from .job_boards import USER_AGENT, _default_opener, lever_api_host
 
 OPEN = "open"
 CLOSED = "closed"
@@ -49,7 +49,7 @@ def _workday_api(url: str) -> Optional[str]:
     return f"https://{host}/wday/cxs/{quote(tenant, safe='')}/{quote(segments[0], safe='')}/job/{path}"
 
 
-def _board_api(platform: str, external_job_id: Optional[str]) -> Optional[str]:
+def _board_api(platform: str, external_job_id: Optional[str], url: str = "") -> Optional[str]:
     board, _, posting = (external_job_id or "").partition(":")
     if not board or not posting:
         return None
@@ -57,14 +57,15 @@ def _board_api(platform: str, external_job_id: Optional[str]) -> Optional[str]:
     if platform == "greenhouse":
         return f"https://boards-api.greenhouse.io/v1/boards/{board}/jobs/{posting}"
     if platform == "lever":
-        return f"https://api.lever.co/v0/postings/{board}/{posting}"
+        host = lever_api_host((urlsplit(url).hostname or "").lower() == "jobs.eu.lever.co")
+        return f"https://{host}/v0/postings/{board}/{posting}"
     return None
 
 
 def api_url(url: Optional[str], external_job_id: Optional[str], platform: Optional[str]) -> Optional[str]:
     """The address that answers for this one posting, or ``None`` if not known."""
     if platform in ("greenhouse", "lever"):
-        return _board_api(platform, external_job_id)
+        return _board_api(platform, external_job_id, url or "")
     return _workday_api(url or "")
 
 

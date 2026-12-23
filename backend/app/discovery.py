@@ -350,11 +350,19 @@ def _fetch_source(
         # A Comeet request URL carries the token, and an error text may quote it.
         return job_boards.redact_comeet_text(text, source.api_token) if comeet else text
 
-    if source.provider == "workday" and fetch is job_boards.fetch_postings:
-        # Workday answers a program with a security check. Its sites are read
+    if (
+        job_boards.is_browser_source(source.provider, source.board_token)
+        and fetch is job_boards.fetch_postings
+    ):
+        # Workday and Microsoft turn a program away. Their sites are read
         # by the browser extension (``/discovery/browser-scan``), so the
         # backend sends nothing and says where to go.
-        return [], job_boards.ERROR_NEEDS_BROWSER, job_boards.WORKDAY_NEEDS_BROWSER, None
+        why = (
+            job_boards.WORKDAY_NEEDS_BROWSER
+            if source.provider == "workday"
+            else job_boards.EIGHTFOLD_NEEDS_BROWSER
+        )
+        return [], job_boards.ERROR_NEEDS_BROWSER, why, None
     if source.provider == "jsearch" and not jsearch_key:
         # Nothing is sent without the operator's key.
         return [], jsearch.ERROR_NEEDS_KEY, "No JSearch API key: add yours in Settings.", None

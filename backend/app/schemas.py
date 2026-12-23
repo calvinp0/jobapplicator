@@ -11,6 +11,7 @@ from pydantic import (
     Field,
     StringConstraints,
     Tag,
+    computed_field,
     field_validator,
     model_validator,
 )
@@ -26,6 +27,7 @@ from .models import (
     FIT_VERDICTS,
     REVISION_FEEDBACK_STATUSES,
 )
+from .job_boards import is_browser_source
 from .url_canonicalizer import canonicalize_job_url
 
 
@@ -829,6 +831,12 @@ class DiscoverySourceRead(_ORMModel):
     updated_at: datetime
     # Comeet only: the last four characters of the company token, never all of it.
     api_token_masked: Optional[str] = None
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def browser(self) -> bool:
+        """Read by the browser extension, because the site turns programs away."""
+        return is_browser_source(self.provider, self.board_token)
 
     @field_validator("last_polled_at", "created_at", "updated_at")
     @classmethod

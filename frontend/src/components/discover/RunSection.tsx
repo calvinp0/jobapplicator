@@ -17,15 +17,14 @@ import {
   plural,
   resultSourceMeta,
   runScope,
+  readByBrowser,
   scopeText,
 } from "./discoverModel";
 import type { DiscoveryAction, DiscoveryActionError, RunScope } from "./discoverModel";
 
-const isWorkday = (source: DiscoverySource) => source.provider === "workday";
-
 function workdaySentence(result: WorkdayScanResult): string {
   const parts = [
-    `The browser extension read ${plural(result.total, "Workday board")} and found ${plural(result.created, "new job")}.`,
+    `The browser extension read ${plural(result.total, "board")} and found ${plural(result.created, "new job")}.`,
   ];
   if (result.stopped.length) {
     parts.push(`Turned away by ${result.stopped.join(", ")}: try again later.`);
@@ -76,7 +75,7 @@ export function useDiscoveryRun(
 
   const enabled = sources ? enabledSources(sources) : [];
   const enabledCount = enabled.length;
-  const workdayCount = enabled.filter(isWorkday).length;
+  const workdayCount = enabled.filter(readByBrowser).length;
   const scope = runScope(sources ?? []);
   const unavailableReason =
     sources === null
@@ -142,19 +141,19 @@ export function useDiscoveryRun(
         if (!(await extensionIsThere())) {
           return boardRunSummary(
             result,
-            `${plural(workday, "Workday board was", "Workday boards were")} not read: Workday answers only your browser. Install or reload the browser extension, and this button reads them too.`,
+            `${plural(workday, "board was", "boards were")} not read: Workday and Microsoft answer only your browser. Install or reload the browser extension, and this button reads them too.`,
           );
         }
         if (mounted.current) {
           setStatus(
-            `${boardRunSummary(result, null)} Now reading ${plural(workday, "Workday board")} through the browser extension. This takes a few minutes.`,
+            `${boardRunSummary(result, null)} Now reading ${plural(workday, "board")} through the browser extension. This takes a few minutes.`,
           );
         }
         try {
           return boardRunSummary(result, workdaySentence(await scanWorkdayBoards()));
         } catch (err: unknown) {
           const why = err instanceof Error ? err.message : String(err);
-          return boardRunSummary(result, `The extension could not read the Workday boards: ${why}`);
+          return boardRunSummary(result, `The extension could not read its boards: ${why}`);
         }
       },
       "The run stopped early. Some boards may not have been checked. Try again in a moment.",

@@ -7,6 +7,9 @@ whose ``board_token`` is ``<country>:<query>``, for example
 ``x-api-key`` header. JSearch collects its listings from Google for Jobs; the
 app sends nothing to LinkedIn or the other sites, and never fetches a
 posting's link.
+
+A query that starts with ``@`` is a company search: ``il:@Google`` keeps only
+the postings Google itself is the employer of.
 """
 
 from __future__ import annotations
@@ -51,6 +54,10 @@ def normalize_token(value: Any) -> str:
     query = _SPACES.sub(" ", query).strip()
     if not sep or not _COUNTRY.match(country):
         raise ValueError("A JSearch search needs a two-letter country code, for example il or us.")
+    if query.startswith("@"):
+        query = "@" + query[1:].strip()
+        if len(query) < 3:
+            raise ValueError("Name the company after the @, for example il:@Google.")
     if len(query) < 2 or len(query) > MAX_QUERY_LENGTH:
         raise ValueError(f"A JSearch query must be 2 to {MAX_QUERY_LENGTH} characters long.")
     return f"{country}:{query}"
@@ -59,6 +66,18 @@ def normalize_token(value: Any) -> str:
 def split_token(token: str) -> tuple[str, str]:
     country, _, query = normalize_token(token).partition(":")
     return country, query
+
+
+def company_of(token: str) -> Optional[str]:
+    """The employer of a company search (``il:@Google``), or ``None``."""
+    query = token.partition(":")[2].strip()
+    return (query[1:].strip() or None) if query.startswith("@") else None
+
+
+def _from_company(posting: NormalizedPosting, company: str) -> bool:
+    """The employer's name holds the company's as whole words ("Google Israel")."""
+    pattern = rf"(?<!\w){re.escape(company)}(?!\w)"
+    return re.search(pattern, posting.company_name or "", re.IGNORECASE) is not None
 
 
 def date_posted_since(last_checked: Optional[datetime], now: datetime) -> str:
@@ -82,6 +101,9 @@ def date_posted_since(last_checked: Optional[datetime], now: datetime) -> str:
 
 def search_url(token: str, date_posted: str) -> str:
     country, query = split_token(token)
+    company = company_of(token)
+    if company:
+        query = f"jobs at {company}"
     params = {
         "query": query,
         "country": country,
@@ -212,4 +234,9 @@ def fetch(
     jobs = _jobs(payload)
     if jobs is None:
         return job_boards._fail(ERROR_BAD_PAYLOAD, "unexpected JSearch response shape")
-    return job_boards._ok(job_boards._collect(jobs, to_posting))
+    postings = job_boards._collect(jobs, to_posting)
+    company = company_of(token)
+    if company:
+        # The search also finds other employers' jobs that mention the name.
+        postings = [p for p in postings if _from_company(p, company)]
+    return job_boards._ok(postings)

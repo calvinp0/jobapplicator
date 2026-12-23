@@ -1197,6 +1197,8 @@ export interface DiscoverySource {
   // Comeet only: the last four characters of the company token behind an
   // ellipsis. The full token is never returned. Null for the other providers.
   api_token_masked: string | null;
+  /** Read by the browser extension, because the site turns programs away. */
+  browser?: boolean;
 }
 
 // A board address of any provider. A Comeet URL makes the backend look the

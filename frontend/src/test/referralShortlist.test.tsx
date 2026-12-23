@@ -223,7 +223,7 @@ describe("ReferralsSection", () => {
 
     expect(api.scanCompany).toHaveBeenCalledWith("nvidia");
     expect(bridge.scanCompanyWorkday).toHaveBeenCalledWith("nvidia");
-    expect(await screen.findByText(/36 roles listed in your places\. Workday: 41 roles listed\./)).toBeInTheDocument();
+    expect(await screen.findByText(/36 roles listed in your places\. Through your browser: 41 roles listed\./)).toBeInTheDocument();
   });
 
   it("queues the kept roles for scoring and shows progress", async () => {
