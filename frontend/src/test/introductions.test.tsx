@@ -80,6 +80,8 @@ describe("introduction model", () => {
   it("groups by person, and suggests a reminder after a week", () => {
     const groups = connectors([ask({ connector_name: "Al" }), ask(), ask({ connector_name: "sam friend", company: "Globex", status: "asked" })]);
     expect(groups.map((g) => [g.name, g.companies.length, g.toAsk.length])).toEqual([["Sam Friend", 2, 1], ["Al", 1, 1]]);
+    const many = connectors([ask({ employee_name: "", company: "Globex" }), ...Array.from({ length: 6 }, () => ask())])[0];
+    expect([many.toAsk.length, many.waiting, many.toAsk.every((r) => r.employee_name)]).toEqual([5, 2, true]);
     const now = Date.parse("2026-12-31T09:00:00Z");
     expect(needsNudge(ask({ status: "asked" }), now)).toBe(true);
     expect(needsNudge(ask(), now)).toBe(false);
@@ -138,20 +140,24 @@ describe("introductions on a job", () => {
 });
 
 describe("the Introductions tab", () => {
-  it("adds one person for several companies and marks them all as asked", async () => {
-    const rows = [ask({ employee_name: "", company: "Acme" }), ask({ employee_name: "", company: "Globex" })];
+  it("adds people by name for one connection and marks them all as asked", async () => {
+    const rows = [ask(), ask({ employee_name: "Lee Else", company: "Globex" })];
     api.listIntroductions.mockResolvedValueOnce([]).mockResolvedValue(rows);
     const user = userEvent.setup();
     const writeText = clipboard();
     show(<IntroductionsSection />);
     expect(await screen.findByText("Nobody to ask yet")).toBeInTheDocument();
     await user.type(screen.getByLabelText("Who to ask"), "Sam Friend");
-    await user.type(screen.getByLabelText(/About these companies/), "Acme, Globex, Acme");
+    await user.type(screen.getByLabelText("Person they may know"), "Dana Example");
+    await user.type(screen.getByLabelText("Company"), "Acme");
     await user.click(screen.getByRole("button", { name: "Add" }));
-    expect(api.createIntroduction.mock.calls.map(([b]) => b.company)).toEqual(["Acme", "Globex"]);
+    expect(api.createIntroduction).toHaveBeenCalledWith({
+      connector_name: "Sam Friend", employee_name: "Dana Example", employee_position: "", company: "Acme",
+    });
+    expect(screen.getByLabelText("Who to ask")).toHaveValue("Sam Friend");
     const person = await screen.findByRole("region", { name: "Sam Friend" });
     await user.click(within(person).getByRole("button", { name: "Copy message to Sam Friend" }));
-    expect(writeText.mock.calls[0][0]).toContain("Acme and Globex");
+    expect(writeText.mock.calls[0][0]).toContain("Dana Example at Acme and Lee Else at Globex");
     await user.click(within(person).getByRole("button", { name: "Mark Sam Friend as asked" }));
     await waitFor(() => expect(api.updateIntroduction).toHaveBeenCalledTimes(2));
   });

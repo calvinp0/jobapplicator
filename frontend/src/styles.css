@@ -7816,10 +7816,6 @@ h3 .status-badge {
   margin: 0;
 }
 
-.intro-form .intro-wide {
-  flex-basis: 280px;
-}
-
 .intro-form input {
   width: 100%;
 }

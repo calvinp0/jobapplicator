@@ -23,7 +23,9 @@ export function IntroductionsSection() {
   const [contacts, setContacts] = useState<ContactsState | null>(null);
   const [rows, setRows] = useState<Introduction[] | null>(null);
   const [name, setName] = useState("");
-  const [companies, setCompanies] = useState("");
+  const [employee, setEmployee] = useState("");
+  const [position, setPosition] = useState("");
+  const [company, setCompany] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState("");
@@ -74,15 +76,16 @@ export function IntroductionsSection() {
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    const wanted = [...new Set(companies.split(/[,\n]/).map((c) => c.trim()).filter(Boolean))];
-    if (busy || !name.trim() || !wanted.length) return;
+    if (busy || !name.trim() || !employee.trim() || !company.trim()) return;
     const saved = await act(async () => {
-      for (const company of wanted) await createIntroduction({ connector_name: name, company });
-      return `Saved ${name.trim()}.`;
+      await createIntroduction({ connector_name: name, employee_name: employee, employee_position: position, company });
+      return `Saved ${employee.trim()}.`;
     });
     if (saved) {
-      setName("");
-      setCompanies("");
+      // The name of who to ask stays: the next person is often for them too.
+      setEmployee("");
+      setPosition("");
+      setCompany("");
     }
   }
 
@@ -141,6 +144,11 @@ export function IntroductionsSection() {
                 </div>
               ) : null}
             </header>
+            {person.waiting ? (
+              <p className="intro-help">
+                The message covers {person.toAsk.length} of them. The other {person.waiting} can wait for the next one.
+              </p>
+            ) : null}
             <ul className="intro-list">
               {person.rows.map((row) => (
                 <IntroductionRow
@@ -159,9 +167,17 @@ export function IntroductionsSection() {
             <span>Who to ask</span>
             <input value={name} maxLength={256} required autoComplete="off" onChange={(e) => setName(e.target.value)} />
           </label>
-          <label className="field intro-wide">
-            <span>About these companies, separated by commas</span>
-            <input value={companies} required autoComplete="off" onChange={(e) => setCompanies(e.target.value)} />
+          <label className="field">
+            <span>Person they may know</span>
+            <input value={employee} maxLength={256} required autoComplete="off" onChange={(e) => setEmployee(e.target.value)} />
+          </label>
+          <label className="field">
+            <span>Company</span>
+            <input value={company} maxLength={512} required autoComplete="off" onChange={(e) => setCompany(e.target.value)} />
+          </label>
+          <label className="field">
+            <span>Their job (optional)</span>
+            <input value={position} maxLength={512} autoComplete="off" onChange={(e) => setPosition(e.target.value)} />
           </label>
           <Button type="submit" size="sm" disabled={busy}>
             Add

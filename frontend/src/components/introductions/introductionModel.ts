@@ -7,6 +7,9 @@ export const STATUS_OPTIONS: { value: IntroductionStatus; label: string }[] = [
   { value: "no", label: "No luck" },
 ];
 
+/** The most people to ask one connection about in one message. */
+export const ASK_AT_ONCE = 5;
+
 /** After this many days without an answer, a reminder is fair. */
 export const NUDGE_AFTER_DAYS = 7;
 
@@ -86,7 +89,10 @@ export interface Connector {
   rows: Introduction[];
   /** Companies this person can help with, "No luck" ones left out. */
   companies: string[];
+  /** What the next message covers: named people first, a few at a time. */
   toAsk: Introduction[];
+  /** How many more wait for a later message. */
+  waiting: number;
 }
 
 /** Your asks grouped by the person you write to, most companies first. */
@@ -97,11 +103,16 @@ export function connectors(rows: Introduction[]): Connector[] {
     people.set(key, [...(people.get(key) ?? []), row]);
   }
   return [...people.values()]
-    .map((mine) => ({
-      name: mine[0].connector_name,
-      rows: mine,
-      companies: [...new Set(mine.filter((r) => r.status !== "no").map((r) => r.company))],
-      toAsk: mine.filter((r) => r.status === "to_ask"),
-    }))
+    .map((mine) => {
+      const open = mine.filter((r) => r.status === "to_ask");
+      const byName = [...open.filter((r) => r.employee_name), ...open.filter((r) => !r.employee_name)];
+      return {
+        name: mine[0].connector_name,
+        rows: mine,
+        companies: [...new Set(mine.filter((r) => r.status !== "no").map((r) => r.company))],
+        toAsk: byName.slice(0, ASK_AT_ONCE),
+        waiting: Math.max(0, byName.length - ASK_AT_ONCE),
+      };
+    })
     .sort((a, b) => b.companies.length - a.companies.length || a.name.localeCompare(b.name));
 }
