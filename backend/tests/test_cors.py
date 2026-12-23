@@ -53,3 +53,12 @@ def test_cors_allows_chrome_extension_origin(client):
     )
     assert response.status_code == 200
     assert response.headers.get("access-control-allow-origin") == chrome_origin
+
+
+def test_the_site_can_read_the_id_of_slow_work(client):
+    """On its own port the site saw "202" but not the id, and took the "still
+    working" answer for the result."""
+    response = client.get("/health", headers={"Origin": "http://localhost:5173"})
+    exposed = response.headers["access-control-expose-headers"].lower().split(", ")
+    assert "x-background-request" in exposed
+    assert "content-disposition" in exposed

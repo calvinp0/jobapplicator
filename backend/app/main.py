@@ -10,7 +10,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from . import run_background
-from .background_requests import BackgroundRequests
+from .background_requests import ID_HEADER, BackgroundRequests
 from .db import Base, engine, ensure_runtime_columns, get_db
 from .models import ClaudeRun
 from .routers import (
@@ -360,9 +360,10 @@ def create_app() -> FastAPI:
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
-        # A download's file name travels in this header; a page on another
-        # origin (the frontend) may read it only when it is exposed.
-        expose_headers=["Content-Disposition"],
+        # A page on another origin (the frontend, on its own port) can read
+        # only the headers named here: a download's file name, and the id
+        # with which to ask for the result of slow work.
+        expose_headers=["Content-Disposition", ID_HEADER.decode()],
     )
 
     Base.metadata.create_all(bind=engine)
