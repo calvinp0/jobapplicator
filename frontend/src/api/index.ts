@@ -71,7 +71,9 @@ import type {
   GmailOAuthSettingsUpdate,
   Job,
   JobCapture,
+  CaptureResult,
   JobCaptureConfirm,
+  ManualJob,
   JobFit,
   JobFitMeta,
   LlmProvider,
@@ -238,6 +240,18 @@ export function listCaptures(): Promise<JobCapture[]> {
 
 export function getCapture(captureId: string): Promise<JobCapture> {
   return apiRequest(`/captures/${captureId}`);
+}
+
+/**
+ * File a posting typed in by hand. With a title, company and description it
+ * becomes a job at once (``job_id``), or finds the one already there.
+ */
+export function captureJobByHand(job: ManualJob): Promise<CaptureResult> {
+  return apiRequest("/captures", {
+    method: "POST",
+    // An empty platform is filled in from the link by the server.
+    body: { ...job, source_platform: "", capture_method: "manual_entry" },
+  });
 }
 
 export function confirmCapture(

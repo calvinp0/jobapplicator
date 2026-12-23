@@ -252,7 +252,7 @@ describe("DashboardActiveJobs rendering", () => {
     const region = screen.getByRole("status");
     expect(
       within(region).getByRole("link", { name: /add job/i }),
-    ).toHaveAttribute("href", "/jobs");
+    ).toHaveAttribute("href", "/jobs?add=1");
     expect(
       within(region).getByRole("link", { name: /open captures/i }),
     ).toHaveAttribute("href", "/captures");

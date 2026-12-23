@@ -1,3 +1,5 @@
 node_modules/
 dist/
 *.log
+# The address and key of a public app (make extension-connect)
+local.json

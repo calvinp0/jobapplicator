@@ -1,5 +1,5 @@
 SHELL := /bin/bash
-.PHONY: dev live api web demo build serve
+.PHONY: dev live api web demo build serve extension extension-connect
 
 dev:
 	./scripts/dev.sh
@@ -28,3 +28,11 @@ demo: export JOBAPPLY_FRESH_DATA := 1
 demo:
 	. scripts/data_root.sh && python scripts/seed_demo_data.py
 	./scripts/dev.sh
+
+# The browser extension, in extension/dist/. extension-connect first asks for
+# the address and key of an app that runs on another computer.
+extension:
+	cd extension && npm run build
+
+extension-connect:
+	./extension/scripts/connect.sh

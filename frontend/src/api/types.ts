@@ -75,6 +75,19 @@ export interface JobCapture {
   job_id: string | null;
 }
 
+export interface ManualJob {
+  external_url: string;
+  title: string;
+  company: string;
+  location: string | null;
+  description_text: string;
+}
+
+export interface CaptureResult extends JobCapture {
+  auto_confirmed: boolean;
+  job_reused: boolean;
+}
+
 export interface JobCaptureConfirm {
   company: string;
   title: string;

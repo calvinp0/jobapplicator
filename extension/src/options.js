@@ -9,6 +9,7 @@ import {
   normalizeBaseUrl,
   setBackendBaseUrl,
 } from "./storage.js";
+import { APP_ORIGIN } from "./connection.js";
 
 function $(id) {
   return document.getElementById(id);
@@ -65,6 +66,14 @@ async function testConnection() {
 
 document.addEventListener("DOMContentLoaded", () => {
   loadCurrent();
+  if (APP_ORIGIN) {
+    // Built for one address, with the permission and key for it.
+    $("backend-url").readOnly = true;
+    $("save-btn").hidden = true;
+    $("reset-btn").hidden = true;
+    $("intro").textContent =
+      `This extension was built for ${APP_ORIGIN}. To use another address, run "make extension-connect" again.`;
+  }
   $("save-btn").addEventListener("click", save);
   $("reset-btn").addEventListener("click", resetToDefault);
   $("test-btn").addEventListener("click", testConnection);

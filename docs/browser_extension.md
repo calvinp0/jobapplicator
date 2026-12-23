@@ -105,6 +105,26 @@ The capture popup itself shows the configured backend URL and a
 "Connected to backend" / "Could not reach backend at \<url\>" status
 on open, so most users never need to touch the options page.
 
+## An app at a public address
+
+When the app runs on another computer behind Cloudflare Access
+([ADR-018](adr/018-one-address-behind-cloudflare-access.md)), build the
+extension for that address:
+
+1. In Cloudflare Zero Trust, create a **service token**. It shows the secret once.
+2. Give the app's Access application a second policy: action **Service Auth**,
+   include **Service Token**, that token.
+3. Add its client ID to `JOBAPPLY_ACCESS_SERVICE_TOKENS` where the app runs.
+4. Run `make extension-connect` and enter the address, client ID and secret.
+   They are kept in `extension/local.json`, which git ignores.
+5. Load the extension again from `extension/dist/`.
+
+It then has permission for that one address and sends everything there, whatever
+the Options page said before. The key goes with requests to that address only.
+It is in `extension/dist/`, so do not share that folder. The scripts that run
+inside web pages never contain it; the build fails if they would. Delete
+`local.json` and build again to go back to the app on this computer.
+
 ## Capture workflow
 
 1. Start the backend (`uvicorn app.main:app --reload`).

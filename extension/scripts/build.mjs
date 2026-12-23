@@ -1,7 +1,8 @@
 import { build } from "esbuild";
-import { cp, mkdir, rm } from "node:fs/promises";
+import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { checkScripts, defines, readConnection, withAddress } from "./connection.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "..");
@@ -21,6 +22,8 @@ const SHARED_STATIC = [
   ["src/options.html", "options.html"],
 ];
 
+const connection = await readConnection(resolve(root, "local.json"));
+
 async function buildVariant({ name, manifest, target }) {
   const outdir = resolve(dist, name);
   await rm(outdir, { recursive: true, force: true });
@@ -32,10 +35,18 @@ async function buildVariant({ name, manifest, target }) {
     format: "iife",
     target,
     outdir,
+    define: defines(connection),
+    minifySyntax: true, // drops the constants a script does not use
     logLevel: "info",
   });
 
-  await cp(resolve(root, manifest), resolve(outdir, "manifest.json"));
+  await checkScripts(outdir, connection);
+
+  const text = await readFile(resolve(root, manifest), "utf8");
+  await writeFile(
+    resolve(outdir, "manifest.json"),
+    JSON.stringify(withAddress(JSON.parse(text), connection), null, 2) + "\n",
+  );
   for (const [src, dst] of SHARED_STATIC) {
     await cp(resolve(root, src), resolve(outdir, dst));
   }
@@ -57,3 +68,5 @@ await buildVariant({
   manifest: "manifest.firefox.json",
   target: ["firefox115"],
 });
+
+console.log(connection ? `For the app at ${connection.origin}` : "For the app on this computer (no local.json)");

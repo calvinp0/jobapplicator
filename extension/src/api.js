@@ -1,4 +1,4 @@
-// Tiny helper used by the popup to POST captures to the local backend.
+// Every request the extension makes to the app goes through `request` here.
 // Kept separate from the parser so the parser stays free of fetch/chrome deps.
 
 import {
@@ -6,9 +6,32 @@ import {
   getBackendBaseUrl,
   normalizeBaseUrl,
 } from "./storage.js";
+import { ACCESS_CLIENT_ID, ACCESS_CLIENT_SECRET, APP_ORIGIN, DEFAULT_FRONTEND_BASE } from "./connection.js";
 
-// Frontend lives on Vite's default dev port.
-export const DEFAULT_FRONTEND_BASE = "http://localhost:5173";
+/**
+ * Fetch from the app. At its public address the request signs in to
+ * Cloudflare Access with the extension's own key, and leaves the browser's
+ * cookies out: it must not pass as the person who is signed in there. The key
+ * goes to that one address and nowhere else.
+ */
+export async function request(url, options = {}) {
+  if (!APP_ORIGIN || new URL(url).origin !== APP_ORIGIN) return fetch(url, options);
+  const response = await fetch(url, {
+    ...options,
+    credentials: "omit",
+    // Access answers a key it does not know with a redirect to its login page.
+    redirect: "manual",
+    headers: {
+      ...options.headers,
+      "CF-Access-Client-Id": ACCESS_CLIENT_ID,
+      "CF-Access-Client-Secret": ACCESS_CLIENT_SECRET,
+    },
+  });
+  if (response.type === "opaqueredirect" || (response.status >= 300 && response.status < 400)) {
+    throw new Error("Cloudflare did not accept the extension's key. Check its Service Auth policy, or connect the extension again.");
+  }
+  return response;
+}
 
 // Default capture endpoint, derived from DEFAULT_BACKEND_BASE_URL. Exposed
 // for tests / docs; runtime code should prefer captureEndpoint() which
@@ -19,7 +42,7 @@ export const DEFAULT_CAPTURE_ENDPOINT = `${DEFAULT_BACKEND_BASE_URL}/captures`;
  * Build the frontend URL for a job workspace.
  *
  * @param {string} jobId
- * @param {string} [base=DEFAULT_FRONTEND_BASE]
+ * @param {string} [base]  The site; the configured one by default.
  * @returns {string}
  */
 export function jobWorkspaceUrl(jobId, base = DEFAULT_FRONTEND_BASE) {
@@ -47,7 +70,7 @@ export async function captureEndpoint() {
 export async function checkBackendHealth(base) {
   const resolved = normalizeBaseUrl(base ?? (await getBackendBaseUrl()));
   try {
-    const response = await fetch(`${resolved}/health`, { method: "GET" });
+    const response = await request(`${resolved}/health`, { method: "GET" });
     return { ok: response.ok, status: response.status, base: resolved };
   } catch (err) {
     return {
@@ -68,7 +91,7 @@ export async function checkBackendHealth(base) {
  */
 export async function postCapture(payload, endpoint) {
   const target = endpoint ?? (await captureEndpoint());
-  const response = await fetch(target, {
+  const response = await request(target, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -113,12 +136,12 @@ async function readJson(response) {
 
 /** Work experience, education, contact details and file names for a job. */
 export async function getApplicationFormData(url) {
-  return readJson(await fetch(await backendUrl("/application-form", { url })));
+  return readJson(await request(await backendUrl("/application-form", { url })));
 }
 
 /** One file to upload, as ``{name, type, base64}`` (messages cannot carry a Blob). */
 export async function getApplicationFile(url, name) {
-  const response = await fetch(await backendUrl("/application-form/file", { url, name }));
+  const response = await request(await backendUrl("/application-form/file", { url, name }));
   if (!response.ok) throw new Error(`Could not read ${name} (HTTP ${response.status}).`);
   const bytes = new Uint8Array(await response.arrayBuffer());
   let binary = "";
@@ -134,7 +157,7 @@ export async function getApplicationFile(url, name) {
 
 /** Start answering questions; resolves to ``{request_id}``. */
 export async function startApplicationAnswers(url, fields, step) {
-  const response = await fetch(await backendUrl("/application-form/answers"), {
+  const response = await request(await backendUrl("/application-form/answers"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ url, fields, step: step || "" }),
@@ -145,13 +168,13 @@ export async function startApplicationAnswers(url, fields, step) {
 /** ``{status: "pending" | "done" | "error", answers?, error?}`` */
 export async function pollApplicationAnswers(requestId) {
   return readJson(
-    await fetch(await backendUrl(`/application-form/answers/${encodeURIComponent(requestId)}`))
+    await request(await backendUrl(`/application-form/answers/${encodeURIComponent(requestId)}`))
   );
 }
 
 /** Make sure the job has a resume, tailoring one if not; resolves to ``{request_id}``. */
 export async function startResume(url, posting) {
-  const response = await fetch(await backendUrl("/application-form/resume"), {
+  const response = await request(await backendUrl("/application-form/resume"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -167,12 +190,12 @@ export async function startResume(url, posting) {
 
 /** ``{status: "pending" | "done" | "error", stage?, result?, error?}`` */
 export async function pollResume(requestId) {
-  return readJson(await fetch(await backendUrl(`/application-form/resume/${encodeURIComponent(requestId)}`)));
+  return readJson(await request(await backendUrl(`/application-form/resume/${encodeURIComponent(requestId)}`)));
 }
 
 /** Whether the app asked for the application at ``url`` to be filled: ``{start}``. */
 export async function claimFill(url) {
-  const response = await fetch(await backendUrl("/application-form/launch/claim"), {
+  const response = await request(await backendUrl("/application-form/launch/claim"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ url }),
@@ -182,7 +205,7 @@ export async function claimFill(url) {
 
 /** Tell the app how far a fill got. */
 export async function reportFill(url, state, step, detail) {
-  const response = await fetch(await backendUrl("/application-form/progress"), {
+  const response = await request(await backendUrl("/application-form/progress"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ url, state, step: step || "", detail: detail || "" }),
@@ -192,12 +215,12 @@ export async function reportFill(url, state, step, detail) {
 
 /** The postings only a browser can ask about: ``[{job_id, title, url}]``. */
 export async function postingsForBrowser() {
-  return readJson(await fetch(await backendUrl("/jobs/browser-check/postings")));
+  return readJson(await request(await backendUrl("/jobs/browser-check/postings")));
 }
 
 /** Store what a job's site answered the browser for its posting. */
 export async function reportPostingAnswer(jobId, answer) {
-  const response = await fetch(await backendUrl(`/jobs/${encodeURIComponent(jobId)}/posting-answer`), {
+  const response = await request(await backendUrl(`/jobs/${encodeURIComponent(jobId)}/posting-answer`), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(answer),
@@ -207,18 +230,18 @@ export async function reportPostingAnswer(jobId, answer) {
 
 /** The Workday sources and filter the browser should read (see workday_scan.js). */
 export async function workdayScanPlan() {
-  return readJson(await fetch(await backendUrl("/discovery/browser-scan/plan")));
+  return readJson(await request(await backendUrl("/discovery/browser-scan/plan")));
 }
 
 /** What to read for one company's referral scan (its Workday boards). */
 export async function companyScanPlan(company) {
   const query = new URLSearchParams({ company: String(company || "") });
-  return readJson(await fetch(await backendUrl(`/company-roles/browser-plan?${query}`)));
+  return readJson(await request(await backendUrl(`/company-roles/browser-plan?${query}`)));
 }
 
 /** Hand what was read of one Workday board to the company's shortlist. */
 export async function reportCompanyScan(result) {
-  const response = await fetch(await backendUrl("/company-roles/browser-results"), {
+  const response = await request(await backendUrl("/company-roles/browser-results"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(result),
@@ -228,7 +251,7 @@ export async function reportCompanyScan(result) {
 
 /** Hand one Workday source's postings to the backend to be filtered and filed. */
 export async function reportWorkdayScan(result) {
-  const response = await fetch(await backendUrl("/discovery/browser-scan/results"), {
+  const response = await request(await backendUrl("/discovery/browser-scan/results"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(result),

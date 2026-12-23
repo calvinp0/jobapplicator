@@ -9,10 +9,10 @@ import { browserApi, injectContentScript } from "./browser_api.js";
 import {
   captureEndpoint,
   checkBackendHealth,
-  DEFAULT_FRONTEND_BASE,
   jobWorkspaceUrl,
   postCapture,
 } from "./api.js";
+import { DEFAULT_FRONTEND_BASE } from "./connection.js";
 import { getBackendBaseUrl } from "./storage.js";
 import { isCapturableUrl } from "./parser.js";
 import { formPlatform, leverPostingUrl } from "./simple_form.js";
@@ -195,7 +195,10 @@ async function refreshBackendStatus() {
     healthEl.textContent = "Connected to backend";
     healthEl.className = "health ok";
   } else {
-    healthEl.textContent = `Could not reach backend at ${result.base}`;
+    healthEl.textContent =
+      result.error && result.error.startsWith("Cloudflare")
+        ? result.error
+        : `Could not reach backend at ${result.base}`;
     healthEl.className = "health err";
   }
 }

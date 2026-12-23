@@ -3,10 +3,13 @@
 // The only setting today is the backend base URL. Defaults to the
 // local backend on http://localhost:8000 but the user can override it
 // from the options page if they run uvicorn on a non-standard host/port.
+// An extension built for a public address always uses that one: a setting
+// left from before must not split new jobs over two copies of the app.
 
 import { browserApi } from "./browser_api.js";
+import { APP_ORIGIN, DEFAULT_BACKEND_BASE_URL } from "./connection.js";
 
-export const DEFAULT_BACKEND_BASE_URL = "http://localhost:8000";
+export { DEFAULT_BACKEND_BASE_URL };
 export const STORAGE_KEY_BACKEND_BASE_URL = "backend_base_url";
 
 /**
@@ -17,6 +20,7 @@ export const STORAGE_KEY_BACKEND_BASE_URL = "backend_base_url";
  * @returns {Promise<string>}
  */
 export async function getBackendBaseUrl() {
+  if (APP_ORIGIN) return DEFAULT_BACKEND_BASE_URL;
   try {
     const result = await browserApi.storage.local.get(
       STORAGE_KEY_BACKEND_BASE_URL,

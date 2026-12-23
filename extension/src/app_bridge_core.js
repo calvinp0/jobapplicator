@@ -11,7 +11,8 @@ export const FROM_EXTENSION = "jobapply-extension";
 /**
  * The app's port. The manifest cannot name it: Firefox never matches an
  * address pattern that has a port, so the bridge loads on every local port
- * and answers only this one.
+ * and answers only this one. A public address (``appOrigin``) has no port and
+ * is matched whole.
  */
 export const APP_PORT = "5173";
 
@@ -28,11 +29,13 @@ function companyOf(data) {
  * resolves to its ``{ok, data, error}``; ``post`` answers the page.
  * Returns whether the message was taken.
  */
-export function handleAppMessage(event, { window: win, send, post }) {
+export function handleAppMessage(event, { window: win, send, post, appOrigin = "" }) {
   const data = event && event.data;
   // Only the page itself, on its own address, can ask.
   if (event.source !== win || event.origin !== win.location.origin) return false;
-  if (win.location.port !== APP_PORT) return false;
+  // An extension built for a public address answers there alone, so a local
+  // copy of the app cannot start work whose results go to the other one.
+  if (appOrigin ? win.location.origin !== appOrigin : win.location.port !== APP_PORT) return false;
   if (!data || data.source !== FROM_APP || typeof data.id !== "string" || !ALLOWED.has(data.type)) {
     return false;
   }

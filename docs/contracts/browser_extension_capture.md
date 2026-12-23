@@ -46,6 +46,9 @@ Host permissions are scoped to:
 - `https://www.linkedin.com/jobs/*` — the only site the extension can
   read without the `activeTab` grant from a click. Greenhouse, Lever,
   Ashby and company pages are read through `activeTab` alone.
+- One `https://` address, only in a build with `extension/local.json`: the app
+  itself, when it runs on another computer. See "An app at a public address" in
+  `docs/browser_extension.md`.
 - `http://127.0.0.1:8000/*` and `http://localhost:8000/*` — the local
   backend endpoint the popup posts to. Both forms are listed because
   some browsers normalize one form to the other when matching host
@@ -91,10 +94,11 @@ The background service worker does not run on a timer and does not inject
 content scripts into job sites on page load. The capture script is injected
 on demand by the popup *after* the user clicks Capture. One script loads on
 page load, and only on local addresses (`http://localhost/*`,
-`http://127.0.0.1/*`): the app bridge (`app_bridge.js`). The manifest cannot
+`http://127.0.0.1/*`) and the app's public address when the build has one: the
+app bridge (`app_bridge.js`). The manifest cannot
 name the app's port, because Firefox never matches an address pattern that
 has one, so the bridge answers only a page on port 5173 and ignores every
-other local page. It passes three
+other local page. In a build for a public address it answers only there. It passes three
 requests from the app's page to the background: `PING`;
 `SCAN_WORKDAY_SOURCES`, sent when the user presses "Find new jobs" on the
 Discover page; `CHECK_WORKDAY_POSTINGS`, sent when the user presses

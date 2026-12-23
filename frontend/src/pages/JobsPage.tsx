@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ApiError, checkAllJobPostings, listApplicationFills, listJobs } from "../api";
+import { AddJobForm } from "../components/jobs/AddJobForm";
 import { FitBatchBar } from "../components/jobs/FitBatchBar";
 import type { ApplicationFill, Job } from "../api";
 import {
@@ -204,11 +205,35 @@ export function JobsPage() {
     );
   }
 
+  // In the address, so that "Add job" on the dashboard opens the form.
+  const adding = params.get("add") === "1";
+  function setAdding(open: boolean) {
+    setParams(
+      (prev) => {
+        const out = new URLSearchParams(prev);
+        if (open) out.set("add", "1");
+        else out.delete("add");
+        return out;
+      },
+      { replace: true },
+    );
+  }
+
   const header = (
-    <PageHeader
-      title="Jobs"
-      description="Confirmed jobs ready for tailoring."
-    />
+    <>
+      <PageHeader
+        title="Jobs"
+        description="Confirmed jobs ready for tailoring."
+        actions={
+          adding ? null : (
+            <Button size="sm" onClick={() => setAdding(true)}>
+              Add a job
+            </Button>
+          )
+        }
+      />
+      {adding ? <AddJobForm onClose={() => setAdding(false)} /> : null}
+    </>
   );
 
   const loadAlert = error ? (
@@ -276,7 +301,7 @@ export function JobsPage() {
       {jobs.length === 0 ? (
         <EmptyState
           title="No confirmed jobs yet."
-          description="Confirm a pending capture to promote it into a job."
+          description="Add one here, or confirm one waiting under To review."
         />
       ) : (
         <>

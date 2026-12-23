@@ -6830,6 +6830,34 @@ h3 .status-badge {
   border-top: 1px solid var(--rule-soft);
 }
 
+.add-job {
+  display: grid;
+  gap: var(--space-4);
+  max-width: 860px;
+  margin-bottom: var(--space-6);
+}
+
+.add-job .field {
+  margin-bottom: 0;
+  max-width: none;
+}
+
+.add-job h3,
+.add-job p {
+  margin: 0;
+}
+
+.add-job-row {
+  display: grid;
+  gap: var(--space-4);
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+}
+
+.add-job-actions {
+  display: flex;
+  gap: var(--space-2);
+}
+
 .tracking-form-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));

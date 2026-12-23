@@ -573,3 +573,24 @@ def test_existing_db_without_dismissed_at_upgrades_on_startup(client):
     assert legacy[0]["dismissed_at"] is None
 
     db.ensure_runtime_columns()  # idempotent
+
+
+def test_a_job_typed_in_by_hand_becomes_a_job_once(client):
+    """What the Jobs page's form sends: no platform, and the link names it."""
+    payload = {
+        "source_platform": "",
+        "capture_method": "manual_entry",
+        "external_url": "https://careers.example.com/jobs/42?utm_source=mail",
+        "title": "Backend Engineer",
+        "company": "Northwind",
+        "location": None,
+        "description_text": "Python and SQL",
+    }
+    first = client.post("/captures", json=payload).json()
+    assert first["auto_confirmed"] is True
+    job = client.get(f"/jobs/{first['job_id']}").json()
+    assert job["source_platform"]
+    again = client.post("/captures", json=payload).json()
+    assert again["job_reused"] is True
+    assert again["job_id"] == first["job_id"]
+    assert len(client.get("/jobs").json()) == 1

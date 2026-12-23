@@ -26,7 +26,7 @@ export function DashboardActiveJobs({ views }: DashboardActiveJobsProps) {
           actions={
             <>
               <Link
-                to="/jobs"
+                to="/jobs?add=1"
                 className="ui-button ui-button-primary ui-button-sm"
               >
                 Add job
