@@ -497,13 +497,17 @@ export function importRun(runId: string): Promise<ResumeVersion> {
  * filename, which we honour when saving. Throws {@link ApiError} on a
  * missing/forbidden artifact so callers can surface a clear error.
  */
-export async function downloadRunArtifact(
+export function downloadRunArtifact(
   runId: string,
   artifactName: string,
 ): Promise<void> {
-  const path = `/runs/${runId}/artifacts/${encodeURIComponent(
+  return downloadFile(
+    `/runs/${runId}/artifacts/${encodeURIComponent(artifactName)}/download`,
     artifactName,
-  )}/download`;
+  );
+}
+
+async function downloadFile(path: string, fallbackName: string): Promise<void> {
   const response = await fetch(`${API_BASE}${path}`, {
     headers: apiHeaders("*/*"),
   });
@@ -524,7 +528,7 @@ export async function downloadRunArtifact(
   const filename =
     parseContentDispositionFilename(
       response.headers.get("content-disposition"),
-    ) ?? artifactName;
+    ) ?? fallbackName;
   triggerBrowserDownload(blob, filename);
 }
 
@@ -1201,6 +1205,17 @@ export function writeCoverLetter(
     method: "POST",
     body: { replace_edits: replaceEdits },
   });
+}
+
+/** The saved letter as a file, with the letterhead of its resume. */
+export function downloadCoverLetter(
+  applicationId: string,
+  kind: "pdf" | "docx",
+): Promise<void> {
+  return downloadFile(
+    `/applications/${applicationId}/cover-letter/file?kind=${kind}`,
+    `cover-letter.${kind}`,
+  );
 }
 
 export function saveCoverLetter(

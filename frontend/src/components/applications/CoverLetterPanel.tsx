@@ -1,5 +1,5 @@
 import { useEffect, useId, useState } from "react";
-import { ApiError, getCoverLetter, saveCoverLetter, writeCoverLetter } from "../../api";
+import { ApiError, downloadCoverLetter, getCoverLetter, saveCoverLetter, writeCoverLetter } from "../../api";
 import type { CoverLetter } from "../../api";
 import { extractApiDetail } from "../../lib/api-errors";
 import { MAILTO_SAFE_LENGTH, mailtoHref } from "../../lib/mailDraft";
@@ -22,15 +22,6 @@ function errorCode(err: unknown): string | null {
   return typeof detail?.error === "string" ? detail.error : null;
 }
 
-function downloadText(filename: string, text: string) {
-  const url = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  a.click();
-  URL.revokeObjectURL(url);
-}
-
 /**
  * A cover letter and covering email for one application, written from its
  * resume draft. Drafts only: the app never sends them. The user opens the
@@ -39,12 +30,9 @@ function downloadText(filename: string, text: string) {
 export function CoverLetterPanel({
   applicationId,
   hasResumeVersion,
-  fileStem,
 }: {
   applicationId: string;
   hasResumeVersion: boolean;
-  /** Used for the download name, e.g. "acme-ml-engineer". */
-  fileStem: string;
 }) {
   const id = useId();
   const [draft, setDraft] = useState<CoverLetter | null | undefined>(undefined);
@@ -53,6 +41,7 @@ export function CoverLetterPanel({
   const [saving, setSaving] = useState(false);
   const [askReplace, setAskReplace] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
+  const [downloading, setDownloading] = useState<"pdf" | "docx" | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -102,18 +91,34 @@ export function CoverLetterPanel({
     else void write(false);
   }
 
-  async function save() {
-    if (!draft || !fields) return;
+  async function save(): Promise<boolean> {
+    if (!draft || !fields) return false;
     setSaving(true);
     setError(null);
     try {
       const row = await saveCoverLetter(applicationId, fields);
       setDraft(row);
       setFields(fieldsOf(row));
+      return true;
+    } catch (err: unknown) {
+      setError(extractApiDetail(err));
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  // The file is made from the saved letter, so changes on screen are saved first.
+  async function download(kind: "pdf" | "docx") {
+    if (dirty && !(await save())) return;
+    setDownloading(kind);
+    setError(null);
+    try {
+      await downloadCoverLetter(applicationId, kind);
     } catch (err: unknown) {
       setError(extractApiDetail(err));
     } finally {
-      setSaving(false);
+      setDownloading(null);
     }
   }
 
@@ -202,13 +207,21 @@ export function CoverLetterPanel({
                 >
                   {copied === "letter" ? "Copied" : "Copy"}
                 </button>
-                <button
-                  type="button"
-                  className="link-button"
-                  onClick={() => downloadText(`${fileStem}-cover-letter.md`, fields.letter_markdown)}
-                >
-                  Download
-                </button>
+                {(["pdf", "docx"] as const).map((kind) => (
+                  <button
+                    key={kind}
+                    type="button"
+                    className="link-button"
+                    disabled={downloading !== null || saving}
+                    onClick={() => void download(kind)}
+                  >
+                    {downloading === kind
+                      ? "Preparing…"
+                      : kind === "pdf"
+                        ? "Download PDF"
+                        : "Download Word"}
+                  </button>
+                ))}
               </span>
             </div>
             <textarea
@@ -218,6 +231,10 @@ export function CoverLetterPanel({
               value={fields.letter_markdown}
               onChange={(e) => set("letter_markdown", e.target.value)}
             />
+            <p className="cover-letter-hint">
+              The PDF and Word files add your resume&apos;s header, today&apos;s date, the company
+              and the role.
+            </p>
           </div>
           <div className="cover-letter-part">
             <div className="cover-letter-part-head">

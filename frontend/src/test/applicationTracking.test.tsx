@@ -25,6 +25,7 @@ const api = vi.hoisted(() => {
     getCoverLetter: vi.fn(),
     writeCoverLetter: vi.fn(),
     saveCoverLetter: vi.fn(),
+    downloadCoverLetter: vi.fn(),
     listUpcoming: vi.fn(),
   };
 });
@@ -169,9 +170,34 @@ describe("OfferPanel", () => {
 });
 
 describe("CoverLetterPanel", () => {
+  it("downloads the letter as PDF or Word, saving changes first", async () => {
+    api.getCoverLetter.mockResolvedValue(letter());
+    api.saveCoverLetter.mockImplementation(async (_id: string, fields: object) =>
+      letter({ ...fields, edited_at: "2026-12-23T11:00:00Z" }),
+    );
+    api.downloadCoverLetter.mockResolvedValue(undefined);
+    const user = userEvent.setup();
+    render(<CoverLetterPanel applicationId="app-1" hasResumeVersion />);
+
+    await user.click(await screen.findByRole("button", { name: "Download Word" }));
+    expect(api.saveCoverLetter).not.toHaveBeenCalled();
+    expect(api.downloadCoverLetter).toHaveBeenCalledWith("app-1", "docx");
+
+    await user.type(screen.getByLabelText("Letter"), " More.");
+    await user.click(screen.getByRole("button", { name: "Download PDF" }));
+    expect(api.saveCoverLetter).toHaveBeenCalledOnce();
+    expect(api.downloadCoverLetter).toHaveBeenLastCalledWith("app-1", "pdf");
+
+    api.saveCoverLetter.mockRejectedValue(new Error("offline"));
+    await user.type(screen.getByLabelText("Letter"), " Again.");
+    await user.click(screen.getByRole("button", { name: "Download PDF" }));
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(api.downloadCoverLetter).toHaveBeenCalledTimes(2);
+  });
+
   it("can't write without a resume draft and says why", async () => {
     api.getCoverLetter.mockRejectedValue(notFound());
-    render(<CoverLetterPanel applicationId="app-1" hasResumeVersion={false} fileStem="acme" />);
+    render(<CoverLetterPanel applicationId="app-1" hasResumeVersion={false} />);
     expect(
       await screen.findByRole("button", { name: "Write a cover letter and email" }),
     ).toBeDisabled();
@@ -186,7 +212,7 @@ describe("CoverLetterPanel", () => {
       letter({ ...fields, edited_at: "2026-12-19T11:00:00Z" }),
     );
     const user = userEvent.setup();
-    render(<CoverLetterPanel applicationId="app-1" hasResumeVersion fileStem="acme" />);
+    render(<CoverLetterPanel applicationId="app-1" hasResumeVersion />);
 
     await user.click(await screen.findByRole("button", { name: "Write a cover letter and email" }));
     expect(api.writeCoverLetter).toHaveBeenCalledWith("app-1", false);
@@ -209,7 +235,7 @@ describe("CoverLetterPanel", () => {
     api.getCoverLetter.mockResolvedValue(letter({ edited_at: "2026-12-19T11:00:00Z" }));
     api.writeCoverLetter.mockResolvedValue(letter({ email_subject: "Fresh subject" }));
     const user = userEvent.setup();
-    render(<CoverLetterPanel applicationId="app-1" hasResumeVersion fileStem="acme" />);
+    render(<CoverLetterPanel applicationId="app-1" hasResumeVersion />);
 
     await user.click(await screen.findByRole("button", { name: "Write again" }));
     expect(api.writeCoverLetter).not.toHaveBeenCalled();
@@ -223,7 +249,7 @@ describe("CoverLetterPanel", () => {
   it("opens the email in the user's mail app, with unsaved edits", async () => {
     api.getCoverLetter.mockResolvedValue(letter());
     const user = userEvent.setup();
-    render(<CoverLetterPanel applicationId="app-1" hasResumeVersion fileStem="acme" />);
+    render(<CoverLetterPanel applicationId="app-1" hasResumeVersion />);
 
     const subject = await screen.findByLabelText("Email subject");
     await user.clear(subject);
@@ -238,7 +264,7 @@ describe("CoverLetterPanel", () => {
 
   it("warns when the email is too long for some mail apps", async () => {
     api.getCoverLetter.mockResolvedValue(letter({ email_body: "word ".repeat(600) }));
-    render(<CoverLetterPanel applicationId="app-1" hasResumeVersion fileStem="acme" />);
+    render(<CoverLetterPanel applicationId="app-1" hasResumeVersion />);
     expect(await screen.findByText(/some mail apps may open it cut short/)).toBeInTheDocument();
   });
 
@@ -246,7 +272,7 @@ describe("CoverLetterPanel", () => {
     api.getCoverLetter.mockResolvedValue(letter());
     const user = userEvent.setup();
     const writeText = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
-    render(<CoverLetterPanel applicationId="app-1" hasResumeVersion fileStem="acme" />);
+    render(<CoverLetterPanel applicationId="app-1" hasResumeVersion />);
 
     await screen.findByLabelText("Email subject");
     const [, subjectCopy] = screen.getAllByRole("button", { name: "Copy" });

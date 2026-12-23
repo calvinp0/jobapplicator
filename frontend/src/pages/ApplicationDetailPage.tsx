@@ -85,17 +85,6 @@ function datetimeLocalToIso(value: string): string | null {
   return parsed.toISOString();
 }
 
-function fileStem(job: Job | null): string {
-  const raw = job ? `${job.company ?? ""} ${job.title}` : "application";
-  return (
-    raw
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-+|-+$/g, "")
-      .slice(0, 60) || "application"
-  );
-}
-
 function gatingReason(
   application: Application,
   version: ResumeVersion | null,
@@ -412,7 +401,6 @@ export function ApplicationDetailPage() {
       <CoverLetterPanel
         applicationId={application.id}
         hasResumeVersion={Boolean(application.resume_version_id)}
-        fileStem={fileStem(job)}
       />
 
       <GmailEvidence

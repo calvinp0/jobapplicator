@@ -9,11 +9,13 @@ Nothing here sends anything (ADR-003).
 from __future__ import annotations
 
 from datetime import datetime, time, timedelta, timezone
+from typing import Literal
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy.orm import Session
 
-from .. import cover_letter
+from .. import cover_letter, cover_letter_document
 from ..db import get_db
 from ..models import Application, CoverLetterDraft, Interview, Offer
 from ..schemas import (
@@ -161,6 +163,40 @@ def edit_cover_letter(
     db.commit()
     db.refresh(draft)
     return draft
+
+
+_LETTER_TYPES = {
+    "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "pdf": "application/pdf",
+}
+
+
+@router.get("/{application_id}/cover-letter/file")
+def download_cover_letter(
+    application_id: str, kind: Literal["docx", "pdf"] = "pdf", db: Session = Depends(get_db)
+) -> Response:
+    """The saved letter with the resume's letterhead, ready to attach."""
+    app_obj = _application(db, application_id)
+    if app_obj.cover_letter is None:
+        raise HTTPException(status_code=404, detail="no cover letter yet")
+    try:
+        content, filename = cover_letter_document.build(db, app_obj, kind)
+    except cover_letter_document.NoPdf:
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "error": "no_pdf",
+                "message": "The PDF could not be made. Download the Word file instead.",
+            },
+        ) from None
+    ascii_name = filename.encode("ascii", "ignore").decode()
+    return Response(
+        content,
+        media_type=_LETTER_TYPES[kind],
+        headers={
+            "Content-Disposition": f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(filename)}"
+        },
+    )
 
 
 # ---- Interviews -------------------------------------------------------------

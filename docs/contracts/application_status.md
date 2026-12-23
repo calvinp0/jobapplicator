@@ -281,6 +281,7 @@ Recorded by the user on the application page. None of them sends anything
 | `GET/PUT/DELETE /applications/{id}/offer` | One offer per application: `salary`, `equity`, `start_date`, `respond_by`, `notes`, `decision` (`pending`, `accepted`, `declined`). `PUT` replaces the whole record. |
 | `GET /applications/upcoming?days=14` | Scheduled interviews in the window (and up to two hours past), plus pending offers whose `respond_by` is in the window or overdue; soonest first. |
 | `GET/POST/PATCH /applications/{id}/cover-letter` | One cover letter and covering email per application, written from the application's resume version and the job description (ADR-004, ADR-013). `POST` answers 422 without a resume version, 409 while one is being written, and 409 (`edited`) over the user's edits unless `replace_edits` is true. |
+| `GET /applications/{id}/cover-letter/file?kind=pdf\|docx` | The saved letter as a file to attach, with its resume's letterhead, today's date, the company and the role. 503 (`no_pdf`) without LibreOffice; Word always works. |
 
 Adding the first interview to a `submitted` or `response_received`
 application moves it to `interview`; saving an offer on a `submitted`,
