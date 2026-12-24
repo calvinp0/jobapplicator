@@ -2102,6 +2102,18 @@ describe("boards only the browser can read, and the cap", () => {
     expect(within(runRegion()).getByText(/Reads all 1 board you have switched on/)).toBeInTheDocument();
   });
 
+  it("skips boards read in the last day, and reads them again when asked", async () => {
+    const { backend, user } = setup({ sources: [source({ resting: true })] });
+    backend.on("POST", /^\/discovery\/run$/, () => ({ status: 201, body: emptyRun({ source_results: [] }) }));
+    await ready();
+    const bar = within(runRegion());
+    expect(bar.getByText(/1 board read in the last day is skipped\./)).toBeInTheDocument();
+    await user.click(bar.getByRole("button", { name: "Find new jobs" }));
+    expect(await bar.findByText("Every board was read in the last day, so none was read again.")).toBeInTheDocument();
+    await user.click(bar.getByRole("button", { name: "Read it again now" }));
+    await waitFor(() => expect(backend.callsTo("POST", /^\/discovery\/run$/).map((c) => c.body)).toEqual([undefined, { again: true }]));
+  });
+
   it("finds and adds the board of a company seen in alerts", async () => {
     const { backend, user } = setup({ sources: [greenhouse] });
     backend.on("GET", /^\/discovery\/unwatched-companies$/, () => ({ status: 200, body: [{ company: "Globex", jobs: 3, example: "MLOps Engineer" }] }));

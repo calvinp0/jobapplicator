@@ -84,13 +84,24 @@ def _from_company(posting: NormalizedPosting, company: str) -> bool:
 SEARCH_EVERY = timedelta(hours=60)
 
 
+#: A board read in full is passed over for about a day. A little less than 24
+#: hours, so that a daily run at a slightly earlier time still reads it.
+BOARD_EVERY = timedelta(hours=20)
+
+
 def resting(source, now: datetime) -> bool:
-    """Whether a run passes over this source to save requests. A search whose
-    last try failed is sent again."""
+    """Whether a run passes over this source because it was read recently.
+
+    One whose last read failed is read again, and so is a board that still had
+    matching jobs waiting."""
     at = source.last_polled_at
-    if source.provider != PROVIDER or at is None or source.last_error:
+    if at is None or source.last_error:
         return False
-    return now - (at if at.tzinfo else at.replace(tzinfo=timezone.utc)) < SEARCH_EVERY
+    search = source.provider == PROVIDER
+    if not search and not source.read_in_full:
+        return False
+    age = now - (at if at.tzinfo else at.replace(tzinfo=timezone.utc))
+    return age < (SEARCH_EVERY if search else BOARD_EVERY)
 
 
 def date_posted_since(last_checked: Optional[datetime], now: datetime) -> str:

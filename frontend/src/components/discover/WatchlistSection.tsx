@@ -227,7 +227,11 @@ export function WatchlistSection({
             ) : (
               "Not checked yet"
             )}
-            {source.enabled && source.resting ? " · resting, to save requests" : null}
+            {source.enabled && source.resting
+              ? source.provider === "jsearch"
+                ? " · resting, to save requests"
+                : " · up to date, skipped for a day"
+              : null}
           </p>
           {source.last_error ? (
             <p className="discover-row-error">

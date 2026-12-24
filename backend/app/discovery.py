@@ -594,6 +594,7 @@ def _poll_source(
     previous = source.last_polled_at
     polled_at = clock()
     source.last_polled_at = polled_at
+    source.read_in_full = False
     db.commit()
     search = (
         {
@@ -740,14 +741,16 @@ def run_discovery(
     *,
     source_ids: Optional[list[str]] = None,
     trigger: str = "manual",
+    again: bool = False,
     fetch: Optional[FetchFn] = None,
     now: Optional[datetime] = None,
 ) -> DiscoveryRun:
     """Poll the watchlist once and file new postings as unconfirmed captures.
 
     ``source_ids`` limits the run to those sources (disabled ones are still
-    skipped); unknown ids raise :class:`UnknownDiscoverySource` before anything
-    is written. ``fetch`` defaults to ``job_boards.fetch_postings``, looked up
+    skipped). Without it, sources read recently are passed over; ``again``
+    reads those boards too, but not searches, which cost requests. Unknown
+    ids raise :class:`UnknownDiscoverySource` before anything is written. ``fetch`` defaults to ``job_boards.fetch_postings``, looked up
     at call time, and is called as ``fetch(provider, board_token)``. ``now``
     pins the clock for tests. Raises :class:`DiscoveryRunInProgress` while
     another run is ``running`` and ``ValueError`` for a ``trigger`` other than
@@ -772,7 +775,11 @@ def run_discovery(
         sources = query.order_by(DiscoverySource.created_at, DiscoverySource.id).all()
         if wanted is None:
             at = clock()
-            sources = [s for s in sources if not jsearch.resting(s, at)]
+            sources = [
+                s
+                for s in sources
+                if not jsearch.resting(s, at) or (again and s.provider != jsearch.PROVIDER)
+            ]
 
         # First every board is read, filtered and deduped; then the cap is
         # shared out across the boards (``_share_cap``).
@@ -782,6 +789,8 @@ def run_discovery(
             run.source_results_json = json.dumps([board.entry for board in boards])
             db.commit()
         _share_cap(db, boards, state, clock)
+        for source, board in zip(sources, boards):
+            source.read_in_full = board.make_capture is not None and not board.entry["over_limit"]
         run.source_results_json = json.dumps([board.entry for board in boards])
         db.commit()
 

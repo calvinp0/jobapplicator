@@ -829,6 +829,7 @@ class DiscoverySourceRead(_ORMModel):
     enabled: bool
     last_polled_at: Optional[datetime] = None
     last_error: Optional[str] = None
+    read_in_full: Optional[bool] = Field(default=None, exclude=True)
     created_at: datetime
     updated_at: datetime
     # Comeet only: the last four characters of the company token, never all of it.
@@ -843,7 +844,7 @@ class DiscoverySourceRead(_ORMModel):
     @computed_field  # type: ignore[prop-decorator]
     @property
     def resting(self) -> bool:
-        """A search read too recently to spend another request on."""
+        """Read too recently for the next run to read it again."""
         return search_resting(self, datetime.now(timezone.utc))
 
     @field_validator("last_polled_at", "created_at", "updated_at")
@@ -960,6 +961,8 @@ class DiscoveryRunRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     source_ids: Optional[list[str]] = None
+    # Read the boards read in the last day too.
+    again: bool = False
 
 
 # ---- Discovery import ----

@@ -168,7 +168,7 @@ def run(fetch, **kwargs) -> dict:
     discovery = _mod("app.discovery")
     kwargs.setdefault("now", NOW)
     with session() as db:
-        result = discovery.run_discovery(db, fetch=fetch, **kwargs)
+        result = discovery.run_discovery(db, again=True, fetch=fetch, **kwargs)
         return {
             "id": result.id,
             "trigger": result.trigger,
@@ -1387,6 +1387,30 @@ def test_workday_source_is_narrowed_by_the_filters_and_described_when_filed(disc
         ("JR0002", "Kernel Engineer", "Acme", "Full text of JR0002."),
         ("JR0005", "Engineer 5", "Acme", "Full text of JR0005."),
     ]
+
+
+def test_a_board_read_in_full_is_passed_over_for_a_day(discovery_client):
+    add_source(token="full", name="Full")
+    add_source(token="more", name="More", created_at=NOW + timedelta(minutes=1))
+    add_source(token="down", name="Down", created_at=NOW + timedelta(minutes=2))
+    set_filters(discovery_client, max_new_per_run=2)
+    down = BoardFetchResult(ok=False, postings=[], error="no", error_kind="unavailable")
+    discovery = _mod("app.discovery")
+
+    def read(hours, **kwargs):
+        fetch = FakeFetch({"full": board(posting(1)), "more": board(posting(2), posting(3), posting(4)), "down": down})
+        with session() as db:
+            discovery.run_discovery(db, fetch=fetch, now=NOW + timedelta(hours=hours), **kwargs)
+        return [token for _, token in fetch.calls]
+
+    assert read(0) == ["full", "more", "down"]
+    # "More" still had jobs waiting and "down" failed: both are read again.
+    assert read(1) == ["more", "down"]
+    assert read(2) == ["down"]
+    assert read(3, again=True) == ["full", "more", "down"]
+    assert read(24) == ["full", "more", "down"]
+    set_filters(discovery_client, max_new_per_run=5)
+    assert read(25) == ["full", "more", "down"]
 
 
 def test_descriptions_are_read_a_few_at_a_time_and_a_refused_one_is_not_filed(discovery_client, monkeypatch):

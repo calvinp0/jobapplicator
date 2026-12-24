@@ -307,10 +307,11 @@ export function saveDiscoveryFilters(
  * answers, so this can take a long time. A run that stopped early still
  * answers 201 with `status: "failed"`.
  */
-export function runDiscovery(sourceIds?: string[]): Promise<DiscoveryRun> {
+/** `again` also reads the boards read in the last day. */
+export function runDiscovery(sourceIds?: string[], again = false): Promise<DiscoveryRun> {
   return apiRequest("/discovery/run", {
     method: "POST",
-    body: sourceIds ? { source_ids: sourceIds } : undefined,
+    body: sourceIds ? { source_ids: sourceIds } : again ? { again } : undefined,
   });
 }
 

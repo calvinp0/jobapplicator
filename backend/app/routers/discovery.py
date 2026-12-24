@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from datetime import datetime, timezone
 from typing import Optional
 from urllib.parse import parse_qs, unquote, urlsplit
 
@@ -451,6 +452,10 @@ class BrowserScanResult(BaseModel):
     stopped: Optional[int] = None
 
 
+#: New jobs the extension reads per careers site (MAX_DETAILS in its scans).
+BROWSER_SCAN_BATCH = 40
+
+
 @router.get("/browser-scan/plan")
 def browser_scan_plan(db: Session = Depends(get_db)) -> dict:
     """What the extension should read: the enabled sources only a browser can
@@ -467,12 +472,15 @@ def browser_scan_plan(db: Session = Depends(get_db)) -> dict:
         .filter(model.source_platform.in_(("workday", "eightfold")), model.external_job_id.isnot(None))
         .all()
     }
+    now = datetime.now(timezone.utc)
     sources = []
     for source in (
         db.query(DiscoverySource)
         .filter(DiscoverySource.enabled.is_(True))
         .order_by(DiscoverySource.created_at)
     ):
+        if jsearch.resting(source, now):
+            continue
         how = job_boards.browser_source_plan(source.provider, source.board_token)
         if how is not None:
             sources.append({"id": source.id, "company_name": source.company_name, **how})
@@ -523,6 +531,10 @@ def browser_scan_results(payload: BrowserScanResult, db: Session = Depends(get_d
         run = run_discovery(db, source_ids=[source.id], trigger="manual", fetch=canned)
     except DiscoveryRunInProgress as exc:
         raise HTTPException(status_code=409, detail="A scan is already running. Try again when it finishes.") from exc
+    if len(payload.jobs) >= BROWSER_SCAN_BATCH:
+        # The browser stopped at its own limit, so more may be waiting.
+        source.read_in_full = False
+        db.commit()
     results = run.source_results if isinstance(getattr(run, "source_results", None), list) else []
     return {"run_id": run.id, "status": run.status, "result": results[0] if results else None}
 
@@ -533,7 +545,11 @@ def read_filters() -> DiscoveryFilters:
 
 
 @router.put("/filters", response_model=DiscoveryFilters)
-def replace_filters(payload: DiscoveryFilters) -> DiscoveryFilters:
+def replace_filters(payload: DiscoveryFilters, db: Session = Depends(get_db)) -> DiscoveryFilters:
+    if payload != get_discovery_filters():
+        # Other filters let other jobs through, so every board is read again.
+        db.query(DiscoverySource).update({"read_in_full": False}, synchronize_session=False)
+        db.commit()
     return set_discovery_filters(payload)
 
 
@@ -575,6 +591,7 @@ def start_run(
             db,
             source_ids=payload.source_ids if payload is not None else None,
             trigger="manual",
+            again=payload.again if payload is not None else False,
             fetch=fetch,
         )
     except UnknownDiscoverySource as exc:

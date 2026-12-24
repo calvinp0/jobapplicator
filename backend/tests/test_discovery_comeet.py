@@ -883,7 +883,7 @@ def test_comeet_board_run_files_and_dedupes(discovery_client, use_fetch):
         assert all(r.user_confirmed is False for r in rows)
     assert_clean(stored_texts())
 
-    second = discovery_client.post("/discovery/run").json()["source_results"][0]
+    second = discovery_client.post("/discovery/run", json={"again": True}).json()["source_results"][0]
     assert (second["fetched"], second["created"], second["duplicate"]) == (9, 0, 9)
     assert len(opener.requests) == 2
 

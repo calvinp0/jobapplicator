@@ -63,7 +63,10 @@ export interface DiscoveryRunState {
   unavailableReason: string | null;
   canRun: boolean;
   canCheckAlerts: boolean;
-  startBoards: () => void;
+  /** Boards the next run skips, because they were read in the last day. */
+  fresh: number;
+  /** `again` reads the boards read in the last day too. */
+  startBoards: (again?: boolean) => void;
   startAlerts: () => void;
 }
 
@@ -94,11 +97,14 @@ export function useDiscoveryRun(
     };
   }, []);
 
-  // A search read in the last days rests, to save its requests.
-  const due = (sources ?? []).filter((s) => !s.resting);
-  const enabled = enabledSources(due);
-  const enabledCount = enabled.length;
-  const workdayCount = enabled.filter(readByBrowser).length;
+  // A board read in full in the last day rests, and a search for longer, to
+  // save its requests.
+  const [again, setAgain] = useState(false);
+  const active = enabledSources(sources ?? []);
+  const due = active.filter((s) => !s.resting || (again && s.provider !== "jsearch"));
+  const fresh = active.filter((s) => s.resting && s.provider !== "jsearch").length;
+  const enabledCount = due.length;
+  const workdayCount = due.filter(readByBrowser).length;
   const scope = runScope(due);
   const unavailableReason =
     sources === null
@@ -107,10 +113,8 @@ export function useDiscoveryRun(
         : "Loading boards…"
       : sources.length === 0
         ? "Add a company board first, on the Boards tab."
-        : enabledCount === 0
-          ? due.length < sources.length
-            ? "Your searches were all read in the last 3 days. They run again after that."
-            : "All boards are paused. Turn one on to find new jobs."
+        : active.length === 0
+          ? "All boards are paused. Turn one on to find new jobs."
           : null;
 
   // A run goes on when the page is reloaded: follow it to its end.
@@ -179,6 +183,7 @@ export function useDiscoveryRun(
       } finally {
         if (mounted.current) {
           setBusy(null);
+          setAgain(false);
           setStage(null);
         }
       }
@@ -186,13 +191,17 @@ export function useDiscoveryRun(
     [onCompleted],
   );
 
-  const startBoards = () => {
+  const startBoards = (readAgain = false) => {
     if (!canRun) return;
-    const workday = workdayCount;
+    const reads = readAgain ? active.filter((s) => !s.resting || s.provider !== "jsearch") : due;
+    const workday = reads.filter(readByBrowser).length;
+    setAgain(readAgain);
     void start(
       "boards",
-      `Checking ${scopeText({ ...scope, workday: 0 })}. This can take a few minutes.`,
-      () => runDiscovery(),
+      reads.length > workday
+        ? `Checking ${scopeText({ ...runScope(reads), workday: 0 })}. This can take a few minutes.`
+        : "Checking…",
+      () => (readAgain ? runDiscovery(undefined, true) : runDiscovery()),
       async (result) => {
         if (mounted.current) setStatus(`${boardRunSummary(result, null)} Reading your LinkedIn alert emails…`);
         const alerts = await alertSentence();
@@ -246,6 +255,7 @@ export function useDiscoveryRun(
     unavailableReason,
     canRun,
     canCheckAlerts,
+    fresh: again ? 0 : fresh,
     startBoards,
     startAlerts,
   };
@@ -291,7 +301,9 @@ export function RunBar({
         <div className="discover-run-bar-text">
           <h3 id={headingId}>Find new jobs</h3>
           <p className="discover-run-bar-scope">
-            {enabledCount === 0
+            {enabledCount === 0 && state.fresh
+              ? "Every board is up to date. Find new jobs still reads your LinkedIn alert emails."
+              : enabledCount === 0
               ? "Reads the company boards you watch, or your job-alert emails, and files what passes your filters for review."
               : onlyBoards
                 ? `Reads all ${plural(enabledCount, "board")} you have switched on and files what passes your filters for review.`
@@ -304,7 +316,7 @@ export function RunBar({
           <Button
             aria-disabled={state.canRun ? undefined : "true"}
             aria-describedby={unavailableReason ? hintId : undefined}
-            onClick={state.startBoards}
+            onClick={() => state.startBoards()}
           >
             {busy === "boards" ? "Finding new jobs…" : "Find new jobs"}
           </Button>
@@ -320,6 +332,14 @@ export function RunBar({
       {unavailableReason ? (
         <p id={hintId} className="muted discover-hint">
           {unavailableReason}
+        </p>
+      ) : null}
+      {state.fresh && !busy ? (
+        <p className="muted discover-hint">
+          {plural(state.fresh, "board")} read in the last day {state.fresh === 1 ? "is" : "are"} skipped.{" "}
+          <button type="button" className="link-button" onClick={() => state.startBoards(true)}>
+            Read {state.fresh === 1 ? "it" : "them"} again now
+          </button>
         </p>
       ) : null}
       <p role="status" className="discover-status">

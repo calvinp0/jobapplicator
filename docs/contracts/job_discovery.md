@@ -471,6 +471,11 @@ source), so a daily run sends each about every third day. Runs pass over a
 resting search and record nothing for it. One that failed last time, or that
 is named in `source_ids`, is sent.
 
+A board rests for 20 hours after it was read in full: no error, and nothing
+left `over_limit`. `POST /discovery/run {"again": true}` reads resting boards
+too, but not resting searches. The extension's plan leaves resting boards out.
+Changing the filters ends every board's rest.
+
 ### Companies with no board (added 2026-12-24)
 
 - `GET /discovery/unwatched-companies`: `[{company, jobs, example}]`, at most

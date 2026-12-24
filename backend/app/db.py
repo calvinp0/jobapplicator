@@ -144,6 +144,10 @@ def ensure_runtime_columns() -> None:
                         "ADD COLUMN api_token VARCHAR(64)"
                     )
                 )
+        # NULL means not known, so every board is read once more.
+        if "read_in_full" not in existing_source_cols:
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE discovery_sources ADD COLUMN read_in_full BOOLEAN"))
     if "job_captures" in table_names:
         existing_capture_cols = {
             col["name"] for col in inspector.get_columns("job_captures")

@@ -674,6 +674,8 @@ class DiscoverySource(Base):
         DateTime(timezone=True), nullable=True
     )
     last_error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    # The last read filed everything it found: nothing waits for a next one.
+    read_in_full: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)
     # Comeet's company token; NULL for the other providers. It is public but
     # is never returned unmasked, logged or written to a run record.
     api_token: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)

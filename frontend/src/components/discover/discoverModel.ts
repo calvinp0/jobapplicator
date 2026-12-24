@@ -208,6 +208,9 @@ export function browserBoards(run: Pick<DiscoveryRun, "source_results">): number
  */
 export function boardRunSummary(run: DiscoveryRun, workday: string | null): string {
   const inBrowser = browserBoards(run);
+  if (run.source_results.length === 0) {
+    return ["Every board was read in the last day, so none was read again.", workday].filter(Boolean).join(" ");
+  }
   const parts = [
     runSummaryText({
       created: run.totals.created,

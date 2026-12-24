@@ -1201,7 +1201,7 @@ export interface DiscoverySource {
   api_token_masked: string | null;
   /** Read by the browser extension, because the site turns programs away. */
   browser?: boolean;
-  /** A search read too recently to spend another request on: runs pass over it. */
+  /** Read too recently for the next run: a board in the last day, a search in the last days. */
   resting?: boolean;
 }
 
