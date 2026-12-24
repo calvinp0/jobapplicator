@@ -173,7 +173,7 @@ export function useDiscoveryRun(
     const workday = workdayCount;
     void start(
       "boards",
-      `Checking ${scopeText({ ...scope, workday: 0 })}. This can take a minute.`,
+      `Checking ${scopeText({ ...scope, workday: 0 })}. This can take a few minutes.`,
       () => runDiscovery(),
       async (result) => {
         if (workday === 0) return boardRunSummary(result, null);
