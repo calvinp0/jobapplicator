@@ -915,7 +915,7 @@ describe("run discovery", () => {
     expect(run.querySelector('[aria-busy="true"] [role="status"]')).toBeNull();
     expect(run.querySelector('[aria-busy="true"] [role="alert"]')).toBeNull();
     expect(
-      within(run).getByText(/checking 2 company boards\. this can take a minute/i),
+      within(run).getByText(/checking 2 company boards\. this can take a few minutes/i),
     ).toBeInTheDocument();
 
     await user.click(busy);
