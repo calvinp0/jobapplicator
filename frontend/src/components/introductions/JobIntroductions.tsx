@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { Link } from "react-router-dom";
 import {
   createIntroduction,
   deleteIntroduction,
@@ -12,7 +11,7 @@ import type { Job } from "../../api";
 import { extractApiDetail } from "../../lib/api-errors";
 import { Button, ButtonLink } from "../ui";
 import { IntroductionRow } from "./IntroductionRow";
-import { askMessage, peopleSearchUrl, searchField } from "./introductionModel";
+import { askMessage, ownPeopleSearchUrl, peopleSearchUrl, searchField } from "./introductionModel";
 
 type JobLike = Pick<Job, "id" | "title" | "company">;
 
@@ -24,6 +23,7 @@ export function JobIntroductions({ job }: { job: JobLike }) {
   const [connector, setConnector] = useState("");
   const [employee, setEmployee] = useState("");
   const [position, setPosition] = useState("");
+  const [worksThere, setWorksThere] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState("");
@@ -69,7 +69,10 @@ export function JobIntroductions({ job }: { job: JobLike }) {
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (busy || !connector.trim()) return;
-    if (await add({ connector_name: connector, employee_name: employee, employee_position: position })) {
+    const body = worksThere
+      ? { connector_name: connector, direct: true, employee_position: position }
+      : { connector_name: connector, employee_name: employee, employee_position: position };
+    if (await add(body)) {
       setConnector("");
       setEmployee("");
       setPosition("");
@@ -181,16 +184,19 @@ export function JobIntroductions({ job }: { job: JobLike }) {
 
               <section aria-labelledby={`${ids}-first`}>
                 <h4 id={`${ids}-first`}>People you know there</h4>
-                {view.connections === 0 ? (
-                  <p className="intro-help">
-                    Import your LinkedIn connections on{" "}
-                    <Link to="/discover?tab=introductions">Discover, Introductions</Link> to see them here.
-                  </p>
-                ) : sure.length ? (
-                  <ul className="intro-list">{sure.map(contactRow)}</ul>
-                ) : (
-                  <p className="intro-help">None of your {view.connections} connections lists {job.company}.</p>
-                )}
+                <p className="intro-help">
+                  Your own connections who mention {job.company}. Check that they work there now, then save the name below.
+                </p>
+                <ButtonLink
+                  variant="secondary"
+                  size="sm"
+                  href={ownPeopleSearchUrl(job.company)}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Search your connections for {job.company}
+                </ButtonLink>
+                {sure.length ? <ul className="intro-list">{sure.map(contactRow)}</ul> : null}
                 {maybe.length ? (
                   <details className="intro-maybe">
                     <summary>Similar company names ({maybe.length})</summary>
@@ -203,7 +209,7 @@ export function JobIntroductions({ job }: { job: JobLike }) {
                 <h4 id={`${ids}-second`}>People your connections know</h4>
                 <p className="intro-help">
                   LinkedIn shows them to you: open the search, set Current company to {job.company}, and look for the
-                  connection you share under each name. Then save the two names here.
+                  connection you share under each name. Then save the two names below.
                 </p>
                 <ButtonLink
                   variant="secondary"
@@ -214,18 +220,28 @@ export function JobIntroductions({ job }: { job: JobLike }) {
                 >
                   Search LinkedIn for {job.company} {searchField(job.title)}
                 </ButtonLink>
+              </section>
+
+              <section aria-labelledby={`${ids}-save`}>
+                <h4 id={`${ids}-save`}>Save who to ask</h4>
                 <form className="intro-form" onSubmit={(e) => void submit(e)}>
                   <label className="field">
                     <span>Your connection</span>
                     <input value={connector} maxLength={256} required autoComplete="off" onChange={(e) => setConnector(e.target.value)} />
                   </label>
-                  <label className="field">
-                    <span>Knows (optional)</span>
-                    <input value={employee} maxLength={256} autoComplete="off" onChange={(e) => setEmployee(e.target.value)} />
-                  </label>
+                  {worksThere ? null : (
+                    <label className="field">
+                      <span>Knows (optional)</span>
+                      <input value={employee} maxLength={256} autoComplete="off" onChange={(e) => setEmployee(e.target.value)} />
+                    </label>
+                  )}
                   <label className="field">
                     <span>Their job (optional)</span>
                     <input value={position} maxLength={512} autoComplete="off" onChange={(e) => setPosition(e.target.value)} />
+                  </label>
+                  <label className="intro-check">
+                    <input type="checkbox" checked={worksThere} onChange={(e) => setWorksThere(e.target.checked)} />{" "}
+                    My connection works at {job.company}
                   </label>
                   <Button type="submit" size="sm" disabled={busy}>
                     Save

@@ -7858,6 +7858,11 @@ h3 .status-badge {
   width: 100%;
 }
 
+.intro-check {
+  flex: 1 1 100%;
+  font-size: 13px;
+}
+
 .intro-person {
   margin-bottom: var(--space-4);
 }

@@ -79,6 +79,13 @@ def test_the_field_comes_from_the_job_title(position, field):
     assert introductions.field_of(position) == field
 
 
+def test_a_file_without_companies_says_why_it_is_no_use(client):
+    text = 'Notes:\n"This file contains your LinkedIn connections."\n\nFirst Name,Last Name,URL,Connected On\nDana,Example,,12 Dec 2024\n'
+    refused = client.put("/contacts", json={"csv": text})
+    assert refused.status_code == 422
+    assert "20 December 2026" in refused.json()["detail"]["message"]
+
+
 def test_connections_at_the_jobs_company_your_field_first(client):
     job = _job(client)
     assert client.get(f"/jobs/{job}/introductions").json() == {"connections": 0, "contacts": [], "introductions": []}

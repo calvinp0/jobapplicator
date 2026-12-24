@@ -23,6 +23,12 @@ STATUSES = ("to_ask", "asked", "introduced", "no")
 MAX_CONTACTS = 30_000
 MAX_CSV_CHARS = 10_000_000
 
+#: LinkedIn took the company and job title out of the file on 20 December 2026.
+NO_COMPANIES = (
+    "This file has no companies in it. LinkedIn stopped including them on 20 December 2026, so it "
+    "cannot show who works where. Use the LinkedIn search on each job instead."
+)
+
 
 class ConnectionsFileError(ValueError):
     """The file is not LinkedIn's list of connections. The text is for the user."""
@@ -70,6 +76,8 @@ def read_connections(text: str) -> list[Connection]:
         for row in rows:
             if columns is None:
                 names = [cell.strip().lower() for cell in row]
+                if "first name" in names and "company" not in names:
+                    raise ConnectionsFileError(NO_COMPANIES)
                 if _NEEDED <= set(names):
                     columns = {name: at for at, name in enumerate(names)}
                 continue

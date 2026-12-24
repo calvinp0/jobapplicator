@@ -27,6 +27,13 @@ ADR-014 keep the app away from LinkedIn.
 - **No model sees these names.** They are other people's details, so they
   never enter a prompt, a run directory or a log.
 
+**Update, 24 December 2026:** LinkedIn removed the company, job title and
+email address from `Connections.csv` on 20 December 2026. An older file still
+imports; a newer one is refused with the reason. First-degree connections are
+now found like second-degree ones, through a link to LinkedIn's own search
+that the user opens, and typed in. Refilling the missing columns by visiting
+profiles or through a paid service stays ruled out.
+
 ## Rationale
 
 The matching the user asked for is LinkedIn's own feature, so linking to it

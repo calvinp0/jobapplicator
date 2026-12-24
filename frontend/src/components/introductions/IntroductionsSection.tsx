@@ -186,8 +186,8 @@ export function IntroductionsSection() {
       </DiscoverSection>
 
       <DiscoverSection
-        title="Your LinkedIn connections"
-        description="Used only on this app's own server, to show who you know at a job's company."
+        title="An older LinkedIn export"
+        description="Optional. LinkedIn took companies out of its export on 20 December 2026, so only a file from before then can show who you know at a job's company. Without one, use the search on each job."
       >
         <p>
           {contacts === null
@@ -197,9 +197,8 @@ export function IntroductionsSection() {
               : "None imported yet."}
         </p>
         <ol className="intro-steps">
-          <li>In LinkedIn, open Settings, Data privacy, Get a copy of your data, and ask for Connections.</li>
-          <li>When LinkedIn emails you the download, unzip it.</li>
-          <li>Choose the file named Connections.csv here. A new file replaces the last one.</li>
+          <li>Unzip the export.</li>
+          <li>Choose the file named Connections.csv here. It replaces the last one.</li>
         </ol>
         <div className="intro-buttons">
           <label className="field">

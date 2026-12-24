@@ -104,6 +104,9 @@ describe("introductions on a job", () => {
     expect(screen.getByText("Similar company names (1)")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Search LinkedIn for Acme machine learning" })).toHaveAttribute("target", "_blank");
 
+    const own = new URL(screen.getByRole("link", { name: "Search your connections for Acme" }).getAttribute("href")!);
+    expect([own.searchParams.get("keywords"), own.searchParams.get("network")]).toEqual(["Acme", '["F"]']);
+
     api.createIntroduction.mockResolvedValue(ask());
     await user.click(screen.getByRole("button", { name: "Plan to ask Noa Sample" }));
     expect(api.createIntroduction).toHaveBeenCalledWith({
@@ -129,6 +132,21 @@ describe("introductions on a job", () => {
     expect(writeText.mock.calls[0][0]).toContain("Dana Example at Acme");
     await user.selectOptions(screen.getByLabelText("Status of Sam Friend, Acme"), "asked");
     expect(api.updateIntroduction).toHaveBeenCalledWith(row.id, { status: "asked" });
+  });
+
+  it("saves a connection who works there", async () => {
+    api.getJobIntroductions.mockResolvedValue({ connections: 0, contacts: [], introductions: [] });
+    api.createIntroduction.mockResolvedValue(ask());
+    const user = userEvent.setup();
+    show(<JobIntroductions job={JOB} />);
+    await user.click(screen.getByRole("button", { name: "Who can introduce me?" }));
+    await user.type(await screen.findByLabelText("Your connection"), "Noa Sample");
+    await user.click(screen.getByLabelText("My connection works at Acme"));
+    expect(screen.queryByLabelText("Knows (optional)")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(api.createIntroduction).toHaveBeenCalledWith({
+      job_id: "j1", connector_name: "Noa Sample", direct: true, employee_position: "",
+    });
   });
 
   it("shows why the list could not be read", async () => {

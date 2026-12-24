@@ -51,6 +51,12 @@ const roleLines = (rows: Introduction[]) => {
   });
 };
 
+/** The same search for the user's own connections, in any job there. */
+export function ownPeopleSearchUrl(company: string): string {
+  const query = new URLSearchParams({ keywords: company, network: '["F"]' });
+  return `https://www.linkedin.com/search/results/people/?${query}`;
+}
+
 /** A message to one connection about everything you want to ask them. */
 export function askMessage(rows: Introduction[]): string {
   if (!rows.length) return "";
