@@ -5513,8 +5513,14 @@ fieldset.field legend {
   border-bottom: none;
 }
 
+.discover-score-none {
+  border-style: dashed;
+  font-weight: 400;
+  color: var(--text-muted);
+}
+
 .discover-row-main {
-  flex: 1 1 260px;
+  flex: 1 1 200px;
   min-width: 0;
 }
 
@@ -5568,7 +5574,6 @@ fieldset.field legend {
   overflow-wrap: normal;
 }
 
-.discover-row .status-badge,
 .discover-table .status-badge,
 .jobs-table .status-badge {
   margin-left: 0;

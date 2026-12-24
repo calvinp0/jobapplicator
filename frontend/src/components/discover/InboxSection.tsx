@@ -8,8 +8,8 @@ import { parseTimestamp } from "../../lib/workflow";
 import type { InboxShortlist } from "../../api/inboxShortlist";
 import { sortByScore } from "../../lib/listFilters";
 import type { ListSort } from "../../lib/listFilters";
-import { verdictBadgeVariant, verdictLabel } from "../jobs/fitModel";
-import { Button, EmptyState, StatusBadge } from "../ui";
+import { verdictLabel } from "../jobs/fitModel";
+import { Button, EmptyState } from "../ui";
 import { PostingFit } from "./PostingFit";
 import { DiscoverSection } from "./DiscoverSection";
 import {
@@ -254,11 +254,25 @@ export function InboxSection({
             const detail = details.get(capture.id);
             return (
               <li key={capture.id} className="discover-row">
+                {fit ? (
+                  <div
+                    className={`referral-score referral-score-${fit.verdict}`}
+                    role="img"
+                    aria-label={`Fit ${fit.score} of 100`}
+                  >
+                    {fit.score}
+                  </div>
+                ) : (
+                  <div className="referral-score discover-score-none" role="img" aria-label="Not scored">
+                    –
+                  </div>
+                )}
                 <div className="discover-row-main">
                   <p className="discover-row-title">
                     <strong>{capture.title?.trim() || "Untitled job"}</strong>
                   </p>
                   <p className="discover-row-meta">
+                    {fit ? `${verdictLabel(fit.verdict)} · ` : ""}
                     {capture.company?.trim() || "Company not given"} ·{" "}
                     {capture.location?.trim() || "Location not given"}
                   </p>
@@ -268,13 +282,6 @@ export function InboxSection({
                       {sourceLabel(capture.capture_method)}
                     </span>
                   </p>
-                  {fit ? (
-                    <p className="discover-row-meta">
-                      <StatusBadge variant={verdictBadgeVariant(fit.verdict)}>
-                        {`${fit.score} · ${verdictLabel(fit.verdict)}`}
-                      </StatusBadge>
-                    </p>
-                  ) : null}
                   {detail ? <PostingFit fit={detail} /> : null}
                   {foundAt ? (
                     <p className="discover-row-meta">
