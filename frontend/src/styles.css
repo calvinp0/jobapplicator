@@ -5568,6 +5568,7 @@ fieldset.field legend {
   overflow-wrap: normal;
 }
 
+.discover-row .status-badge,
 .discover-table .status-badge,
 .jobs-table .status-badge {
   margin-left: 0;

@@ -105,12 +105,12 @@ describe("the review list", () => {
 
   it("shows scores and follows the chosen order", () => {
     const scores = { "1": { score: 88, verdict: "strong" }, "2": { score: 30, verdict: "skip" } };
-    const view = render(<MemoryRouter><InboxSection {...props} scores={scores} sort="fit" /></MemoryRouter>);
+    const view = render(<MemoryRouter><InboxSection {...props} shortlist={{ scores, best: [] }} sort="fit" /></MemoryRouter>);
     expect(order()).toEqual(["One", "Two", "Three"]);
     expect(screen.getByText("88 · Strong fit")).toBeInTheDocument();
-    view.rerender(<MemoryRouter><InboxSection {...props} scores={scores} sort="fit-asc" /></MemoryRouter>);
+    view.rerender(<MemoryRouter><InboxSection {...props} shortlist={{ scores, best: [] }} sort="fit-asc" /></MemoryRouter>);
     expect(order()).toEqual(["Two", "One", "Three"]);
-    view.rerender(<MemoryRouter><InboxSection {...props} scores={scores} /></MemoryRouter>);
+    view.rerender(<MemoryRouter><InboxSection {...props} shortlist={{ scores, best: [] }} /></MemoryRouter>);
     expect(order()).toEqual(["Three", "Two", "One"]);
   });
 

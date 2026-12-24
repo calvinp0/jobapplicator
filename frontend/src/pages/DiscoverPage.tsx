@@ -14,7 +14,7 @@ import {
   WatchlistSection,
 } from "../components/discover";
 import { FilterChips, PageHeader, Tabs, Toolbar, ToolbarGroup } from "../components/ui";
-import type { InboxScores } from "../api/inboxShortlist";
+import type { InboxShortlist as Shortlist } from "../api/inboxShortlist";
 import { ListFilterBar } from "../components/jobs/ListFilterBar";
 import { LIST_SORTS, useListFilters } from "../lib/listFilters";
 import { InboxShortlist } from "../components/discover/InboxShortlist";
@@ -120,7 +120,8 @@ export function DiscoverPage() {
     () => (filtering ? new Set(shown.map((c) => c.id)) : undefined),
     [filtering, shown],
   );
-  const [scores, setScores] = useState<InboxScores>({});
+  const [shortlist, setShortlist] = useState<Shortlist | null>(null);
+  const byFit = filters.sort !== "newest";
   const tabs: TabItem<DiscoverTab>[] = [
     { key: "review", label: "To review", count: toReview },
     { key: "boards", label: "Boards", count: sources ? sources.length : null },
@@ -162,7 +163,8 @@ export function DiscoverPage() {
                   waiting={toReview}
                   setCaptures={capturesList.change}
                   only={shownIds}
-                  onScores={setScores}
+                  onLoaded={setShortlist}
+                  compact={byFit}
                 />
               </>
             ) : null}
@@ -173,7 +175,8 @@ export function DiscoverPage() {
               onRetry={() => void loadCaptures()}
               setCaptures={capturesList.change}
               sort={filters.sort}
-              scores={scores}
+              shortlist={shortlist}
+              showFit={byFit}
               keep={filtering ? keep : undefined}
             />
           </>

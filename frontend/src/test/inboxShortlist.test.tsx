@@ -19,6 +19,8 @@ vi.mock("../api", async (original) => ({
   dismissCapture: api.dismissCapture,
 }));
 
+import type { JobCapture } from "../api";
+import { InboxSection } from "../components/discover";
 import { InboxShortlist } from "../components/discover/InboxShortlist";
 
 const idle = {
@@ -62,18 +64,38 @@ describe("InboxShortlist", () => {
   });
 
   it("hands the scores to the list below and keeps to the filters", async () => {
-    const onScores = vi.fn();
+    const onLoaded = vi.fn();
     render(
       <MemoryRouter>
-        <InboxShortlist waiting={4} setCaptures={setCaptures} only={new Set(["c4", "c5"])} onScores={onScores} />
+        <InboxShortlist waiting={4} setCaptures={setCaptures} only={new Set(["c4", "c5"])} onLoaded={onLoaded} />
       </MemoryRouter>,
     );
     expect(await screen.findByText(/No scored posting worth applying to matches these filters/)).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Python Engineer" })).toBeNull();
-    expect(onScores).toHaveBeenCalledWith(list.scores);
+    expect(onLoaded).toHaveBeenCalledWith(list);
     api.scoreInboxNext.mockResolvedValue(idle);
     await userEvent.click(screen.getByRole("button", { name: "Score the next 2" }));
     expect(api.scoreInboxNext).toHaveBeenCalledWith({ only: ["c4", "c5"] });
+  });
+
+  it("leaves the cards to the sorted list below, and keeps the scoring buttons", async () => {
+    render(<MemoryRouter><InboxShortlist waiting={4} setCaptures={setCaptures} compact /></MemoryRouter>);
+    expect(await screen.findByRole("button", { name: "Score the next 20" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Python Engineer" })).toBeNull();
+  });
+
+  it("shows a scored posting's gaps in the list when it is sorted by fit", () => {
+    const capture = {
+      id: "c1", title: "Python Engineer", company: "Example", capture_method: "ats_board_poll", description_text: "x",
+      user_confirmed: false, captured_at: "2026-12-22T10:00:00Z",
+    } as unknown as JobCapture;
+    render(
+      <MemoryRouter>
+        <InboxSection captures={[capture]} loadError={null} hasSources onRetry={vi.fn()} setCaptures={setCaptures}
+          sort="fit" shortlist={list as never} showFit />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText("Missing required: aws")).toBeInTheDocument();
   });
 
   it("scores everything left once you agree to the time it takes", async () => {

@@ -6,12 +6,12 @@ import type { JobCapture } from "../../api";
 import { getFitBatch, stopFitBatch } from "../../api/companyRoles";
 import type { FitBatchStatus } from "../../api/companyRoles";
 import { getInboxShortlist, scoreInboxNext } from "../../api/inboxShortlist";
-import type { InboxScores, InboxShortlist as Shortlist } from "../../api/inboxShortlist";
+import type { InboxShortlist as Shortlist } from "../../api/inboxShortlist";
 import { extractApiDetail } from "../../lib/api-errors";
-import { Dealbreakers, Reasons, RequirementChecklist } from "../jobs/JobFitCard";
 import { Button } from "../ui";
 import { DiscoverSection } from "./DiscoverSection";
-import { preferredGaps, requiredGaps, VERDICT_WORDS } from "./referralModel";
+import { PostingFit } from "./PostingFit";
+import { VERDICT_WORDS } from "./referralModel";
 
 const POLL_MS = 3000;
 /** Rows shown at a time. */
@@ -33,15 +33,17 @@ interface InboxShortlistProps {
   setCaptures: Dispatch<SetStateAction<JobCapture[] | null>>;
   /** The postings the page's filters show; unset while none are on. */
   only?: ReadonlySet<string>;
-  /** Told the scores whenever they are read, for the list below. */
-  onScores?: (scores: InboxScores) => void;
+  /** Told the shortlist whenever it is read, for the list below. */
+  onLoaded?: (list: Shortlist) => void;
+  /** Leave out the cards: the list below is sorted by fit and shows the same. */
+  compact?: boolean;
 }
 
 /**
  * The postings waiting for review that fit best. A title screen sets aside
  * plain mismatches, and each press scores the next likeliest ones.
  */
-export function InboxShortlist({ waiting, setCaptures, only, onScores }: InboxShortlistProps) {
+export function InboxShortlist({ waiting, setCaptures, only, onLoaded, compact = false }: InboxShortlistProps) {
   const [list, setList] = useState<Shortlist | null>(null);
   const [batch, setBatch] = useState<FitBatchStatus | null>(null);
   const [asking, setAsking] = useState(false);
@@ -58,12 +60,12 @@ export function InboxShortlist({ waiting, setCaptures, only, onScores }: InboxSh
       const next = await getInboxShortlist();
       if (mine === request.current) {
         setList(next);
-        onScores?.(next.scores);
+        onLoaded?.(next);
       }
     } catch (err: unknown) {
       if (mine === request.current) setError(extractApiDetail(err));
     }
-  }, [onScores]);
+  }, [onLoaded]);
 
   useEffect(() => {
     void load();
@@ -172,8 +174,8 @@ export function InboxShortlist({ waiting, setCaptures, only, onScores }: InboxSh
   return (
     <DiscoverSection
       ref={headingRef}
-      title="Best fits"
-      description="The waiting postings that fit you best. Titles that plainly do not fit are set aside, and the rest are scored against your files, likeliest first."
+      title={compact ? "Scoring" : "Best fits"}
+      description={compact ? undefined : "The waiting postings that fit you best. Titles that plainly do not fit are set aside, and the rest are scored against your files, likeliest first."}
     >
       {list ? (
         <div className="referral-bar">
@@ -237,7 +239,7 @@ export function InboxShortlist({ waiting, setCaptures, only, onScores }: InboxSh
         </details>
       ) : null}
 
-      {list && best.length === 0 ? (
+      {list && !compact && best.length === 0 ? (
         <p className="muted">
           {list.best.length
             ? "No scored posting worth applying to matches these filters."
@@ -246,13 +248,10 @@ export function InboxShortlist({ waiting, setCaptures, only, onScores }: InboxSh
             : "Nothing scored yet."}
         </p>
       ) : null}
-      {list && best.length > 0 ? (
+      {list && !compact && best.length > 0 ? (
         <ol className="referral-list">
           {best.map((posting) => {
             const { fit } = posting;
-            const required = requiredGaps(posting);
-            const preferred = preferredGaps(posting);
-            const gaps = required.length + preferred.length;
             const label = [posting.title, posting.company].filter(Boolean).join(" at ");
             return (
               <li key={posting.id} className="referral-item">
@@ -278,23 +277,7 @@ export function InboxShortlist({ waiting, setCaptures, only, onScores }: InboxSh
                       .filter(Boolean)
                       .join(" · ")}
                   </p>
-                  <p className="referral-gaps">
-                    {required.length
-                      ? `Missing required: ${required.map((r) => r.skill).join(", ")}`
-                      : "Meets every required item"}
-                    {preferred.length
-                      ? ` · Missing preferred: ${preferred.map((r) => r.skill).join(", ")}`
-                      : ""}
-                  </p>
-                  {fit.reasons[0] ? <p className="referral-reason">{fit.reasons[0]}</p> : null}
-                  <details className="referral-details">
-                    <summary>{gaps ? `See ${plural(gaps, "gap")} and matches` : "Every requirement"}</summary>
-                    <div className="referral-details-body">
-                      <Dealbreakers fit={fit} />
-                      <RequirementChecklist fit={fit} />
-                      <Reasons reasons={fit.reasons} />
-                    </div>
-                  </details>
+                  <PostingFit fit={fit} />
                 </div>
                 <div className="referral-item-actions">
                   <Button

@@ -5,11 +5,12 @@ import { confirmCapture, dismissCapture } from "../../api";
 import type { JobCapture } from "../../api";
 import { extractApiDetail } from "../../lib/api-errors";
 import { parseTimestamp } from "../../lib/workflow";
-import type { InboxScores } from "../../api/inboxShortlist";
+import type { InboxShortlist } from "../../api/inboxShortlist";
 import { sortByScore } from "../../lib/listFilters";
 import type { ListSort } from "../../lib/listFilters";
 import { verdictBadgeVariant, verdictLabel } from "../jobs/fitModel";
 import { Button, EmptyState, StatusBadge } from "../ui";
+import { PostingFit } from "./PostingFit";
 import { DiscoverSection } from "./DiscoverSection";
 import {
   discoveredInbox,
@@ -28,12 +29,15 @@ interface InboxSectionProps {
   onRetry: () => void;
   setCaptures: Dispatch<SetStateAction<JobCapture[] | null>>;
   sort?: ListSort;
-  scores?: InboxScores;
+  /** Where the scores and their details come from; null until read. */
+  shortlist?: Pick<InboxShortlist, "scores" | "best"> | null;
+  /** Show each scored posting's gaps in its row. */
+  showFit?: boolean;
   /** Set while the page's filters are on. */
   keep?: (capture: JobCapture) => boolean;
 }
 
-const NO_SCORES: InboxScores = {};
+const NO_SCORES: InboxShortlist["scores"] = {};
 
 type ActionKind = "primary" | "dismiss";
 
@@ -49,9 +53,15 @@ export function InboxSection({
   onRetry,
   setCaptures,
   sort = "newest",
-  scores = NO_SCORES,
+  shortlist = null,
+  showFit = false,
   keep,
 }: InboxSectionProps) {
+  const scores = shortlist?.scores ?? NO_SCORES;
+  const details = useMemo(
+    () => new Map((showFit ? (shortlist?.best ?? []) : []).map((p) => [p.id, p.fit])),
+    [shortlist, showFit],
+  );
   const items = useMemo(
     () =>
       sortByScore(
@@ -241,6 +251,7 @@ export function InboxSection({
             const rowError = rowErrors[capture.id];
             const describable = hasDescription(capture);
             const fit = scores[capture.id];
+            const detail = details.get(capture.id);
             return (
               <li key={capture.id} className="discover-row">
                 <div className="discover-row-main">
@@ -264,6 +275,7 @@ export function InboxSection({
                       </StatusBadge>
                     </p>
                   ) : null}
+                  {detail ? <PostingFit fit={detail} /> : null}
                   {foundAt ? (
                     <p className="discover-row-meta">
                       Found{" "}
