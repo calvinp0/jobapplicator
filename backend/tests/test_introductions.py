@@ -88,7 +88,7 @@ def test_a_file_without_companies_says_why_it_is_no_use(client):
 
 def test_connections_at_the_jobs_company_your_field_first(client):
     job = _job(client)
-    assert client.get(f"/jobs/{job}/introductions").json() == {"connections": 0, "contacts": [], "introductions": []}
+    assert client.get(f"/jobs/{job}/introductions").json() == {"connections": 0, "contacts": [], "introductions": [], "introducers": []}
     assert client.put("/contacts", json={"csv": FILE}).json()["total"] == 5
     view = client.get(f"/jobs/{job}/introductions").json()
     assert [(c["name"], c["field"], c["match"]) for c in view["contacts"]] == [
@@ -135,3 +135,35 @@ def test_an_ask_needs_a_person_and_a_company(client):
     assert client.post("/introductions", json={"connector_name": "Sam"}).status_code == 422
     assert client.post("/introductions", json={"job_id": "nope", "connector_name": "Sam"}).status_code == 404
     assert client.patch("/introductions/nope", json={"status": "asked"}).status_code == 404
+
+
+SEARCH = "https://www.linkedin.com/search/results/people/?keywords=Acme&network=%5B%22S%22%5D&connectionOf="
+
+
+@pytest.mark.parametrize(
+    ("link", "expected"),
+    [
+        (SEARCH + "%5B%22ACoAAExample_-1%22%5D", "ACoAAExample_-1"),
+        (SEARCH + "ACoAAExample_-1", "ACoAAExample_-1"),
+        (SEARCH + "%5B%22ACoAAExample1%22%2C%22ACoAAExample2%22%5D", None),
+        (SEARCH, None),
+        (SEARCH.replace("www.linkedin.com", "linkedin.com.evil.example") + "ACoAAExample1", None),
+        ("https://www.linkedin.com/in/dana-example", None),
+        ("https://[bad", None),
+    ],
+)
+def test_the_person_a_search_is_limited_to(link, expected):
+    assert introductions.member_id_from(link) == expected
+
+
+def test_introducers_are_saved_once_and_shown_on_every_job(client):
+    refused = client.post("/introducers", json={"name": "Sam Friend", "link": "https://www.linkedin.com/in/sam"})
+    assert refused.status_code == 422 and "Connections of" in refused.json()["detail"]["message"]
+    link = SEARCH + "%5B%22ACoAAExample1%22%5D"
+    client.post("/introducers", json={"name": "Sam", "link": link})
+    saved = client.post("/introducers", json={"name": "Sam Friend", "link": link}).json()
+    assert [(p["name"], p["member_id"]) for p in saved] == [("Sam Friend", "ACoAAExample1")]
+    assert client.get(f"/jobs/{_job(client)}/introductions").json()["introducers"] == saved
+    assert client.delete(f"/introducers/{saved[0]['id']}").status_code == 204
+    assert client.get("/introducers").json() == []
+    assert client.delete(f"/introducers/{saved[0]['id']}").status_code == 404

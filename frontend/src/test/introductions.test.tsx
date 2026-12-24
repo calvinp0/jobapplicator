@@ -4,9 +4,9 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 
 const api = vi.hoisted(() => ({
-  getContacts: vi.fn(),
-  importContacts: vi.fn(),
-  deleteContacts: vi.fn(),
+  listIntroducers: vi.fn(),
+  addIntroducer: vi.fn(),
+  deleteIntroducer: vi.fn(),
   getJobIntroductions: vi.fn(),
   listIntroductions: vi.fn(),
   createIntroduction: vi.fn(),
@@ -50,7 +50,7 @@ function clipboard() {
 
 beforeEach(() => {
   vi.resetAllMocks();
-  api.getContacts.mockResolvedValue({ total: 0, imported_at: null });
+  api.listIntroducers.mockResolvedValue([]);
   api.listIntroductions.mockResolvedValue([]);
 });
 
@@ -58,7 +58,7 @@ describe("introduction model", () => {
   it("searches second-degree connections by company and field", () => {
     const url = new URL(peopleSearchUrl("A&B Labs", "Senior MLOps Engineer"));
     expect(url.origin + url.pathname).toBe("https://www.linkedin.com/search/results/people/");
-    expect(url.searchParams.get("keywords")).toBe("A&B Labs machine learning");
+    expect(url.searchParams.get("keywords")).toBe('"A&B Labs" machine learning');
     expect(url.searchParams.get("network")).toBe('["S"]');
     expect(["DevOps Engineer", "Data Engineer", "Backend Developer"].map(searchField)).toEqual(["devops", "data", "software"]);
   });
@@ -94,6 +94,7 @@ describe("introductions on a job", () => {
       connections: 300,
       contacts: [contact(), contact({ id: "c2", name: "Tal Other", company: "Acme Robotics", match: "maybe" })],
       introductions: [],
+      introducers: [],
     });
     const user = userEvent.setup();
     show(<JobIntroductions job={JOB} />);
@@ -102,10 +103,10 @@ describe("introductions on a job", () => {
     expect(await screen.findByRole("link", { name: "Noa Sample" })).toHaveAttribute("href", "https://www.linkedin.com/in/noa-sample");
     expect(screen.getByText("Data Engineer · Acme · your field")).toBeInTheDocument();
     expect(screen.getByText("Similar company names (1)")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Search LinkedIn for Acme machine learning" })).toHaveAttribute("target", "_blank");
+    expect(screen.getByRole("link", { name: "Search all connections for Acme machine learning" })).toHaveAttribute("target", "_blank");
 
     const own = new URL(screen.getByRole("link", { name: "Search your connections for Acme" }).getAttribute("href")!);
-    expect([own.searchParams.get("keywords"), own.searchParams.get("network")]).toEqual(["Acme", '["F"]']);
+    expect([own.searchParams.get("keywords"), own.searchParams.get("network")]).toEqual(['"Acme"', '["F"]']);
 
     api.createIntroduction.mockResolvedValue(ask());
     await user.click(screen.getByRole("button", { name: "Plan to ask Noa Sample" }));
@@ -117,8 +118,8 @@ describe("introductions on a job", () => {
   it("saves a match found on LinkedIn, copies the message and follows the answer", async () => {
     const row = ask();
     api.getJobIntroductions
-      .mockResolvedValueOnce({ connections: 0, contacts: [], introductions: [] })
-      .mockResolvedValue({ connections: 0, contacts: [], introductions: [row] });
+      .mockResolvedValueOnce({ connections: 0, contacts: [], introductions: [], introducers: [] })
+      .mockResolvedValue({ connections: 0, contacts: [], introductions: [row], introducers: [] });
     api.createIntroduction.mockResolvedValue(row);
     api.updateIntroduction.mockResolvedValue({ ...row, status: "asked" });
     const user = userEvent.setup();
@@ -134,8 +135,26 @@ describe("introductions on a job", () => {
     expect(api.updateIntroduction).toHaveBeenCalledWith(row.id, { status: "asked" });
   });
 
+  it("searches one person's connections, and fills in their name", async () => {
+    api.getJobIntroductions.mockResolvedValue({
+      connections: 0, contacts: [], introductions: [],
+      introducers: [{ id: "p1", name: "Sam Friend", member_id: "ACoAAExample1" }],
+    });
+    const user = userEvent.setup();
+    show(<JobIntroductions job={JOB} />);
+    await user.click(screen.getByRole("button", { name: "Who can introduce me?" }));
+    const link = await screen.findByRole("link", { name: "Who does Sam Friend know at Acme?" });
+    const query = new URL(link.getAttribute("href")!).searchParams;
+    expect([query.get("keywords"), query.get("network"), query.get("connectionOf")]).toEqual([
+      '"Acme"', '["S"]', '["ACoAAExample1"]',
+    ]);
+    link.addEventListener("click", (e) => e.preventDefault());
+    await user.click(link);
+    expect(screen.getByLabelText("Your connection")).toHaveValue("Sam Friend");
+  });
+
   it("saves a connection who works there", async () => {
-    api.getJobIntroductions.mockResolvedValue({ connections: 0, contacts: [], introductions: [] });
+    api.getJobIntroductions.mockResolvedValue({ connections: 0, contacts: [], introductions: [], introducers: [] });
     api.createIntroduction.mockResolvedValue(ask());
     const user = userEvent.setup();
     show(<JobIntroductions job={JOB} />);
@@ -180,15 +199,16 @@ describe("the Introductions tab", () => {
     await waitFor(() => expect(api.updateIntroduction).toHaveBeenCalledTimes(2));
   });
 
-  it("imports the file LinkedIn gives you", async () => {
-    api.importContacts.mockResolvedValue({ total: 321, imported_at: "2026-12-24T08:00:00Z" });
+  it("saves a person from a LinkedIn search, and removes them", async () => {
+    const sam = { id: "p1", name: "Sam Friend", member_id: "ACoAAExample1" };
+    api.listIntroducers.mockResolvedValueOnce([]).mockResolvedValue([sam]);
     const user = userEvent.setup();
     show(<IntroductionsSection />);
-    await screen.findByText("None imported yet.");
-    const file = new File(["First Name"], "Connections.csv", { type: "text/csv" });
-    file.text = async () => "First Name"; // jsdom has no File.text
-    await user.upload(screen.getByLabelText("Connections.csv"), file);
-    expect(await screen.findByText("321 connections imported.")).toBeInTheDocument();
-    expect(api.importContacts).toHaveBeenCalledWith("First Name");
+    await user.type(await screen.findByLabelText("Their name"), "Sam Friend");
+    await user.type(screen.getByLabelText("LinkedIn search address"), "https://www.linkedin.com/x");
+    await user.click(screen.getByRole("button", { name: "Save person" }));
+    expect(api.addIntroducer).toHaveBeenCalledWith("Sam Friend", "https://www.linkedin.com/x");
+    await user.click(await screen.findByRole("button", { name: "Remove Sam Friend" }));
+    expect(api.deleteIntroducer).toHaveBeenCalledWith("p1");
   });
 });

@@ -884,6 +884,18 @@ class Contact(Base):
     imported_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_now)
 
 
+class Introducer(Base):
+    """A connection who offered to introduce you, for LinkedIn's search (ADR-019)."""
+
+    __tablename__ = "introducers"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    name: Mapped[str] = mapped_column(String(256), nullable=False)
+    # LinkedIn's id for the person, from its "Connections of" search filter.
+    member_id: Mapped[str] = mapped_column(String(128), nullable=False, unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_now)
+
+
 class Introduction(Base):
     """One ask: a connection of yours, a company, and who they can reach there.
 

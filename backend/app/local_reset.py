@@ -40,6 +40,7 @@ from .models import (
     ApplicationQuestion,
     CoverLetterDraft,
     Interview,
+    Introducer,
     Introduction,
     Offer,
     ClaudeRun,
@@ -115,6 +116,7 @@ def create_backup(now: Optional[datetime] = None) -> Optional[str]:
 # source material survives a reset.
 _RESET_MODELS: tuple[tuple[str, type], ...] = (
     ("introductions", Introduction),
+    ("introducers", Introducer),
     ("application_events", ApplicationEvent),
     ("email_links", EmailLink),
     ("revision_feedbacks", RevisionFeedback),

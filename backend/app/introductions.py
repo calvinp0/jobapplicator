@@ -14,6 +14,7 @@ import re
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from typing import Any, Optional
+from urllib.parse import parse_qs, urlsplit
 
 from sqlalchemy.orm import Session
 
@@ -208,3 +209,19 @@ def contacts_at(db: Session, company: str) -> list[dict[str, Any]]:
             }
         )
     return sorted(found, key=lambda c: (c["match"] != "yes", _FIELD_ORDER[c["field"]], c["name"].lower()))
+
+
+_MEMBER_ID = re.compile(r"[A-Za-z0-9_-]{8,128}")
+
+
+def member_id_from(link: str) -> Optional[str]:
+    """The one person a LinkedIn people search is limited to (``connectionOf``)."""
+    try:
+        parts = urlsplit(link.strip())
+        host = parts.hostname or ""
+    except ValueError:
+        return None
+    if parts.scheme != "https" or not (host == "linkedin.com" or host.endswith(".linkedin.com")):
+        return None
+    ids = re.findall(r'[^\[\]",\s]+', " ".join(parse_qs(parts.query).get("connectionOf", [])))
+    return ids[0] if len(ids) == 1 and _MEMBER_ID.fullmatch(ids[0]) else None

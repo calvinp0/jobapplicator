@@ -207,8 +207,33 @@ export function JobIntroductions({ job }: { job: JobLike }) {
 
               <section aria-labelledby={`${ids}-second`}>
                 <h4 id={`${ids}-second`}>People your connections know</h4>
+                {view.introducers.length ? (
+                  <div className="intro-buttons">
+                    {view.introducers.map((person) => (
+                      <ButtonLink
+                        key={person.id}
+                        size="sm"
+                        href={peopleSearchUrl(job.company, job.title, person.member_id)}
+                        target="_blank"
+                        rel="noreferrer"
+                        onClick={() => {
+                          setConnector(person.name);
+                          setWorksThere(false);
+                        }}
+                      >
+                        Who does {person.name} know at {job.company}?
+                      </ButtonLink>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="intro-help">
+                    Has someone offered to introduce you? Add them on Discover, Introductions, and every job gets a
+                    search of their connections.
+                  </p>
+                )}
                 <p className="intro-help">
-                  LinkedIn shows them to you: open the search, set Current company to {job.company}, and look for the
+                  LinkedIn shows them to you: open the search, set Current companies to {job.company} so that only people who
+                  work there now are left, and look for the
                   connection you share under each name. Then save the two names below.
                 </p>
                 <ButtonLink
@@ -218,7 +243,7 @@ export function JobIntroductions({ job }: { job: JobLike }) {
                   target="_blank"
                   rel="noreferrer"
                 >
-                  Search LinkedIn for {job.company} {searchField(job.title)}
+                  Search all connections for {job.company} {searchField(job.title)}
                 </ButtonLink>
               </section>
 

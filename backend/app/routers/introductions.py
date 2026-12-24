@@ -13,7 +13,7 @@ from typing_extensions import Annotated
 
 from .. import introductions
 from ..db import get_db
-from ..models import Contact, Introduction, Job
+from ..models import Contact, Introducer, Introduction, Job
 
 router = APIRouter(tags=["introductions"])
 
@@ -26,6 +26,13 @@ Note = Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)]
 
 class ConnectionsFile(BaseModel):
     csv: str = Field(min_length=1, max_length=introductions.MAX_CSV_CHARS)
+
+
+class IntroducerCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: Name
+    link: str = Field(min_length=1, max_length=4096)
 
 
 class IntroductionCreate(BaseModel):
@@ -104,6 +111,47 @@ def delete_contacts(db: Session = Depends(get_db)) -> Response:
     return Response(status_code=204)
 
 
+def _introducers(db: Session) -> list[dict[str, Any]]:
+    rows = db.query(Introducer).order_by(Introducer.created_at)
+    return [{"id": row.id, "name": row.name, "member_id": row.member_id} for row in rows]
+
+
+@router.get("/introducers")
+def list_introducers(db: Session = Depends(get_db)) -> list[dict[str, Any]]:
+    return _introducers(db)
+
+
+@router.post("/introducers", status_code=201)
+def add_introducer(payload: IntroducerCreate, db: Session = Depends(get_db)) -> list[dict[str, Any]]:
+    """Save who a LinkedIn search is limited to. The same person again is renamed."""
+    member_id = introductions.member_id_from(payload.link)
+    if member_id is None:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "message": "This link does not name one person. In LinkedIn's people search, set Connections of "
+                "to that person only, show the results, and copy the whole address."
+            },
+        )
+    row = db.query(Introducer).filter(Introducer.member_id == member_id).one_or_none()
+    if row is None:
+        db.add(Introducer(name=payload.name, member_id=member_id))
+    else:
+        row.name = payload.name
+    db.commit()
+    return _introducers(db)
+
+
+@router.delete("/introducers/{introducer_id}", status_code=204)
+def delete_introducer(introducer_id: str, db: Session = Depends(get_db)) -> Response:
+    row = db.get(Introducer, introducer_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail={"message": "Person not found"})
+    db.delete(row)
+    db.commit()
+    return Response(status_code=204)
+
+
 def _find_job(db: Session, job_id: str) -> Job:
     job = db.get(Job, job_id)
     if job is None:
@@ -124,6 +172,7 @@ def for_job(job_id: str, db: Session = Depends(get_db)) -> dict[str, Any]:
         "connections": _contacts_state(db)["total"],
         "contacts": introductions.contacts_at(db, job.company),
         "introductions": _views(db, rows),
+        "introducers": _introducers(db),
     }
 
 

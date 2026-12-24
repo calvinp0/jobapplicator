@@ -1,26 +1,26 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { ChangeEvent, FormEvent } from "react";
+import type { FormEvent } from "react";
 import {
+  addIntroducer,
   createIntroduction,
-  deleteContacts,
+  deleteIntroducer,
   deleteIntroduction,
-  getContacts,
-  importContacts,
+  listIntroducers,
   listIntroductions,
   updateIntroduction,
 } from "../../api/introductions";
-import type { ContactsState, Introduction } from "../../api/introductions";
+import type { Introducer, Introduction } from "../../api/introductions";
 import { extractApiDetail } from "../../lib/api-errors";
 import { DiscoverSection } from "../discover/DiscoverSection";
 import { Button, EmptyState } from "../ui";
 import { IntroductionRow } from "./IntroductionRow";
 import { askMessage, connectors } from "./introductionModel";
 
-const people = (n: number) => `${n} ${n === 1 ? "connection" : "connections"}`;
-
-/** Your connections, and everyone you could ask, grouped by person. */
+/** Who can introduce you, and everyone you could ask, grouped by person. */
 export function IntroductionsSection() {
-  const [contacts, setContacts] = useState<ContactsState | null>(null);
+  const [introducers, setIntroducers] = useState<Introducer[] | null>(null);
+  const [introducer, setIntroducer] = useState("");
+  const [link, setLink] = useState("");
   const [rows, setRows] = useState<Introduction[] | null>(null);
   const [name, setName] = useState("");
   const [employee, setEmployee] = useState("");
@@ -32,9 +32,9 @@ export function IntroductionsSection() {
   const mounted = useRef(true);
 
   const load = useCallback(async () => {
-    const [state, list] = await Promise.all([getContacts(), listIntroductions()]);
+    const [helpers, list] = await Promise.all([listIntroducers(), listIntroductions()]);
     if (!mounted.current) return;
-    setContacts(state);
+    setIntroducers(helpers);
     setRows(list);
   }, []);
 
@@ -67,11 +67,17 @@ export function IntroductionsSection() {
 
   const groups = useMemo(() => connectors(rows ?? []), [rows]);
 
-  function pickFile(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
-    event.target.value = "";
-    if (!file) return;
-    void act(async () => `${people((await importContacts(await file.text())).total)} imported.`);
+  async function submitIntroducer(event: FormEvent) {
+    event.preventDefault();
+    if (busy || !introducer.trim() || !link.trim()) return;
+    const saved = await act(async () => {
+      await addIntroducer(introducer, link);
+      return `Saved ${introducer.trim()}. Open a job and press Who can introduce me?`;
+    });
+    if (saved) {
+      setIntroducer("");
+      setLink("");
+    }
   }
 
   async function submit(event: FormEvent) {
@@ -186,44 +192,54 @@ export function IntroductionsSection() {
       </DiscoverSection>
 
       <DiscoverSection
-        title="An older LinkedIn export"
-        description="Optional. LinkedIn took companies out of its export on 20 December 2026, so only a file from before then can show who you know at a job's company. Without one, use the search on each job."
+        title="People who can introduce you"
+        description="Save someone once, and every job gets a button that searches their LinkedIn connections at that company."
       >
-        <p>
-          {contacts === null
-            ? "Loading…"
-            : contacts.total
-              ? `${people(contacts.total)}, imported ${new Date(contacts.imported_at ?? "").toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}.`
-              : "None imported yet."}
-        </p>
+        {introducers?.length ? (
+          <ul className="intro-list">
+            {introducers.map((person) => (
+              <li className="intro-row" key={person.id}>
+                <div className="intro-main">
+                  <p className="intro-who">{person.name}</p>
+                </div>
+                <div className="intro-actions">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled={busy}
+                    aria-label={`Remove ${person.name}`}
+                    onClick={() =>
+                      void act(async () => {
+                        await deleteIntroducer(person.id);
+                        return `Removed ${person.name}.`;
+                      })
+                    }
+                  >
+                    Remove
+                  </Button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        ) : null}
         <ol className="intro-steps">
-          <li>Unzip the export.</li>
-          <li>Choose the file named Connections.csv here. It replaces the last one.</li>
+          <li>In LinkedIn, search for any company, choose People, then All filters.</li>
+          <li>Under Connections of, pick the person, and show the results.</li>
+          <li>Copy the whole address of that page and paste it here.</li>
         </ol>
-        <div className="intro-buttons">
+        <form className="intro-form" onSubmit={(e) => void submitIntroducer(e)}>
           <label className="field">
-            <span>Connections.csv</span>
-            <input type="file" accept=".csv,text/csv" disabled={busy} onChange={pickFile} />
+            <span>Their name</span>
+            <input value={introducer} maxLength={256} required autoComplete="off" onChange={(e) => setIntroducer(e.target.value)} />
           </label>
-          {contacts?.total ? (
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled={busy}
-              onClick={() => {
-                if (window.confirm("Delete your imported connections from this app?")) {
-                  void act(async () => {
-                    await deleteContacts();
-                    return "Imported connections deleted.";
-                  });
-                }
-              }}
-            >
-              Delete imported connections
-            </Button>
-          ) : null}
-        </div>
-        <p className="intro-help">Email addresses in the file are not kept, and no name is sent to an AI model.</p>
+          <label className="field">
+            <span>LinkedIn search address</span>
+            <input value={link} maxLength={4096} required autoComplete="off" onChange={(e) => setLink(e.target.value)} />
+          </label>
+          <Button type="submit" size="sm" disabled={busy}>
+            Save person
+          </Button>
+        </form>
       </DiscoverSection>
     </>
   );

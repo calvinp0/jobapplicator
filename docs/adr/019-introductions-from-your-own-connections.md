@@ -34,6 +34,13 @@ now found like second-degree ones, through a link to LinkedIn's own search
 that the user opens, and typed in. Refilling the missing columns by visiting
 profiles or through a paid service stays ruled out.
 
+**Update, 24 December 2026 (2):** the user can save a connection who offered
+to introduce them, by pasting a LinkedIn search limited to that person's
+connections. Each job then links to that search for its company. The app keeps
+the name and LinkedIn's id for the person, and still requests nothing from
+LinkedIn. The page no longer offers the file import, since a current file is
+of no use; the endpoint remains.
+
 ## Rationale
 
 The matching the user asked for is LinkedIn's own feature, so linking to it

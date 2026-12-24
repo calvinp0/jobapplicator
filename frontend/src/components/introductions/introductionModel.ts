@@ -24,15 +24,21 @@ export function searchField(jobTitle: string): string {
   return FIELDS.find(([pattern]) => pattern.test(jobTitle))?.[1] ?? "software";
 }
 
+/** Quoted, because LinkedIn otherwise shows people who match any other word. */
+const exactly = (company: string) => `"${company.replace(/"/g, " ").trim()}"`;
+
 /**
  * LinkedIn's own people search: second-degree connections who mention the
  * company and the field. It opens in the user's browser; the app never
- * requests it (ADR-014, ADR-019).
+ * requests it (ADR-014, ADR-019). `connectionOf` limits it to the connections
+ * of one person, by LinkedIn's id for them, and leaves the field out: they are
+ * few, and a common word like "software" crowds out the company.
  */
-export function peopleSearchUrl(company: string, jobTitle: string): string {
+export function peopleSearchUrl(company: string, jobTitle: string, connectionOf?: string): string {
   const query = new URLSearchParams({
-    keywords: `${company} ${searchField(jobTitle)}`,
+    keywords: connectionOf ? exactly(company) : `${exactly(company)} ${searchField(jobTitle)}`,
     network: '["S"]',
+    ...(connectionOf ? { origin: "FACETED_SEARCH", connectionOf: JSON.stringify([connectionOf]) } : {}),
   });
   return `https://www.linkedin.com/search/results/people/?${query}`;
 }
@@ -53,7 +59,7 @@ const roleLines = (rows: Introduction[]) => {
 
 /** The same search for the user's own connections, in any job there. */
 export function ownPeopleSearchUrl(company: string): string {
-  const query = new URLSearchParams({ keywords: company, network: '["F"]' });
+  const query = new URLSearchParams({ keywords: exactly(company), network: '["F"]' });
   return `https://www.linkedin.com/search/results/people/?${query}`;
 }
 

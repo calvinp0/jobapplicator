@@ -1139,10 +1139,17 @@ by side.
 - `GET /contacts`: `{total, imported_at}`. `PUT /contacts {csv}` replaces the
   list with LinkedIn's `Connections.csv` (422 with a message when it is another
   file, and the old list stays). `DELETE /contacts` forgets it.
-- `GET /jobs/{id}/introductions`: `{connections, contacts, introductions}`.
+- `GET /jobs/{id}/introductions`: `{connections, contacts, introductions,
+  introducers}`.
   `contacts` are your connections at the job's company, each with `field`
   (`technical`, `recruiting`, `other`, from the job title) and `match` (`yes`,
   or `maybe` when one company name only starts like the other).
+- `GET /introducers`: `[{id, name, member_id}]`, the connections who offered to
+  introduce you. `POST /introducers {name, link}` takes the address of a
+  LinkedIn people search with "Connections of" set to that one person, keeps
+  only LinkedIn's id for them, and answers with the whole list (422 with a
+  message for another link; the same person again is renamed).
+  `DELETE /introducers/{id}` removes one.
 - `GET /introductions` lists every ask; `POST /introductions` records one from
   `job_id` or `company`, with `connector_name` and optionally `direct`,
   `employee_name` and `employee_position`. `PATCH /introductions/{id}` takes

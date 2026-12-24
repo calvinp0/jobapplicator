@@ -46,20 +46,23 @@ export interface JobIntroductionsView {
   connections: number;
   contacts: CompanyContact[];
   introductions: Introduction[];
+  introducers: Introducer[];
 }
 
-export interface ContactsState {
-  total: number;
-  imported_at: string | null;
+/** A connection who can introduce you, and LinkedIn's id for their connections. */
+export interface Introducer {
+  id: string;
+  name: string;
+  member_id: string;
 }
 
-export const getContacts = (): Promise<ContactsState> => apiRequest("/contacts");
+export const listIntroducers = (): Promise<Introducer[]> => apiRequest("/introducers");
 
-/** Replaces your connections with those in LinkedIn's Connections.csv. */
-export const importContacts = (csv: string): Promise<ContactsState> =>
-  apiRequest("/contacts", { method: "PUT", body: { csv } });
+/** `link` is a LinkedIn people search with Connections of set to this person. */
+export const addIntroducer = (name: string, link: string): Promise<Introducer[]> =>
+  apiRequest("/introducers", { method: "POST", body: { name, link } });
 
-export const deleteContacts = (): Promise<void> => apiRequest("/contacts", { method: "DELETE" });
+export const deleteIntroducer = (id: string): Promise<void> => apiRequest(`/introducers/${id}`, { method: "DELETE" });
 
 export const getJobIntroductions = (jobId: string): Promise<JobIntroductionsView> =>
   apiRequest(`/jobs/${jobId}/introductions`);
