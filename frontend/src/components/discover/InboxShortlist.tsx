@@ -6,7 +6,7 @@ import type { JobCapture } from "../../api";
 import { getFitBatch, stopFitBatch } from "../../api/companyRoles";
 import type { FitBatchStatus } from "../../api/companyRoles";
 import { getInboxShortlist, scoreInboxNext } from "../../api/inboxShortlist";
-import type { InboxShortlist as Shortlist } from "../../api/inboxShortlist";
+import type { InboxScores, InboxShortlist as Shortlist } from "../../api/inboxShortlist";
 import { extractApiDetail } from "../../lib/api-errors";
 import { Dealbreakers, Reasons, RequirementChecklist } from "../jobs/JobFitCard";
 import { Button } from "../ui";
@@ -14,22 +14,34 @@ import { DiscoverSection } from "./DiscoverSection";
 import { preferredGaps, requiredGaps, VERDICT_WORDS } from "./referralModel";
 
 const POLL_MS = 3000;
+/** Rows shown at a time. */
+const SHOWN = 10;
 
 function plural(n: number, one: string, many = `${one}s`) {
   return `${n} ${n === 1 ? one : many}`;
+}
+
+/** "about 10 to 20 minutes" for this many postings, one after another. */
+function scoringTime(postings: number) {
+  if (postings <= 90) return `about ${Math.ceil(postings / 2)} to ${postings} minutes`;
+  return `about ${Math.round(postings / 120)} to ${Math.round(postings / 60)} hours`;
 }
 
 interface InboxShortlistProps {
   /** How many postings the list below shows; a change reloads the shortlist. */
   waiting: number;
   setCaptures: Dispatch<SetStateAction<JobCapture[] | null>>;
+  /** The postings the page's filters show; unset while none are on. */
+  only?: ReadonlySet<string>;
+  /** Told the scores whenever they are read, for the list below. */
+  onScores?: (scores: InboxScores) => void;
 }
 
 /**
  * The postings waiting for review that fit best. A title screen sets aside
  * plain mismatches, and each press scores the next likeliest ones.
  */
-export function InboxShortlist({ waiting, setCaptures }: InboxShortlistProps) {
+export function InboxShortlist({ waiting, setCaptures, only, onScores }: InboxShortlistProps) {
   const [list, setList] = useState<Shortlist | null>(null);
   const [batch, setBatch] = useState<FitBatchStatus | null>(null);
   const [asking, setAsking] = useState(false);
@@ -44,11 +56,14 @@ export function InboxShortlist({ waiting, setCaptures }: InboxShortlistProps) {
     const mine = ++request.current;
     try {
       const next = await getInboxShortlist();
-      if (mine === request.current) setList(next);
+      if (mine === request.current) {
+        setList(next);
+        onScores?.(next.scores);
+      }
     } catch (err: unknown) {
       if (mine === request.current) setError(extractApiDetail(err));
     }
-  }, []);
+  }, [onScores]);
 
   useEffect(() => {
     void load();
@@ -88,13 +103,27 @@ export function InboxShortlist({ waiting, setCaptures }: InboxShortlistProps) {
     return () => window.clearInterval(timer);
   }, [running, load]);
 
-  async function score() {
+  const pendingIds = (list?.pending ?? []).filter((id) => !only || only.has(id));
+  const nextCount = Math.min(list?.next_batch ?? 0, pendingIds.length);
+
+  async function score(everything = false) {
     if (asking || running) return;
+    if (
+      everything &&
+      !window.confirm(
+        `Score all ${pendingIds.length} postings? At 30 to 60 seconds each this takes ${scoringTime(pendingIds.length)} and uses your AI plan's limit. You can stop it at any time, and scores already made are kept.`,
+      )
+    ) {
+      return;
+    }
     setAsking(true);
     setError(null);
     setStatus({ text: "" });
     try {
-      const next = await scoreInboxNext();
+      const next = await scoreInboxNext({
+        ...(only ? { only: pendingIds } : {}),
+        ...(everything ? { everything } : {}),
+      });
       settled.current = next.done + next.failed.length;
       setBatch(next);
     } catch (err: unknown) {
@@ -137,6 +166,7 @@ export function InboxShortlist({ waiting, setCaptures }: InboxShortlistProps) {
 
   // Nothing waiting: the list below says so.
   if (list === null ? !error : list.waiting === 0 && !status.text) return null;
+  const best = (list?.best ?? []).filter((posting) => !only || only.has(posting.id)).slice(0, SHOWN);
   const failed = running ? [] : (batch?.failed ?? []).filter((f) => f.kind === "capture");
 
   return (
@@ -157,10 +187,17 @@ export function InboxShortlist({ waiting, setCaptures }: InboxShortlistProps) {
               <Button variant="secondary" onClick={() => void stop()}>
                 Stop after this one
               </Button>
-            ) : list.to_score > 0 ? (
-              <Button onClick={() => void score()} aria-disabled={asking ? "true" : undefined}>
-                {`Score the next ${list.next_batch}`}
-              </Button>
+            ) : pendingIds.length > 0 ? (
+              <>
+                <Button onClick={() => void score()} aria-disabled={asking ? "true" : undefined}>
+                  {`Score the next ${nextCount}`}
+                </Button>
+                {pendingIds.length > nextCount ? (
+                  <Button variant="secondary" onClick={() => void score(true)} aria-disabled={asking ? "true" : undefined}>
+                    {`Score all ${pendingIds.length}${only ? " shown" : ""}`}
+                  </Button>
+                ) : null}
+              </>
             ) : null}
           </div>
         </div>
@@ -184,6 +221,9 @@ export function InboxShortlist({ waiting, setCaptures }: InboxShortlistProps) {
           {error}
         </p>
       ) : null}
+      {!running && batch?.halted ? (
+        <p className="muted">Scoring stopped after three failures in a row. The rest are still waiting for a score.</p>
+      ) : null}
       {failed.length ? (
         <details className="referral-failed">
           <summary>{plural(failed.length, "posting")} could not be scored</summary>
@@ -197,16 +237,18 @@ export function InboxShortlist({ waiting, setCaptures }: InboxShortlistProps) {
         </details>
       ) : null}
 
-      {list && list.best.length === 0 ? (
+      {list && best.length === 0 ? (
         <p className="muted">
-          {list.scored
+          {list.best.length
+            ? "No scored posting worth applying to matches these filters."
+            : list.scored
             ? "None of the postings scored so far is worth applying to."
             : "Nothing scored yet."}
         </p>
       ) : null}
-      {list && list.best.length > 0 ? (
+      {list && best.length > 0 ? (
         <ol className="referral-list">
-          {list.best.map((posting) => {
+          {best.map((posting) => {
             const { fit } = posting;
             const required = requiredGaps(posting);
             const preferred = preferredGaps(posting);

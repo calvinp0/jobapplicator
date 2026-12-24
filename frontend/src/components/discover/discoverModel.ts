@@ -47,7 +47,8 @@ export function discoveredInbox(captures: JobCapture[]): JobCapture[] {
       (c) =>
         (DISCOVERED_METHODS as readonly string[]).includes(c.capture_method) &&
         !c.user_confirmed &&
-        !c.dismissed_at,
+        !c.dismissed_at &&
+        !c.gone_at,
     )
     .sort((a, b) => capturedTime(b) - capturedTime(a));
 }

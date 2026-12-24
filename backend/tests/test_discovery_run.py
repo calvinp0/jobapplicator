@@ -1401,3 +1401,46 @@ def test_workday_security_check_is_the_sources_error_and_other_sources_go_on(dis
         ("workday", "rate_limited", 0),
         ("greenhouse", None, 1),
     ]
+
+
+# ---- Postings a board stops listing ----------------------------------------
+
+
+def _gone() -> dict[str, bool]:
+    return {c.title: c.gone_at is not None for c in captures()}
+
+
+def test_a_posting_its_board_no_longer_lists_leaves_the_review_list(discovery_client):
+    add_source()
+    run(lambda *_: board(posting(1), posting(2), posting(3)))
+    first = captures(title="Engineer 3")[0].id
+    discovery_client.post(f"/captures/{first}/dismiss")
+
+    run(lambda *_: board(posting(1)))
+    assert _gone() == {"Engineer 1": False, "Engineer 2": True, "Engineer 3": False}
+    assert discovery_client.get("/inbox-shortlist").json()["waiting"] == 1
+    row = next(c for c in discovery_client.get("/captures").json() if c["title"] == "Engineer 2")
+    assert row["gone_at"].startswith("2025-03-01T12:00:00")
+
+    # Listed again: back on the list, not filed twice.
+    run(lambda *_: board(posting(1), posting(2)))
+    assert _gone()["Engineer 2"] is False
+    assert len(captures()) == 3
+
+
+def test_only_a_full_answer_from_the_same_board_retires_a_posting(discovery_client):
+    add_source()
+    run(lambda *_: board(posting(1)))
+    for answer in (failure(), board()):
+        run(lambda *_: answer)
+        assert _gone() == {"Engineer 1": False}
+    other = add_source(token="other-co", name="Other Corp")
+    run(lambda *_: board(posting(9, external_job_id="other-co:9")), source_ids=[other])
+    assert _gone()["Engineer 1"] is False
+
+
+def test_a_board_read_by_search_retires_nothing(discovery_client):
+    add_source(provider="amazon", token="ISR", name="Amazon")
+    run(lambda *_, **__: board(posting(1, provider="amazon")))
+    run(lambda *_, **__: board(posting(2, provider="amazon")))
+    assert not any(_gone().values())

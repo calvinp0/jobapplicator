@@ -7730,6 +7730,38 @@ h3 .status-badge {
   color: var(--muted-fg);
 }
 
+/* ----- Company and country filters (Jobs and Discover) ----- */
+
+.list-filters,
+.list-filter-chosen {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.list-filters {
+  margin: var(--space-3) 0;
+}
+
+.list-filter {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  font-size: 13px;
+}
+
+.list-filter select {
+  width: 200px;
+  max-width: 100%;
+}
+
+.list-filter-chosen {
+  flex: 1 1 100%;
+  font-size: 13px;
+}
+
 /* ----- Introductions (job page and Discover) ----- */
 
 .job-introductions {

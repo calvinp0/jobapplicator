@@ -5,7 +5,11 @@ import { confirmCapture, dismissCapture } from "../../api";
 import type { JobCapture } from "../../api";
 import { extractApiDetail } from "../../lib/api-errors";
 import { parseTimestamp } from "../../lib/workflow";
-import { Button, EmptyState } from "../ui";
+import type { InboxScores } from "../../api/inboxShortlist";
+import { sortByScore } from "../../lib/listFilters";
+import type { ListSort } from "../../lib/listFilters";
+import { verdictBadgeVariant, verdictLabel } from "../jobs/fitModel";
+import { Button, EmptyState, StatusBadge } from "../ui";
 import { DiscoverSection } from "./DiscoverSection";
 import {
   discoveredInbox,
@@ -23,7 +27,13 @@ interface InboxSectionProps {
   hasSources: boolean | null;
   onRetry: () => void;
   setCaptures: Dispatch<SetStateAction<JobCapture[] | null>>;
+  sort?: ListSort;
+  scores?: InboxScores;
+  /** Set while the page's filters are on. */
+  keep?: (capture: JobCapture) => boolean;
 }
+
+const NO_SCORES: InboxScores = {};
 
 type ActionKind = "primary" | "dismiss";
 
@@ -38,9 +48,21 @@ export function InboxSection({
   hasSources,
   onRetry,
   setCaptures,
+  sort = "newest",
+  scores = NO_SCORES,
+  keep,
 }: InboxSectionProps) {
   const items = useMemo(
-    () => (captures ? discoveredInbox(captures) : []),
+    () =>
+      sortByScore(
+        (captures ? discoveredInbox(captures) : []).filter((c) => !keep || keep(c)),
+        (c) => scores[c.id]?.score,
+        sort,
+      ),
+    [captures, keep, scores, sort],
+  );
+  const gone = useMemo(
+    () => (captures ?? []).filter((c) => c.gone_at && !c.user_confirmed && !c.dismissed_at),
     [captures],
   );
   const [status, setStatus] = useState<Status>({ text: "" });
@@ -190,6 +212,8 @@ export function InboxSection({
         </div>
       ) : captures === null ? (
         <p>Loading jobs…</p>
+      ) : items.length === 0 && keep ? (
+        <EmptyState variant="inline" title="No postings match these filters." />
       ) : items.length === 0 ? (
         hasSources === false ? (
           <EmptyState
@@ -216,6 +240,7 @@ export function InboxSection({
             const foundAt = parseTimestamp(found);
             const rowError = rowErrors[capture.id];
             const describable = hasDescription(capture);
+            const fit = scores[capture.id];
             return (
               <li key={capture.id} className="discover-row">
                 <div className="discover-row-main">
@@ -232,6 +257,13 @@ export function InboxSection({
                       {sourceLabel(capture.capture_method)}
                     </span>
                   </p>
+                  {fit ? (
+                    <p className="discover-row-meta">
+                      <StatusBadge variant={verdictBadgeVariant(fit.verdict)}>
+                        {`${fit.score} · ${verdictLabel(fit.verdict)}`}
+                      </StatusBadge>
+                    </p>
+                  ) : null}
                   {foundAt ? (
                     <p className="discover-row-meta">
                       Found{" "}
@@ -307,6 +339,20 @@ export function InboxSection({
           })}
         </ul>
       )}
+      {gone.length ? (
+        <details className="referral-aside">
+          <summary>No longer on their boards ({gone.length})</summary>
+          <p className="muted">Taken off the list because the company stopped listing them. One that comes back returns to the list.</p>
+          <ul className="referral-plain">
+            {gone.map((capture) => (
+              <li key={capture.id}>
+                {capture.title?.trim() || "Untitled job"}
+                <span className="muted">{` · ${capture.company?.trim() || "Company not given"}`}</span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      ) : null}
     </DiscoverSection>
   );
 }

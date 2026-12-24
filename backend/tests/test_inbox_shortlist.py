@@ -167,3 +167,40 @@ def test_dismissed_and_hand_captures_are_left_out(fit_client):
     fit_client.post(f"/captures/{dismissed}/dismiss")
     _capture("Developer", capture_method="chrome_extension")
     assert fit_client.get("/inbox-shortlist").json()["waiting"] == 0
+
+
+def test_everything_left_can_be_scored_and_kept_to_some(fit_client, monkeypatch):
+    monkeypatch.setattr(_shortlist(), "BATCH_SIZE", 1)
+    ids = [_capture(f"Engineer {n}") for n in range(4)]
+    pending = fit_client.get("/inbox-shortlist").json()["pending"]
+    assert len(pending) == 4
+    install(monkeypatch, *[fit_payload() for _ in range(4)])
+    assert fit_client.post("/inbox-shortlist/score", json={"only": pending[:2], "everything": True}).status_code == 202
+    sys.modules["app.fit_batch"].get_scorer().wait()
+    view = fit_client.get("/inbox-shortlist").json()
+    assert set(view["scores"]) == set(pending[:2]) and view["to_score"] == 2
+    fit_client.post("/inbox-shortlist/score", json={"everything": True})
+    sys.modules["app.fit_batch"].get_scorer().wait()
+    assert fit_client.get("/inbox-shortlist").json()["to_score"] == 0
+    assert ids
+
+
+def test_a_batch_stops_after_three_failures_in_a_row():
+    from app.fit_batch import BatchScorer
+
+    def score(_db, item):
+        if item != "ok":
+            raise RuntimeError("limit reached")
+
+    class Session:
+        def close(self):
+            pass
+
+    batch = BatchScorer({"x": score}, Session)
+    batch.enqueue(("x", item, item) for item in ["a", "b", "ok", "c", "d", "e", "f", "g"])
+    batch.wait()
+    status = batch.status()
+    assert (status["halted"], status["done"], len(status["failed"]), status["total"]) == (True, 1, 5, 6)
+    batch.enqueue([("x", "ok", "ok")])
+    batch.wait()
+    assert batch.status()["halted"] is False

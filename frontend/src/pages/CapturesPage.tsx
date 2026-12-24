@@ -51,7 +51,7 @@ export function CapturesPage() {
     );
   }
 
-  const pending = captures.filter((c) => !c.user_confirmed);
+  const pending = captures.filter((c) => !c.user_confirmed && !c.gone_at);
 
   return (
     <section className="captures-page">

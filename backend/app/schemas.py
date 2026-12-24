@@ -92,9 +92,10 @@ class JobCaptureRead(_ORMModel):
     user_confirmed: bool
     created_at: datetime
     dismissed_at: Optional[datetime] = None
+    gone_at: Optional[datetime] = None
     job_id: Optional[str] = None
 
-    @field_validator("dismissed_at")
+    @field_validator("dismissed_at", "gone_at")
     @classmethod
     def _dismissed_at_utc(cls, value: Optional[datetime]) -> Optional[datetime]:
         return _as_utc(value)

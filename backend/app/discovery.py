@@ -524,6 +524,39 @@ def _share_cap(
         board.entry["over_limit"] = len(board.fresh) - board.entry["created"]
 
 
+#: Boards that answer with every open posting at once. The others are searched
+#: with the filters or read in pages, so a missing posting proves nothing.
+FULL_LIST_PROVIDERS = frozenset({"greenhouse", "lever", "ashby", "comeet"})
+
+
+def _mark_gone(
+    db: Session, source: DiscoverySource, postings: list[NormalizedPosting], now: datetime
+) -> None:
+    """Take postings this board stopped listing off the review list.
+
+    Only rows this same board filed and you have not decided on. An empty
+    answer is ignored: a moved or broken board looks the same as one with no
+    openings.
+    """
+    if source.provider not in FULL_LIST_PROVIDERS or not postings:
+        return
+    ids = {_cut(p.external_job_id, EXTERNAL_ID_MAX) for p in postings if p.external_job_id}
+    urls = {p.canonical_url for p in postings}
+    waiting = db.query(JobCapture).filter(
+        JobCapture.capture_method == "ats_board_poll",
+        JobCapture.source_platform == source.provider,
+        JobCapture.user_confirmed.is_(False),
+        JobCapture.dismissed_at.is_(None),
+    )
+    for capture in waiting:
+        if (capture.diagnostics or {}).get("board_token") != source.board_token:
+            continue
+        if capture.external_job_id in ids or capture.canonical_url in urls:
+            capture.gone_at = None
+        elif capture.gone_at is None:
+            capture.gone_at = now
+
+
 def _poll_source(
     db: Session,
     run: DiscoveryRun,
@@ -580,6 +613,7 @@ def _poll_source(
         (IntakePosting(p) for p in postings if _usable(p)), state, counts, filters
     )
     entry.update(counts)
+    _mark_gone(db, source, postings, polled_at)
     return _BoardPending(entry, fresh, make_capture)
 
 

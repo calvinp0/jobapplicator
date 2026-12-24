@@ -18,6 +18,8 @@ export interface FitBatchStatus {
   current: BatchItem | null;
   queued: BatchItem[];
   done: number;
+  /** Stopped by itself after three failures in a row. */
+  halted?: boolean;
   failed: (BatchItem & { error: string })[];
   total: number;
   started_at: string | null;

@@ -162,7 +162,7 @@ export function Layout() {
     listCaptures()
       .then((rows) => {
         if (cancelled) return;
-        setPendingCount(rows.filter((c) => !c.user_confirmed).length);
+        setPendingCount(rows.filter((c) => !c.user_confirmed && !c.gone_at).length);
       })
       .catch(() => {
         if (!cancelled) setPendingCount(null);

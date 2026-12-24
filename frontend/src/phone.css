@@ -355,6 +355,18 @@
     clip-path: inset(50%);
   }
 
+  .list-filter {
+    flex: 1 1 140px;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+  }
+
+  .list-filter select {
+    width: 100%;
+  }
+
+  .layout-phone .discover-page .ui-toolbar,
   .layout-phone .jobs-page .ui-toolbar {
     margin-bottom: var(--space-2);
     padding: 0;

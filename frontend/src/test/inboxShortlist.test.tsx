@@ -27,6 +27,8 @@ const idle = {
 };
 const posting = { id: "c1", title: "Python Engineer", company: "Example", location: "Haifa", url: "https://example.com/1" };
 const list = {
+  pending: Array.from({ length: 30 }, (_, i) => `c${i + 3}`),
+  scores: { c1: { score: 81, verdict: "strong" } },
   waiting: 4, to_score: 30, next_batch: 20, scored: 2, skipped: 1,
   best: [{
     ...posting,
@@ -57,6 +59,35 @@ describe("InboxShortlist", () => {
     expect(within(row).getByLabelText("Fit 81 of 100")).toBeInTheDocument();
     expect(screen.getByText(/4 postings waiting · 2 scored \(1 not worth applying to\)/)).toBeInTheDocument();
     expect(screen.getByText("Set aside by title (1)")).toBeInTheDocument();
+  });
+
+  it("hands the scores to the list below and keeps to the filters", async () => {
+    const onScores = vi.fn();
+    render(
+      <MemoryRouter>
+        <InboxShortlist waiting={4} setCaptures={setCaptures} only={new Set(["c4", "c5"])} onScores={onScores} />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText(/No scored posting worth applying to matches these filters/)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Python Engineer" })).toBeNull();
+    expect(onScores).toHaveBeenCalledWith(list.scores);
+    api.scoreInboxNext.mockResolvedValue(idle);
+    await userEvent.click(screen.getByRole("button", { name: "Score the next 2" }));
+    expect(api.scoreInboxNext).toHaveBeenCalledWith({ only: ["c4", "c5"] });
+  });
+
+  it("scores everything left once you agree to the time it takes", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValue(true);
+    api.scoreInboxNext.mockResolvedValue({ ...idle, halted: true });
+    show();
+    const all = await screen.findByRole("button", { name: "Score all 30" });
+    await userEvent.click(all);
+    expect(confirm.mock.calls[0][0]).toContain("about 15 to 30 minutes");
+    expect(api.scoreInboxNext).not.toHaveBeenCalled();
+    await userEvent.click(all);
+    expect(api.scoreInboxNext).toHaveBeenCalledWith({ everything: true });
+    expect(await screen.findByText(/stopped after three failures in a row/)).toBeInTheDocument();
+    confirm.mockRestore();
   });
 
   it("scores the next batch and follows it", async () => {

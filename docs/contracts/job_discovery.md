@@ -1112,6 +1112,24 @@ by side.
   posting's own `fit_scoring` flag clears as with a single score.
 
 
+## Sorting and filtering the lists (added 2026-12-24)
+
+- `GET /inbox-shortlist` also returns `scores` (`{posting id: {score,
+  verdict}}`, dry runs left out), and `best` holds up to 100 rows. The page
+  shows ten, after its filters.
+- `pending` lists the ids still to score. `POST /inbox-shortlist/score` takes
+  an optional `{only, everything}`: `only` keeps to those postings, and
+  `everything` queues all that are left instead of the next 20.
+- A scoring batch drops what is still queued after three failures in a row
+  (`halted` in `GET /fit-batch`), as when a usage limit is reached.
+- A run sets `gone_at` on a waiting posting when the Greenhouse, Lever, Ashby
+  or Comeet board that filed it answers without it, and clears it when the
+  posting is listed again. Such a row is not up for review or scored. A failed
+  or empty answer changes nothing, and boards read by search are left alone.
+- Jobs and To review keep `sort` (`fit`, `fit-asc`), `company` and `country`
+  in the page's address. The country is read from the location text in the
+  frontend (`lib/countries.ts`) and is not stored.
+
 ## Introductions (added 2026-12-24, ADR-019)
 
 - `GET /contacts`: `{total, imported_at}`. `PUT /contacts {csv}` replaces the

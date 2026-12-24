@@ -173,7 +173,7 @@ def get_activity(db: Session = Depends(get_db)) -> ActivityRead:
 
     pending = list(
         db.query(JobCapture)
-        .filter(JobCapture.user_confirmed.is_(False))
+        .filter(JobCapture.user_confirmed.is_(False), JobCapture.gone_at.is_(None))
         .order_by(JobCapture.created_at.desc())
         .all()
     )

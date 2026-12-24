@@ -1,0 +1,144 @@
+import { useCallback, useMemo } from "react";
+import { useSearchParams } from "react-router-dom";
+import { countriesOf } from "./countries";
+
+export type ListSort = "newest" | "fit" | "fit-asc";
+
+export const LIST_SORTS: { id: ListSort; label: string }[] = [
+  { id: "newest", label: "Newest" },
+  { id: "fit", label: "Best fit" },
+  { id: "fit-asc", label: "Lowest fit" },
+];
+
+/** Rows by score; the ones without a score come last either way. */
+export function sortByScore<T>(
+  rows: T[],
+  scoreOf: (row: T) => number | null | undefined,
+  sort: ListSort,
+): T[] {
+  if (sort === "newest") return rows;
+  const way = sort === "fit" ? -1 : 1;
+  return [...rows].sort((a, b) => {
+    const x = scoreOf(a) ?? null;
+    const y = scoreOf(b) ?? null;
+    if (x === null || y === null) return Number(x === null) - Number(y === null);
+    return way * (x - y);
+  });
+}
+
+interface Placed {
+  company?: string | null;
+  location?: string | null;
+}
+
+export type FilterKey = "company" | "country";
+
+export interface FilterOption {
+  /** What the address holds: a company is compared without its capitals. */
+  value: string;
+  label: string;
+  count: number;
+}
+
+const NO_COMPANY = "Company not given";
+const companyOf = (row: Placed) => row.company?.trim() || NO_COMPANY;
+const valueOf = (label: string) => label.toLowerCase();
+
+const valuesOf = (row: Placed, key: FilterKey) =>
+  (key === "company" ? [companyOf(row)] : countriesOf(row.location)).map(valueOf);
+
+/** The choices for one filter, counted among the rows the other one keeps. */
+function optionsFor(rows: Placed[], key: FilterKey, chosen: string[]): FilterOption[] {
+  const found = new Map<string, FilterOption>();
+  for (const row of rows) {
+    for (const label of key === "company" ? [companyOf(row)] : countriesOf(row.location)) {
+      const value = valueOf(label);
+      const option = found.get(value) ?? { value, label, count: 0 };
+      option.count += 1;
+      found.set(value, option);
+    }
+  }
+  // A choice with no rows left stays, so that it can be taken off.
+  for (const value of chosen) if (!found.has(value)) found.set(value, { value, label: value, count: 0 });
+  return [...found.values()].sort((a, b) =>
+    key === "country" ? b.count - a.count || a.label.localeCompare(b.label) : a.label.localeCompare(b.label),
+  );
+}
+
+export interface ListFilters {
+  sort: ListSort;
+  setSort: (next: ListSort) => void;
+  chosen: Record<FilterKey, string[]>;
+  options: Record<FilterKey, FilterOption[]>;
+  active: boolean;
+  keep: (row: Placed) => boolean;
+  add: (key: FilterKey, value: string) => void;
+  remove: (key: FilterKey, value: string) => void;
+  clear: () => void;
+}
+
+/**
+ * Order, companies and countries for a list of postings, kept in the address
+ * so that Back and a reload keep them. Several companies widen the list, and
+ * a country narrows it.
+ */
+export function useListFilters(rows: Placed[]): ListFilters {
+  const [params, setParams] = useSearchParams();
+  const asked = params.get("sort");
+  const sort: ListSort = asked === "fit" || asked === "fit-asc" ? asked : "newest";
+  const companies = JSON.stringify(params.getAll("company"));
+  const countries = JSON.stringify(params.getAll("country"));
+  const chosen = useMemo(
+    () => ({ company: JSON.parse(companies) as string[], country: JSON.parse(countries) as string[] }),
+    [companies, countries],
+  );
+
+  const change = useCallback(
+    (edit: (out: URLSearchParams) => void) =>
+      setParams(
+        (prev) => {
+          const out = new URLSearchParams(prev);
+          edit(out);
+          return out;
+        },
+        { replace: true },
+      ),
+    [setParams],
+  );
+
+  const passes = useCallback(
+    (row: Placed, key: FilterKey) =>
+      chosen[key].length === 0 || valuesOf(row, key).some((value) => chosen[key].includes(value)),
+    [chosen],
+  );
+  const keep = useCallback((row: Placed) => passes(row, "company") && passes(row, "country"), [passes]);
+
+  const options = useMemo(
+    () => ({
+      company: optionsFor(rows.filter((row) => passes(row, "country")), "company", chosen.company),
+      country: optionsFor(rows.filter((row) => passes(row, "company")), "country", chosen.country),
+    }),
+    [rows, passes, chosen],
+  );
+
+  return {
+    sort,
+    setSort: (next) => change((out) => (next === "newest" ? out.delete("sort") : out.set("sort", next))),
+    chosen,
+    options,
+    active: chosen.company.length + chosen.country.length > 0,
+    keep,
+    add: (key, value) => change((out) => (out.getAll(key).includes(value) ? undefined : out.append(key, value))),
+    remove: (key, value) => 
+      change((out) => {
+        const rest = out.getAll(key).filter((other) => other !== value);
+        out.delete(key);
+        for (const other of rest) out.append(key, other);
+      }),
+    clear: () =>
+      change((out) => {
+        out.delete("company");
+        out.delete("country");
+      }),
+  };
+}

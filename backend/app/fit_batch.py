@@ -52,6 +52,10 @@ def _message(exc: BaseException) -> str:
     return " ".join(str(text).split())[:300]
 
 
+#: Failures in a row after which a batch drops what is still queued.
+HALT_AFTER = 3
+
+
 class BatchScorer:
     """A queue of items to score, worked through by one background thread."""
 
@@ -63,6 +67,7 @@ class BatchScorer:
         self._current: Optional[Item] = None
         self._done = 0
         self._failed: list[dict[str, str]] = []
+        self._halted = False
         self._total = 0
         self._started_at: Optional[datetime] = None
         self._finished_at: Optional[datetime] = None
@@ -82,6 +87,7 @@ class BatchScorer:
                 # A new batch: the last one's counts no longer apply.
                 self._done = 0
                 self._failed = []
+                self._halted = False
                 self._total = 0
                 self._finished_at = None
             keys = self._keys()
@@ -123,6 +129,7 @@ class BatchScorer:
                 ],
                 "done": self._done,
                 "failed": list(self._failed),
+                "halted": self._halted,
                 "total": self._total,
                 "started_at": self._started_at,
                 "finished_at": self._finished_at,
@@ -135,6 +142,7 @@ class BatchScorer:
             thread.join(timeout)
 
     def _run(self) -> None:
+        in_a_row = 0
         while True:
             with self._lock:
                 if not self._queue:
@@ -153,7 +161,15 @@ class BatchScorer:
                     self._failed.append(
                         {"kind": kind, "id": item_id, "title": title, "error": _message(exc)}
                     )
+                    in_a_row += 1
+                    if in_a_row >= HALT_AFTER and self._queue:
+                        # A usage limit or a lost sign-in fails every item:
+                        # leave the rest for later instead of failing them.
+                        self._halted = True
+                        self._total -= len(self._queue)
+                        self._queue.clear()
             else:
+                in_a_row = 0
                 with self._lock:
                     self._done += 1
             finally:

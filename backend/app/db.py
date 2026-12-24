@@ -181,6 +181,8 @@ def ensure_runtime_columns() -> None:
             # The fit score of a posting still waiting for review.
             ("fit_json", "ALTER TABLE job_captures ADD COLUMN fit_json TEXT"),
             ("fit_scored_at", "ALTER TABLE job_captures ADD COLUMN fit_scored_at DATETIME"),
+            # Set when the posting's own board stops listing it.
+            ("gone_at", "ALTER TABLE job_captures ADD COLUMN gone_at DATETIME"),
             (
                 "fit_scoring_error",
                 "ALTER TABLE job_captures ADD COLUMN fit_scoring_error TEXT",

@@ -30,8 +30,8 @@ INBOX_METHODS = ("ats_board_poll", "aggregator_search", "gmail_job_alert", "oper
 
 #: Postings one press scores. Each takes 30 to 60 seconds.
 BATCH_SIZE = 20
-#: Rows on the shortlist.
-SHORTLIST_SIZE = 10
+#: Rows sent. The page shows ten, after its company and country filters.
+SHORTLIST_SIZE = 100
 
 # Boards list every department, so this goes further than the referral
 # shortlist's screen. Words match at the start of a word in the title.
@@ -113,6 +113,7 @@ def waiting(db: Session) -> list[JobCapture]:
             JobCapture.capture_method.in_(INBOX_METHODS),
             JobCapture.user_confirmed.is_(False),
             JobCapture.dismissed_at.is_(None),
+            JobCapture.gone_at.is_(None),
         )
         .order_by(JobCapture.captured_at.desc())
         .all()
@@ -170,17 +171,31 @@ def view(db: Session) -> dict[str, Any]:
     return {
         "waiting": len(captures),
         "to_score": len(pending),
+        "pending": [c.id for c in pending],
         "next_batch": min(BATCH_SIZE, len(pending)),
         "scored": len(scored),
         "skipped": len(scored) - len(worth),
+        "scores": {
+            c.id: {"score": fit.get("score", 0), "verdict": fit.get("verdict", "")}
+            for c, fit in ((c, c.fit) for c in captures)
+            if fit is not None and not (fit.get("meta") or {}).get("dry_run")
+        },
         "best": [{**_summary(c), "fit": fit} for c, fit in worth[:SHORTLIST_SIZE]],
         "set_aside": aside,
     }
 
 
-def score_next(db: Session) -> int:
-    """Queue the next batch; return how many were added."""
-    chosen = to_score(db, waiting(db))[:BATCH_SIZE]
+def score_next(db: Session, *, only: Optional[list[str]] = None, everything: bool = False) -> int:
+    """Queue the next batch, or ``everything`` left; return how many were added.
+
+    ``only`` narrows it to these postings: the ones your filters show.
+    """
+    chosen = to_score(db, waiting(db))
+    if only is not None:
+        wanted = set(only)
+        chosen = [c for c in chosen if c.id in wanted]
+    if not everything:
+        chosen = chosen[:BATCH_SIZE]
     return fit_batch.get_scorer().enqueue(
         (fit_batch.KIND_CAPTURE, c.id, f"{c.title} · {c.company}") for c in chosen
     )
@@ -189,8 +204,8 @@ def score_next(db: Session) -> int:
 def score_capture(db: Session, capture_id: str) -> None:
     """Score one waiting posting and keep the result on it."""
     capture = db.get(JobCapture, capture_id)
-    if capture is None or capture.user_confirmed or capture.dismissed_at is not None:
-        return  # decided on while it was queued
+    if capture is None or capture.user_confirmed or capture.dismissed_at or capture.gone_at:
+        return  # decided on, or taken down, while it was queued
     try:
         fit = job_fit.evaluate_posting(db, capture)
     except Exception as exc:

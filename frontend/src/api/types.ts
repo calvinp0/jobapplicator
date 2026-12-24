@@ -71,6 +71,8 @@ export interface JobCapture {
   // Set when the capture was dismissed from the review inbox. The server
   // hides dismissed captures from the default listing.
   dismissed_at?: string | null;
+  /** When its board stopped listing it; such a posting is not up for review. */
+  gone_at?: string | null;
   created_at: string;
   job_id: string | null;
 }

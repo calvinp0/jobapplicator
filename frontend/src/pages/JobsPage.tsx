@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ApiError, checkAllJobPostings, listApplicationFills, listJobs } from "../api";
 import { AddJobForm } from "../components/jobs/AddJobForm";
+import { ListFilterBar } from "../components/jobs/ListFilterBar";
 import { FitBatchBar } from "../components/jobs/FitBatchBar";
 import type { ApplicationFill, Job } from "../api";
 import {
@@ -28,15 +29,31 @@ import {
 } from "../components/ui";
 import { extractApiDetail } from "../lib/api-errors";
 import { checkWorkdayPostings, extensionIsThere } from "../lib/extensionBridge";
+import { LIST_SORTS, sortByScore, useListFilters } from "../lib/listFilters";
+import type { ListSort } from "../lib/listFilters";
 import { usePhone } from "../lib/phone";
 import { summarizePostingCheck, workdayToAsk } from "../lib/postingCheck";
 
-type JobSort = "newest" | "fit";
+const SORTED: Record<ListSort, string> = {
+  newest: "Sorted by newest.",
+  fit: "Sorted by best fit.",
+  "fit-asc": "Sorted by lowest fit.",
+};
 
-const SORT_OPTIONS = [
-  { id: "newest", label: "Newest" },
-  { id: "fit", label: "Best fit" },
-] as const;
+/** The server sorts best first; lowest first turns the scored ones around. */
+async function loadJobs(sort: ListSort): Promise<Job[]> {
+  if (sort === "newest") return listJobs();
+  const rows = await listJobs({ sort: "fit" });
+  if (sort === "fit") return rows;
+  return sortByScore(
+    rows,
+    (job) => {
+      const view = fitView(job);
+      return view.kind === "scored" ? view.score : null;
+    },
+    sort,
+  );
+}
 
 function loadErrorMessage(err: unknown): string {
   return err instanceof ApiError
@@ -50,11 +67,19 @@ export function JobsPage() {
   const captionId = `${ids}-caption`;
   const hintId = `${ids}-hint`;
   const [params, setParams] = useSearchParams();
-  const sort: JobSort = params.get("sort") === "fit" ? "fit" : "newest";
   const [jobs, setJobs] = useState<Job[] | null>(null);
+  // Jobs applied to, and jobs whose posting is gone, are out of the way
+  // unless asked for. "Closed" is only known after a check of the sites.
+  const [showDone, setShowDone] = useState(false);
+  const currentJobs = useMemo(
+    () => (jobs ?? []).filter((job) => showDone || !jobIsDone(job)),
+    [jobs, showDone],
+  );
+  const filters = useListFilters(currentJobs);
+  const { sort } = filters;
   // The order the rows on screen were loaded with. It trails `sort` while a
   // reload is pending or after one failed.
-  const [loadedSort, setLoadedSort] = useState<JobSort>(sort);
+  const [loadedSort, setLoadedSort] = useState<ListSort>(sort);
   const [error, setError] = useState<string | null>(null);
   const [sortNotice, setSortNotice] = useState("");
   const hasLoaded = useRef(false);
@@ -62,15 +87,13 @@ export function JobsPage() {
   useEffect(() => {
     let cancelled = false;
     setError(null);
-    listJobs(sort === "fit" ? { sort: "fit" } : undefined)
+    loadJobs(sort)
       .then((rows) => {
         if (cancelled) return;
         setJobs(rows);
         setLoadedSort(sort);
         if (hasLoaded.current) {
-          setSortNotice(
-            sort === "fit" ? "Sorted by best fit." : "Sorted by newest.",
-          );
+          setSortNotice(SORTED[sort]);
         }
         hasLoaded.current = true;
       })
@@ -101,9 +124,6 @@ export function JobsPage() {
     };
   }, []);
 
-  // Jobs applied to, and jobs whose posting is gone, are out of the way
-  // unless asked for. "Closed" is only known after a check of the sites.
-  const [showDone, setShowDone] = useState(false);
   const [checking, setChecking] = useState(false);
   const [checkNotice, setCheckNotice] = useState("");
   const checkPostings = async () => {
@@ -133,7 +153,7 @@ export function JobsPage() {
         } catch (err: unknown) {
           workdayHint = `The extension could not ask Workday: ${err instanceof Error ? err.message : String(err)}`;
         }
-        rows = await listJobs(sort === "fit" ? { sort: "fit" } : undefined);
+        rows = await loadJobs(sort);
         show(rows);
       }
       setCheckNotice(summarizePostingCheck(rows, { workdayHint }));
@@ -179,7 +199,7 @@ export function JobsPage() {
     key: sort,
     intervalMs: WORK_POLL_INTERVAL_MS,
     tick: async () => {
-      const rows = await listJobs(sort === "fit" ? { sort: "fit" } : undefined);
+      const rows = await loadJobs(sort);
       const byId = new Map(rows.map((row) => [row.id, row]));
       setJobs((current) =>
         current ? current.map((row) => byId.get(row.id) ?? row) : current,
@@ -191,18 +211,6 @@ export function JobsPage() {
     if (job.fit_scoring === true) return;
     setSortNotice("");
     void score(job);
-  }
-
-  function changeSort(next: JobSort) {
-    setParams(
-      (prev) => {
-        const out = new URLSearchParams(prev);
-        if (next === "fit") out.set("sort", "fit");
-        else out.delete("sort");
-        return out;
-      },
-      { replace: true },
-    );
   }
 
   // In the address, so that "Add job" on the dashboard opens the form.
@@ -252,7 +260,7 @@ export function JobsPage() {
   }
 
   const doneCount = jobs.filter(jobIsDone).length;
-  const visibleJobs = showDone ? jobs : jobs.filter((job) => !jobIsDone(job));
+  const visibleJobs = currentJobs.filter(filters.keep);
   const scoring = scoringId !== null;
   const reloading = loadedSort !== sort && !error;
 
@@ -280,7 +288,7 @@ export function JobsPage() {
     <FitBatchBar
       onProgress={() => {
         // Swap rows in place, as the single-job poll does, so nothing jumps.
-        listJobs(sort === "fit" ? { sort: "fit" } : undefined)
+        loadJobs(sort)
           .then((rows) => {
             const byId = new Map(rows.map((row) => [row.id, row]));
             setJobs((current) =>
@@ -310,13 +318,18 @@ export function JobsPage() {
               <span className="jobs-sort-label">Sort by</span>
               <FilterChips
                 value={sort}
-                options={SORT_OPTIONS}
-                onChange={changeSort}
+                options={LIST_SORTS}
+                onChange={filters.setSort}
                 ariaLabel="Sort jobs by"
               />
             </ToolbarGroup>
             {phone ? null : checkTools}
           </Toolbar>
+          <ListFilterBar
+            filters={filters}
+            shown={visibleJobs.length}
+            total={currentJobs.length}
+          />
 
           {phone ? (
             <details className="jobs-tools">
@@ -343,7 +356,13 @@ export function JobsPage() {
                   <th scope="col">Location</th>
                   <th
                     scope="col"
-                    aria-sort={loadedSort === "fit" ? "descending" : undefined}
+                    aria-sort={
+                      loadedSort === "newest"
+                        ? undefined
+                        : loadedSort === "fit"
+                          ? "descending"
+                          : "ascending"
+                    }
                   >
                     Fit
                   </th>
@@ -405,6 +424,9 @@ export function JobsPage() {
               </tbody>
             </table>
           </div>
+          {visibleJobs.length === 0 && filters.active ? (
+            <p className="muted">No jobs match these filters.</p>
+          ) : null}
           {scoring ? (
             <p id={hintId} className="muted jobs-hint">
               Another job is being scored.

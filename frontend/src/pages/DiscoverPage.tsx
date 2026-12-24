@@ -13,7 +13,10 @@ import {
   useDiscoveryRun,
   WatchlistSection,
 } from "../components/discover";
-import { PageHeader, Tabs } from "../components/ui";
+import { FilterChips, PageHeader, Tabs, Toolbar, ToolbarGroup } from "../components/ui";
+import type { InboxScores } from "../api/inboxShortlist";
+import { ListFilterBar } from "../components/jobs/ListFilterBar";
+import { LIST_SORTS, useListFilters } from "../lib/listFilters";
 import { InboxShortlist } from "../components/discover/InboxShortlist";
 import { ReferralsSection } from "../components/discover/ReferralsSection";
 import { IntroductionsSection } from "../components/introductions/IntroductionsSection";
@@ -108,7 +111,16 @@ export function DiscoverPage() {
   }, [loadSources, loadCaptures, loadRuns]);
   const runState = useDiscoveryRun(sources, sourcesList.error, refresh);
 
-  const toReview = useMemo(() => (captures ? discoveredInbox(captures).length : null), [captures]);
+  const inbox = useMemo(() => (captures ? discoveredInbox(captures) : []), [captures]);
+  const toReview = captures ? inbox.length : null;
+  const filters = useListFilters(inbox);
+  const { keep, active: filtering } = filters;
+  const shown = useMemo(() => inbox.filter(keep), [inbox, keep]);
+  const shownIds = useMemo(
+    () => (filtering ? new Set(shown.map((c) => c.id)) : undefined),
+    [filtering, shown],
+  );
+  const [scores, setScores] = useState<InboxScores>({});
   const tabs: TabItem<DiscoverTab>[] = [
     { key: "review", label: "To review", count: toReview },
     { key: "boards", label: "Boards", count: sources ? sources.length : null },
@@ -129,7 +141,30 @@ export function DiscoverPage() {
         {tab === "review" ? (
           <>
             {toReview ? (
-              <InboxShortlist waiting={toReview} setCaptures={capturesList.change} />
+              <>
+                <Toolbar aria-label="Sort postings">
+                  <ToolbarGroup>
+                    <span className="jobs-sort-label">Sort by</span>
+                    <FilterChips
+                      value={filters.sort}
+                      options={LIST_SORTS}
+                      onChange={filters.setSort}
+                      ariaLabel="Sort postings by"
+                    />
+                  </ToolbarGroup>
+                </Toolbar>
+                <ListFilterBar
+                  filters={filters}
+                  shown={shown.length}
+                  total={inbox.length}
+                />
+                <InboxShortlist
+                  waiting={toReview}
+                  setCaptures={capturesList.change}
+                  only={shownIds}
+                  onScores={setScores}
+                />
+              </>
             ) : null}
             <InboxSection
               captures={captures}
@@ -137,6 +172,9 @@ export function DiscoverPage() {
               hasSources={sources === null ? null : sources.length > 0}
               onRetry={() => void loadCaptures()}
               setCaptures={capturesList.change}
+              sort={filters.sort}
+              scores={scores}
+              keep={filtering ? keep : undefined}
             />
           </>
         ) : tab === "boards" ? (

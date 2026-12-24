@@ -143,6 +143,9 @@ class JobCapture(Base):
         DateTime(timezone=True), nullable=True
     )
 
+    # Set by a discovery run when the posting's own board no longer lists it;
+    # cleared when it is listed again. The row leaves the review list.
+    gone_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     # A fit score made while the posting waits for review
     # (``app.inbox_shortlist``); copied to the job on confirm.
     fit_json: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
