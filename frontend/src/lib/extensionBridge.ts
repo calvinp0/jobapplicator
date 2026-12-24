@@ -56,6 +56,23 @@ export function askExtension<T>(
   });
 }
 
+/** The installed extension's version, or null when there is none. */
+export async function extensionVersion(): Promise<string | null> {
+  try {
+    // Builds before 0.2 do not say, and all called themselves 0.1.0.
+    return (await askExtension<{ version?: string }>("PING", 600)).version ?? "0.1.0";
+  } catch {
+    return null;
+  }
+}
+
+/** Below zero when `a` is older than `b`. */
+export function compareVersions(a: string, b: string): number {
+  const [x, y] = [a, b].map((version) => version.split(".").map(Number));
+  for (let i = 0; i < 3; i += 1) if (x[i] !== y[i]) return (x[i] || 0) - (y[i] || 0);
+  return 0;
+}
+
 /** Whether the extension, with its bridge, is installed in this browser. */
 export async function extensionIsThere(): Promise<boolean> {
   try {

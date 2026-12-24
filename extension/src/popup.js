@@ -321,6 +321,7 @@ document.addEventListener("DOMContentLoaded", () => {
   $("fill-all-btn").addEventListener("click", () => runFill(true));
   $("check-postings-btn").addEventListener("click", runPostingCheck);
   $("scan-workday-btn").addEventListener("click", runWorkdayScan);
+  $("version").textContent = browserApi.runtime.getManifest().version;
   showFillButton();
   $("options-link").addEventListener("click", openOptionsPage);
   refreshBackendStatus();

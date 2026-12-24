@@ -6,6 +6,7 @@
   "type": "module",
   "scripts": {
     "build": "node scripts/build.mjs",
+    "bump": "node scripts/version.mjs",
     "test": "vitest run",
     "lint:firefox": "npx --yes web-ext lint --source-dir dist/firefox"
   },

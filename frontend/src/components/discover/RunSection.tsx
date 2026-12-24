@@ -4,6 +4,7 @@ import { checkJobAlerts, runDiscovery } from "../../api";
 import type { DiscoveryRun, DiscoverySource } from "../../api";
 import { extensionIsThere, scanWorkdayBoards } from "../../lib/extensionBridge";
 import type { WorkdayScanResult } from "../../lib/extensionBridge";
+import { ExtensionVersion } from "../ExtensionVersion";
 import { Button, StatusBadge } from "../ui";
 import {
   GMAIL_NOT_SET_UP,
@@ -342,6 +343,7 @@ export function RunBar({
           </button>
         </p>
       ) : null}
+      <ExtensionVersion />
       <p role="status" className="discover-status">
         {status}
       </p>

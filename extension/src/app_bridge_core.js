@@ -24,12 +24,34 @@ function companyOf(data) {
   return typeof data.company === "string" ? data.company.slice(0, 200) : undefined;
 }
 
+/** The browser's error when no background part was there to take the message. */
+const NOBODY = /Receiving end does not exist/i;
+const RETRY_MS = [500, 1500, 3000, 5000];
+
+/** Send, and again when nobody was there: then no work was started. */
+async function sendUntilHeard(send, message, sleep) {
+  for (const wait of RETRY_MS) {
+    try {
+      return await send(message);
+    } catch (err) {
+      if (!NOBODY.test(String(err && err.message))) throw err;
+      await sleep(wait);
+    }
+  }
+  try {
+    return await send(message);
+  } catch (err) {
+    if (!NOBODY.test(String(err && err.message))) throw err;
+    throw new Error("Its background part is not running. Restart the browser and try again.");
+  }
+}
+
 /**
  * Handle one window message. ``send`` passes a request to the background and
  * resolves to its ``{ok, data, error}``; ``post`` answers the page.
  * Returns whether the message was taken.
  */
-export function handleAppMessage(event, { window: win, send, post, appOrigin = "" }) {
+export function handleAppMessage(event, { window: win, send, post, version, appOrigin = "", sleep = (ms) => new Promise((done) => setTimeout(done, ms)) }) {
   const data = event && event.data;
   // Only the page itself, on its own address, can ask.
   if (event.source !== win || event.origin !== win.location.origin) return false;
@@ -41,11 +63,17 @@ export function handleAppMessage(event, { window: win, send, post, appOrigin = "
   }
   const reply = (body) => post({ source: FROM_EXTENSION, id: data.id, ...body });
   if (data.type === "PING") {
-    reply({ ok: true, data: { ready: true } });
+    reply({ ok: true, data: { ready: true, version } });
     return true;
   }
   Promise.resolve()
-    .then(() => send(data.type === "SCAN_COMPANY_ROLES" ? { type: data.type, company: companyOf(data) } : { type: data.type }))
+    .then(() =>
+      sendUntilHeard(
+        send,
+        data.type === "SCAN_COMPANY_ROLES" ? { type: data.type, company: companyOf(data) } : { type: data.type },
+        sleep,
+      ),
+    )
     .then(
       (response) =>
         reply(

@@ -28,5 +28,5 @@ with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
 PY
 
 sudo install -Dm644 "$xpi" "$target_dir/$addon_id.xpi"
-echo "Installed $target_dir/$addon_id.xpi"
+echo "Installed version $(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$dist/manifest.json") in $target_dir"
 echo "Restart Firefox. The first time, enable it under Add-ons and themes (about:addons)."

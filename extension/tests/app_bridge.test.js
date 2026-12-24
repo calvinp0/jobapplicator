@@ -19,9 +19,29 @@ describe("handleAppMessage", () => {
   it("answers a ping without waking the background", () => {
     const send = vi.fn();
     const post = vi.fn();
-    expect(handleAppMessage(event({ source: FROM_APP, type: "PING", id: "1" }), { window: win, send, post })).toBe(true);
+    expect(handleAppMessage(event({ source: FROM_APP, type: "PING", id: "1" }), { window: win, send, post, version: "1.2.3" })).toBe(true);
     expect(send).not.toHaveBeenCalled();
-    expect(post).toHaveBeenCalledWith({ source: FROM_EXTENSION, id: "1", ok: true, data: { ready: true } });
+    expect(post).toHaveBeenCalledWith({ source: FROM_EXTENSION, id: "1", ok: true, data: { ready: true, version: "1.2.3" } });
+  });
+
+  it("asks again when the background was not there, and only then", async () => {
+    const nobody = new Error("Could not establish connection. Receiving end does not exist.");
+    const sleep = vi.fn(async () => {});
+    const run = async (send) => {
+      const post = vi.fn();
+      handleAppMessage(event({ source: FROM_APP, type: "SCAN_WORKDAY_SOURCES", id: "9" }), { window: win, send, post, sleep });
+      await flush();
+      return [send.mock.calls.length, post.mock.calls[0][0]];
+    };
+    expect(await run(vi.fn().mockRejectedValueOnce(nobody).mockRejectedValueOnce(nobody).mockResolvedValue({ ok: true, data: 1 }))).toEqual([
+      3,
+      { source: FROM_EXTENSION, id: "9", ok: true, data: 1 },
+    ]);
+    const [tries, answer] = await run(vi.fn().mockRejectedValue(nobody));
+    expect(tries).toBe(5);
+    expect(answer.error).toMatch(/Restart the browser/);
+    // Any other failure may have come after the work began.
+    expect((await run(vi.fn().mockRejectedValue(new Error("port closed"))))[0]).toBe(1);
   });
 
   it("passes the Workday check to the background and posts its answer", async () => {

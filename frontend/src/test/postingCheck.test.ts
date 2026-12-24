@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { summarizePostingCheck, workdayToAsk } from "../lib/postingCheck";
-import { askExtension, extensionIsThere, ExtensionMissing } from "../lib/extensionBridge";
+import latest from "../lib/extensionVersion.json";
+import { askExtension, compareVersions, extensionVersion, extensionIsThere, ExtensionMissing } from "../lib/extensionBridge";
 
 const NOW = Date.parse("2026-12-20T12:00:00Z");
 const HOUR = 60 * 60 * 1000;
@@ -49,6 +50,13 @@ describe("summarizePostingCheck", () => {
 });
 
 describe("extension bridge", () => {
+  it("compares versions by number, and finds none when nothing answers", async () => {
+    expect(compareVersions("0.2.10", "0.2.9")).toBeGreaterThan(0);
+    expect(compareVersions("0.1.0", latest.version)).toBeLessThan(0);
+    expect(compareVersions(latest.version, latest.version)).toBe(0);
+    expect(await extensionVersion()).toBeNull();
+  });
+
   const listeners: Array<(e: MessageEvent) => void> = [];
   afterEach(() => {
     listeners.splice(0).forEach((l) => window.removeEventListener("message", l));

@@ -188,6 +188,14 @@ Limits:
 - Descriptions are converted to plain text. Markup inside the page's
   JSON-LD is never inserted into a page or the popup as HTML.
 
+## Version
+
+The popup shows the installed version, and the Discover page shows it beside
+the one the app was built with. The number lives in
+`frontend/src/lib/extensionVersion.json`. After changing the extension run
+`npm run bump` in `extension/`; a test fails until you do. To update Firefox,
+run `scripts/install_firefox_extension.sh` and restart it.
+
 ## Privacy and safety
 
 - The extension captures **only when the user clicks Capture this job
@@ -302,7 +310,7 @@ This restores `http://localhost:8000`.
 | Concern | Chrome | Firefox |
 | --- | --- | --- |
 | Manifest version | MV3 | MV2 |
-| Background form | `service_worker` (`type: module`) | `background.scripts` (`persistent: false`) |
+| Background form | `service_worker` (`type: module`) | `background.scripts` (`persistent: true`, so there is nothing to wake) |
 | Action key | `action` | `browser_action` |
 | Host patterns | `host_permissions` | merged into `permissions` |
 | Script injection | `chrome.scripting.executeScript` | `browser.tabs.executeScript` |

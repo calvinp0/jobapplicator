@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 
 const api = vi.hoisted(() => ({ runDiscovery: vi.fn(), listDiscoveryRuns: vi.fn(), checkJobAlerts: vi.fn() }));
-const bridge = vi.hoisted(() => ({ extensionIsThere: vi.fn(), scanWorkdayBoards: vi.fn() }));
+const bridge = vi.hoisted(() => ({ extensionVersion: async () => null, compareVersions: () => 0, extensionIsThere: vi.fn(), scanWorkdayBoards: vi.fn() }));
 vi.mock("../api", async (original) => ({ ...(await original<typeof import("../api")>()), ...api }));
 vi.mock("../lib/extensionBridge", () => bridge);
 

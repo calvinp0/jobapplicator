@@ -7,6 +7,7 @@ window.addEventListener("message", (event) => {
   handleAppMessage(event, {
     appOrigin: APP_ORIGIN,
     window,
+    version: browserApi.runtime.getManifest().version,
     send: (message) => browserApi.runtime.sendMessage(message),
     post: (body) => window.postMessage(body, window.location.origin),
   });

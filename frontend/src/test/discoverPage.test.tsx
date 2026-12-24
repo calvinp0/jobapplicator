@@ -2077,7 +2077,9 @@ describe("boards only the browser can read, and the cap", () => {
         "Found 3 new jobs from 1 board. 4 more matching jobs wait for the next search. To add them all at once, raise the limit in Filters. The browser extension read 1 board and found 2 new jobs.",
       ),
     ).toBeInTheDocument();
-    expect(asked).toEqual(["PING", "SCAN_WORKDAY_SOURCES"]);
+    expect(asked.filter((type) => type !== "PING")).toEqual(["SCAN_WORKDAY_SOURCES"]);
+    // This one does not say its version, as builds before 0.2 did not.
+    expect(within(runRegion()).getByText(/^Browser extension 0\.1\.0\. This app has .*install it again/)).toBeInTheDocument();
     // A Workday board is not counted as an error in the table.
     const panel = await resultsPanel(user);
     expect(within(panel).getByRole("row", { name: /total/i })).toHaveTextContent("No errors");
