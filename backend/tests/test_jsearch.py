@@ -356,6 +356,29 @@ def test_a_run_files_search_results_as_unconfirmed_aggregator_captures(discovery
     assert KEY not in json.dumps(results, default=str)
 
 
+def test_search_results_are_never_held_back_by_the_limit(discovery_client):
+    """What a search leaves behind may not come round again, unlike a board's."""
+    discovery_client.put("/settings/jsearch", json={"api_key": KEY})
+    filters = discovery_client.get("/discovery/filters").json()
+    discovery_client.put("/discovery/filters", json={**filters, "max_new_per_run": 1})
+    _add_search()
+
+    _, results = _run(_real_fetch(Opener()))
+
+    assert len(_captures()) == 2
+    assert (results[0]["created"], results[0]["over_limit"]) == (2, 0)
+
+
+def test_a_company_search_always_asks_for_the_month(discovery_client):
+    discovery_client.put("/settings/jsearch", json={"api_key": KEY})
+    _add_search("il:@Google", last_polled_at=NOW - timedelta(hours=2))
+    opener = Opener()
+
+    _run(_real_fetch(opener))
+
+    assert parse_qs(urlsplit(opener.requests[0].full_url).query)["date_posted"] == ["month"]
+
+
 def test_a_run_without_a_key_sends_nothing_and_says_so(discovery_client):
     _add_search()
     opener = Opener()

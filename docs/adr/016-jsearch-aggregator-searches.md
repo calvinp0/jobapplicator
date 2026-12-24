@@ -59,6 +59,11 @@ Each enabled search is read once per run, as one request for one page.
 `3days` within three, `week` within seven, and `month` otherwise, so a run
 asks only for what is new since the last one.
 
+**Update, 24 December 2026:** results beyond the run's limit were dropped and
+then fell outside the next, shorter window. Search results are now filed in
+full, on top of the limit, and a company search (`il:@Google`) always asks for
+the month.
+
 ### The operator's own key
 
 JSearch needs the operator's own key. It is saved on the Settings page in

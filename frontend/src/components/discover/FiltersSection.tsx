@@ -8,14 +8,13 @@ import { joinLines, parseLines } from "./discoverModel";
 
 export function FiltersSection() {
   const ids = useId();
-  // The stored record. Its `max_new_per_run` is sent back unchanged on save,
-  // because the server replaces the whole record.
   const [loaded, setLoaded] = useState<DiscoveryFilters | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [include, setInclude] = useState("");
   const [exclude, setExclude] = useState("");
   const [locations, setLocations] = useState("");
   const [remoteOk, setRemoteOk] = useState(true);
+  const [limit, setLimit] = useState("");
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [status, setStatus] = useState("");
@@ -28,6 +27,7 @@ export function FiltersSection() {
     setExclude(joinLines(filters.exclude_keywords));
     setLocations(joinLines(filters.locations));
     setRemoteOk(filters.remote_ok);
+    setLimit(String(filters.max_new_per_run));
   }, []);
 
   const load = useCallback(() => {
@@ -51,16 +51,21 @@ export function FiltersSection() {
 
   async function handleSave() {
     if (!loaded || saving) return;
+    setStatus("");
+    const maxNew = Number(limit);
+    if (!Number.isInteger(maxNew) || maxNew < 1) {
+      setSaveError("New jobs per search must be a whole number, 1 or more.");
+      return;
+    }
     setSaving(true);
     setSaveError(null);
-    setStatus("");
     try {
       const saved = await saveDiscoveryFilters({
         include_keywords: parseLines(include),
         exclude_keywords: parseLines(exclude),
         locations: parseLines(locations),
         remote_ok: remoteOk,
-        max_new_per_run: loaded.max_new_per_run,
+        max_new_per_run: maxNew,
       });
       if (!mounted.current) return;
       apply(saved);
@@ -150,9 +155,24 @@ export function FiltersSection() {
         <span>Include remote jobs even when the location does not match</span>
       </label>
       {loaded ? (
-        <p className="muted discover-hint">
-          Up to {loaded.max_new_per_run} new jobs per run.
-        </p>
+        <>
+          <label className="field">
+            <span>Most new jobs to add per search</span>
+            <input
+              type="number"
+              inputMode="numeric"
+              min={1}
+              step={1}
+              value={limit}
+              onChange={(e) => setLimit(e.target.value)}
+              aria-describedby={`${ids}-limit-hint`}
+            />
+          </label>
+          <p id={`${ids}-limit-hint`} className="muted discover-hint">
+            Shared across all your boards, one job from each in turn. If a search says more matching jobs
+            are waiting, raise this to get them all at once.
+          </p>
+        </>
       ) : null}
 
       <div className="discover-form-actions">

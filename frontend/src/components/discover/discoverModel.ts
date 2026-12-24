@@ -217,7 +217,7 @@ export function boardRunSummary(run: DiscoveryRun, workday: string | null): stri
   ];
   if (run.totals.over_limit > 0) {
     parts.push(
-      `${plural(run.totals.over_limit, "more matching job")} ${run.totals.over_limit === 1 ? "waits" : "wait"} for the next run, which takes turns across boards.`,
+      `${plural(run.totals.over_limit, "more matching job")} ${run.totals.over_limit === 1 ? "waits" : "wait"} for the next search. To add them all at once, raise the limit in Filters.`,
     );
   }
   if (workday) parts.push(workday);

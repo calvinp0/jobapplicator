@@ -458,6 +458,9 @@ each source per turn, in source order, until the run has filed
 `max_new_per_run` captures. Postings left after that count as `over_limit` on
 their own source and create nothing; a later run offers them again. Taking
 turns keeps the sources added first from taking the whole cap.
+JSearch results are the exception: a search asks only for recent postings, so
+one left behind may not be offered again. They are all filed, on top of the
+cap (at most one page per search).
 Filing is one step at the end of the run: if the run stops while filing, it
 files nothing, and the next run offers the same postings again.
 
@@ -1021,7 +1024,8 @@ OpenWeb Ninja's JSearch API, which does the collecting.
   per search per run, with the key in `x-api-key` and `query`, `country`,
   `num_pages=1` and `date_posted`. `date_posted` covers the time since the
   search was last checked: `today` (up to a day), `3days`, `week`, else
-  `month`, which is also used for a search never checked. A 401 or 403 is `error_kind: "key_rejected"`; a 429
+  `month`, which is also used for a search never checked and for every company
+  search. A 401 or 403 is `error_kind: "key_rejected"`; a 429
   is a rate limit.
 - **Company searches:** a query that starts with `@`, such as `il:@Google`,
   asks for "jobs at Google" and keeps only postings whose employer name holds

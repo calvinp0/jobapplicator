@@ -820,7 +820,21 @@ describe("filters", () => {
     expect(screen.getByLabelText("Exclude keywords")).toHaveValue("intern");
     expect(screen.getByLabelText("Locations")).toHaveValue("Boston, MA");
     expect(screen.getByLabelText(/include remote jobs/i)).not.toBeChecked();
-    expect(screen.getByText(/up to 7 new jobs per run/i)).toBeInTheDocument();
+    expect(screen.getByLabelText("Most new jobs to add per search")).toHaveValue(7);
+  });
+
+  it("changes how many new jobs a search may add, and refuses a number that is not one", async () => {
+    const { user } = setup({});
+    await ready();
+    await openTab(user, /filters/i);
+    const box = await screen.findByLabelText("Most new jobs to add per search");
+    await user.clear(box);
+    await user.click(screen.getByRole("button", { name: /save filters/i }));
+    expect(screen.getByText(/must be a whole number/)).toBeInTheDocument();
+    await user.type(box, "1000");
+    await user.click(screen.getByRole("button", { name: /save filters/i }));
+    expect(await screen.findByText("Filters saved.")).toBeInTheDocument();
+    expect(box).toHaveValue(1000);
   });
 
   it("saves the whole record, trimming lines and keeping max_new_per_run", async () => {
@@ -2053,7 +2067,7 @@ describe("boards only the browser can read, and the cap", () => {
     await user.click(within(runRegion()).getByRole("button", { name: "Find new jobs" }));
     expect(
       await within(runRegion()).findByText(
-        "Found 3 new jobs from 1 board. 4 more matching jobs wait for the next run, which takes turns across boards. The browser extension read 1 board and found 2 new jobs.",
+        "Found 3 new jobs from 1 board. 4 more matching jobs wait for the next search. To add them all at once, raise the limit in Filters. The browser extension read 1 board and found 2 new jobs.",
       ),
     ).toBeInTheDocument();
     expect(asked).toEqual(["PING", "SCAN_WORKDAY_SOURCES"]);

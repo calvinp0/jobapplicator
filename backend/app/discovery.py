@@ -508,8 +508,17 @@ def _share_cap(
     ``over_limit`` on its own board and is offered again by a later run.
     """
     max_new = state.filters.max_new_per_run
+    # A search asks only for what is recent, so what it found may not come
+    # round again: it is filed in full and takes no place from the boards.
+    for board in boards:
+        if board.entry["provider"] == "jsearch" and board.make_capture is not None:
+            for item in board.fresh:
+                db.add(board.make_capture(item, clock()))
+            board.entry["created"] = len(board.fresh)
     turn = 0
-    waiting = [board for board in boards if board.fresh]
+    waiting = [
+        board for board in boards if board.fresh and board.entry["provider"] != "jsearch"
+    ]
     while waiting and state.created < max_new:
         for board in waiting:
             if state.created >= max_new:
@@ -576,7 +585,13 @@ def _poll_source(
         {
             # A search asks only for what is new since its last check.
             "jsearch_key": jsearch_settings.get_api_key(db),
-            "date_posted": jsearch.date_posted_since(previous, polled_at),
+            # A company search asks for the month: it is one short page, and
+            # one that was missed is worth more than a repeat.
+            "date_posted": (
+                "month"
+                if jsearch.company_of(source.board_token)
+                else jsearch.date_posted_since(previous, polled_at)
+            ),
         }
         if source.provider == "jsearch"
         else {}
