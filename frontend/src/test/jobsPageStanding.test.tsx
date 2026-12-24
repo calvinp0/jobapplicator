@@ -91,7 +91,7 @@ describe("JobsPage: applied and closed jobs", () => {
     // No extension answers in the test, so the page says how to add it.
     expect(
       await screen.findByText(
-        /1 Workday job has no answer from the last day\. Workday answers only your browser: install or reload the extension/,
+        /1 Workday job has no answer from the last 3 days\. Workday answers only your browser: install or reload the extension/,
         undefined,
         { timeout: 3000 },
       ),

@@ -1201,6 +1201,8 @@ export interface DiscoverySource {
   api_token_masked: string | null;
   /** Read by the browser extension, because the site turns programs away. */
   browser?: boolean;
+  /** A search read too recently to spend another request on: runs pass over it. */
+  resting?: boolean;
 }
 
 // A board address of any provider. A Comeet URL makes the backend look the
@@ -1228,7 +1230,15 @@ export interface DiscoverySourceCreateJSearch {
   enabled?: boolean;
 }
 
+// A board found by name (POST /discovery/find-board).
+export interface DiscoverySourceCreateFound {
+  provider: "greenhouse" | "lever" | "ashby";
+  board_token: string;
+  company_name: string;
+}
+
 export type DiscoverySourceCreate =
+  | DiscoverySourceCreateFound
   | DiscoverySourceCreateByUrl
   | DiscoverySourceCreateComeet
   | DiscoverySourceCreateJSearch;

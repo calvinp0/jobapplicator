@@ -54,7 +54,8 @@ code. It is a `DiscoverySource` with provider `jsearch`, whose
 `board_token` is `<country>:<query>`. It can be paused and removed like a
 board.
 
-Each enabled search is read once per run, as one request for one page.
+Each enabled search is read as one request for one page, and then rests for 60
+hours, so eight searches fit in about 80 requests a month.
 `date_posted` follows the search's last check: `today` within a day,
 `3days` within three, `week` within seven, and `month` otherwise, so a run
 asks only for what is new since the last one.

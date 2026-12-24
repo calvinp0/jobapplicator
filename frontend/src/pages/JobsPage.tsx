@@ -148,7 +148,7 @@ export function JobsPage() {
         try {
           const result = await checkWorkdayPostings();
           workdayHint = result.stopped
-            ? `Workday asked the browser to slow down after ${result.asked} of ${result.total}: check again later.`
+            ? `The company's site is turning your browser away for now (${result.asked} of ${result.total} answered). Their last known state is kept. Try again tomorrow, or open one of the postings to see.`
             : "The extension could not reach Workday for these: check again later.";
         } catch (err: unknown) {
           workdayHint = `The extension could not ask Workday: ${err instanceof Error ? err.message : String(err)}`;

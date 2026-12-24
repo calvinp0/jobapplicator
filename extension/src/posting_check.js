@@ -1,7 +1,7 @@
 // Asking Workday, from the applicant's own browser, whether postings are
 // still up. Workday answers a program with a security check, so the backend
-// never asks it; the browser does, one posting at a time, and stops at the
-// first sign the site wants it to slow down.
+// never asks it; the browser does, one posting at a time, and leaves a
+// company's site at the first sign that it wants the browser to slow down.
 
 const PAUSE_MS = 1500;
 const STOP_AT = new Set([401, 403, 429, 503]);
@@ -36,14 +36,20 @@ export async function askSite(url, fetchImpl = fetch) {
  *
  * ``postings`` is ``[{job_id, url}]``; ``report(job_id, answer)`` stores one.
  * Resolves to ``{asked, gone, stopped}``, ``stopped`` being the HTTP status
- * that ended the run early, or 0.
+ * of the last site that turned the browser away, or 0. Each company has its
+ * own site, so the others are still asked.
  */
 export async function checkPostings(postings, { report, ask = askSite, pause = PAUSE_MS, sleep } = {}) {
   const wait = sleep || ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
   const result = { asked: 0, gone: 0, stopped: 0 };
+  const refused = new Set();
+  let sent = 0;
   for (const posting of postings) {
     if (!isWorkday(posting.url)) continue;
-    if (result.asked) await wait(pause);
+    const site = new URL(posting.url).hostname;
+    if (refused.has(site)) continue;
+    if (sent) await wait(pause);
+    sent += 1;
     let answer;
     try {
       answer = await ask(posting.url);
@@ -53,7 +59,8 @@ export async function checkPostings(postings, { report, ask = askSite, pause = P
     // The site is turning the browser away: more requests would make it worse.
     if (STOP_AT.has(answer.status)) {
       result.stopped = answer.status;
-      break;
+      refused.add(site);
+      continue;
     }
     result.asked += 1;
     if (answer.status === 404 || answer.status === 410 || answer.can_apply === false) result.gone += 1;

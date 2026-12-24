@@ -6,6 +6,7 @@ import { extensionIsThere, scanWorkdayBoards } from "../../lib/extensionBridge";
 import type { WorkdayScanResult } from "../../lib/extensionBridge";
 import { Button, StatusBadge } from "../ui";
 import {
+  GMAIL_NOT_SET_UP,
   alertCheckSummaryText,
   boardRunSummary,
   browserBoards,
@@ -23,6 +24,19 @@ import {
 import type { DiscoveryAction, DiscoveryActionError, RunScope } from "./discoverModel";
 import { isLive, useRunProgress } from "./runFollow";
 import type { RunProgress, RunStage } from "./runFollow";
+
+/** Reads the LinkedIn alert emails too; says nothing when Gmail was never set up. */
+async function alertSentence(): Promise<string> {
+  try {
+    const run = await checkJobAlerts();
+    if (run.status === "failed") return "Your LinkedIn alert emails could not be read.";
+    return `Your LinkedIn alert emails added ${plural(run.totals.created, "new job")}.`;
+  } catch (err: unknown) {
+    const { text, settingsLink } = discoveryActionError(err, "alerts");
+    if (text === GMAIL_NOT_SET_UP) return "";
+    return `Your LinkedIn alert emails were not read: ${text}${settingsLink ? " Connect it in Settings." : ""}`;
+  }
+}
 
 function workdaySentence(result: WorkdayScanResult): string {
   const parts = [
@@ -80,10 +94,12 @@ export function useDiscoveryRun(
     };
   }, []);
 
-  const enabled = sources ? enabledSources(sources) : [];
+  // A search read in the last days rests, to save its requests.
+  const due = (sources ?? []).filter((s) => !s.resting);
+  const enabled = enabledSources(due);
   const enabledCount = enabled.length;
   const workdayCount = enabled.filter(readByBrowser).length;
-  const scope = runScope(sources ?? []);
+  const scope = runScope(due);
   const unavailableReason =
     sources === null
       ? sourcesError
@@ -92,7 +108,9 @@ export function useDiscoveryRun(
       : sources.length === 0
         ? "Add a company board first, on the Boards tab."
         : enabledCount === 0
-          ? "All boards are paused. Turn one on to find new jobs."
+          ? due.length < sources.length
+            ? "Your searches were all read in the last 3 days. They run again after that."
+            : "All boards are paused. Turn one on to find new jobs."
           : null;
 
   // A run goes on when the page is reloaded: follow it to its end.
@@ -176,26 +194,29 @@ export function useDiscoveryRun(
       `Checking ${scopeText({ ...scope, workday: 0 })}. This can take a few minutes.`,
       () => runDiscovery(),
       async (result) => {
-        if (workday === 0) return boardRunSummary(result, null);
+        if (mounted.current) setStatus(`${boardRunSummary(result, null)} Reading your LinkedIn alert emails…`);
+        const alerts = await alertSentence();
+        const summary = (extension: string) =>
+          boardRunSummary(result, [alerts, extension].filter(Boolean).join(" ") || null);
+        if (workday === 0) return summary("");
         // Workday turns programs away: the extension reads those boards from
         // this browser, slowly on purpose.
         if (!(await extensionIsThere())) {
-          return boardRunSummary(
-            result,
+          return summary(
             `${plural(workday, "board was", "boards were")} not read: Workday and Microsoft answer only your browser. Install or reload the browser extension, and this button reads them too.`,
           );
         }
         if (mounted.current) {
           setStatus(
-            `${boardRunSummary(result, null)} Now reading ${plural(workday, "board")} through the browser extension. This takes a few minutes.`,
+            `${summary("")} Now reading ${plural(workday, "board")} through the browser extension. This takes a few minutes.`,
           );
           setStage({ kind: "browser", after: result.id });
         }
         try {
-          return boardRunSummary(result, workdaySentence(await scanWorkdayBoards()));
+          return summary(workdaySentence(await scanWorkdayBoards()));
         } catch (err: unknown) {
           const why = err instanceof Error ? err.message : String(err);
-          return boardRunSummary(result, `The extension could not read its boards: ${why}`);
+          return summary(`The extension could not read its boards: ${why}`);
         }
       },
       "The run stopped early. Some boards may not have been checked. Try again in a moment.",

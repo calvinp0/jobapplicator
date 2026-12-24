@@ -116,6 +116,13 @@ function makeBackend(
     [];
 
   const defaults: Array<{ method: string; pattern: RegExp; handler: Handler }> = [
+    { method: "GET", pattern: /^\/discovery\/unwatched-companies$/, handler: () => ({ status: 200, body: [] }) },
+    // Gmail was never set up, unless a test says otherwise.
+    {
+      method: "POST",
+      pattern: /^\/discovery\/alerts\/check$/,
+      handler: () => ({ status: 409, body: { detail: { message: "Not configured", missing: ["x"] } } }),
+    },
     {
       method: "GET",
       pattern: /^\/discovery\/sources$/,
@@ -2074,6 +2081,40 @@ describe("boards only the browser can read, and the cap", () => {
     // A Workday board is not counted as an error in the table.
     const panel = await resultsPanel(user);
     expect(within(panel).getByRole("row", { name: /total/i })).toHaveTextContent("No errors");
+  });
+
+  it("reads the alert emails on every search, and says when Gmail needs connecting", async () => {
+    const { backend, user } = setup({ sources: [greenhouse] });
+    backend.on("POST", /^\/discovery\/run$/, () => ({ status: 201, body: emptyRun({ source_results: [result()], totals: { fetched: 9, filtered_out: 2, duplicate: 0, created: 3, over_limit: 0, sources: 1, errors: 0 } }) }));
+    backend.on("POST", /^\/discovery\/alerts\/check$/, () => ({ status: 201, body: emptyRun({ trigger: "alert_check", totals: { fetched: 9, filtered_out: 0, duplicate: 0, created: 7, over_limit: 0, sources: 1, errors: 0 } }) }));
+    await ready();
+    const find = () => user.click(within(runRegion()).getByRole("button", { name: "Find new jobs" }));
+    await find();
+    expect(await within(runRegion()).findByText("Found 3 new jobs from 1 board. Your LinkedIn alert emails added 7 new jobs.")).toBeInTheDocument();
+    backend.on("POST", /^\/discovery\/alerts\/check$/, () => ({ status: 409, body: { detail: { message: "no" } } }));
+    await find();
+    expect(await within(runRegion()).findByText(/alert emails were not read: Gmail is not connected\. Connect it in Settings\./)).toBeInTheDocument();
+  });
+
+  it("does not count a resting search as something to read", async () => {
+    setup({ sources: [greenhouse, source({ id: "s-j", provider: "jsearch", board_token: "il:devops", company_name: "devops", resting: true })] });
+    await ready();
+    expect(within(runRegion()).getByText(/Reads all 1 board you have switched on/)).toBeInTheDocument();
+  });
+
+  it("finds and adds the board of a company seen in alerts", async () => {
+    const { backend, user } = setup({ sources: [greenhouse] });
+    backend.on("GET", /^\/discovery\/unwatched-companies$/, () => ({ status: 200, body: [{ company: "Globex", jobs: 3, example: "MLOps Engineer" }] }));
+    backend.on("POST", /^\/discovery\/find-board$/, () => ({ status: 200, body: [{ provider: "lever", board_token: "globex", jobs: 20, in_your_places: 4, examples: ["Data Engineer"] }] }));
+    backend.on("POST", /^\/discovery\/sources$/, () => ({ status: 201, body: source({ id: "s-g", provider: "lever", board_token: "globex", company_name: "Globex" }) }));
+    await ready();
+    await openTab(user, /boards/i);
+    await user.click(await screen.findByRole("button", { name: "Find the board of Globex" }));
+    expect(await screen.findByText(/Lever: 20 jobs, 4 in your places\..*Data Engineer/)).toBeInTheDocument();
+    await user.click(within(screen.getByRole("list", { name: "Companies you do not follow yet" })).getByRole("button", { name: "Add board" }));
+    expect(await screen.findByText(/^Added Globex\./)).toBeInTheDocument();
+    expect(backend.callsTo("POST", /^\/discovery\/sources$/)[0].body).toEqual({ provider: "lever", board_token: "globex", company_name: "Globex" });
+    expect(within(screen.getByRole("list", { name: "Company boards" })).getByText("Globex")).toBeInTheDocument();
   });
 
   it("says how to read the Workday boards when the extension is not there", async () => {

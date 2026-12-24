@@ -2,16 +2,16 @@ from __future__ import annotations
 
 import json
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from .. import job_fit, posting_check
+from .. import company_roles, job_fit, posting_check
 from ..db import get_db
-from ..models import Application, ApplicationEvent, EmailLink, Job
+from ..models import Application, ApplicationEvent, CompanyRole, EmailLink, Job
 from . import apply_kit
 from ..schemas import JobCreate, JobEvidenceSelectionRead, JobEvidenceSelectionUpdate, JobRead
 
@@ -138,6 +138,39 @@ def _needs_browser(job: Job) -> bool:
     return posting_check.needs_browser(job.external_url, job.source_platform)
 
 
+#: A browser's answer is asked for again after this long.
+BROWSER_ANSWER_LASTS = timedelta(days=3)
+
+
+def _ask_browser(job: Job, now: datetime) -> bool:
+    """Whether the browser should ask about this posting. A posting that is
+    gone stays gone, and a recent answer is not asked for twice: the site
+    refuses a browser that asks a lot."""
+    if job.applied_at is not None or not _needs_browser(job) or job.posting_state == posting_check.CLOSED:
+        return False
+    at = job.posting_checked_at
+    if at is None or job.posting_state != posting_check.OPEN:
+        return True
+    return now - (at if at.tzinfo else at.replace(tzinfo=timezone.utc)) > BROWSER_ANSWER_LASTS
+
+
+def _note_listed(db: Session, jobs: list[Job]) -> None:
+    """Count a posting as open when a referral scan saw it on the company's list
+    since it was last checked. The careers sites share their job numbers."""
+    wanted = {job.external_job_id: job for job in jobs if job.external_job_id}
+    if not wanted:
+        return
+    for role in db.query(CompanyRole).filter(
+        CompanyRole.external_job_id.in_(wanted), CompanyRole.gone_at.is_(None)
+    ):
+        job = wanted[role.external_job_id]
+        if company_roles.company_key(role.company) != company_roles.company_key(job.company):
+            continue
+        if job.posting_checked_at is None or role.last_seen_at > job.posting_checked_at:
+            job.posting_state, job.posting_note = posting_check.OPEN, None
+            job.posting_checked_at = role.last_seen_at
+
+
 def _require(db: Session, job_id: str) -> Job:
     job = db.get(Job, job_id)
     if job is None:
@@ -159,6 +192,8 @@ def check_postings(db: Session = Depends(get_db)) -> list[Job]:
         results = list(pool.map(_check, [_target(job) for job in todo]))
     for job, result in zip(todo, results):
         _checked(job, result)
+    now = datetime.now(timezone.utc)
+    _note_listed(db, [job for job in jobs if _ask_browser(job, now)])
     db.commit()
     return jobs
 
@@ -359,8 +394,9 @@ class PostingAnswer(BaseModel):
 
 @router.get("/browser-check/postings")
 def postings_for_browser(db: Session = Depends(get_db)) -> list[dict]:
-    """The postings only a browser can ask about: where to ask for each."""
+    """The postings the browser should ask about now: where to ask for each."""
     jobs = db.query(Job).order_by(Job.created_at.desc()).all()
+    now = datetime.now(timezone.utc)
     return [
         {
             "job_id": job.id,
@@ -368,7 +404,7 @@ def postings_for_browser(db: Session = Depends(get_db)) -> list[dict]:
             "url": posting_check.api_url(job.external_url, job.external_job_id, job.source_platform),
         }
         for job in jobs
-        if job.applied_at is None and _needs_browser(job)
+        if _ask_browser(job, now)
     ]
 
 

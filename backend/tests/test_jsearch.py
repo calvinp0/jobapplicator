@@ -337,7 +337,7 @@ def _real_fetch(opener):
 
 def test_a_run_files_search_results_as_unconfirmed_aggregator_captures(discovery_client):
     discovery_client.put("/settings/jsearch", json={"api_key": KEY})
-    _add_search(last_polled_at=NOW - timedelta(days=2))
+    _add_search(last_polled_at=NOW - timedelta(days=3))
     opener = Opener()
 
     status, results = _run(_real_fetch(opener))
@@ -369,9 +369,31 @@ def test_search_results_are_never_held_back_by_the_limit(discovery_client):
     assert (results[0]["created"], results[0]["over_limit"]) == (2, 0)
 
 
+def test_a_search_rests_between_runs_unless_it_failed_or_is_asked_for(discovery_client):
+    discovery_client.put("/settings/jsearch", json={"api_key": KEY})
+    source_id = _add_search(last_polled_at=NOW - timedelta(days=1))
+    models, discovery = _mod("app.models"), _mod("app.discovery")
+
+    def requests(**kwargs):
+        opener = Opener()
+        with session() as db:
+            discovery.run_discovery(db, fetch=_real_fetch(opener), now=NOW, **kwargs)
+        with session() as db:
+            db.get(models.DiscoverySource, source_id).last_polled_at = NOW - timedelta(days=1)
+            db.commit()
+        return len(opener.requests)
+
+    assert requests() == 0
+    assert requests(source_ids=[source_id]) == 1
+    with session() as db:
+        db.get(models.DiscoverySource, source_id).last_error = "rate limited"
+        db.commit()
+    assert requests() == 1
+
+
 def test_a_company_search_always_asks_for_the_month(discovery_client):
     discovery_client.put("/settings/jsearch", json={"api_key": KEY})
-    _add_search("il:@Google", last_polled_at=NOW - timedelta(hours=2))
+    _add_search("il:@Google", last_polled_at=NOW - timedelta(days=3))
     opener = Opener()
 
     _run(_real_fetch(opener))

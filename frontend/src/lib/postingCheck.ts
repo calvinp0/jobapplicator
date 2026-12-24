@@ -1,8 +1,8 @@
 import type { Job } from "../api";
 import { checkedFromBrowser } from "./applicationFill";
 
-/** A Workday answer older than this is asked again. */
-export const WORKDAY_STALE_MS = 24 * 60 * 60 * 1000;
+/** A Workday answer older than this is asked again (the server's BROWSER_ANSWER_LASTS). */
+export const WORKDAY_STALE_MS = 3 * 24 * 60 * 60 * 1000;
 
 export const isLinkedIn = (url: string | null | undefined): boolean => {
   try {
@@ -15,10 +15,11 @@ export const isLinkedIn = (url: string | null | undefined): boolean => {
 
 type Row = Pick<Job, "external_url" | "applied_at" | "posting_state" | "posting_checked_at">;
 
-/** Workday jobs, not applied to, whose answer from the browser is missing or old. */
+/** Open Workday jobs, not applied to, whose answer from the browser is missing or old. */
 export function workdayToAsk(rows: Row[], now: number = Date.now()): Row[] {
   return rows.filter((row) => {
-    if (row.applied_at || !checkedFromBrowser(row.external_url)) return false;
+    if (row.applied_at || row.posting_state === "closed" || !checkedFromBrowser(row.external_url)) return false;
+    if (row.posting_state !== "open") return true;
     const at = row.posting_checked_at ? Date.parse(row.posting_checked_at) : NaN;
     return Number.isNaN(at) || now - at > WORKDAY_STALE_MS;
   });
@@ -56,7 +57,7 @@ export function summarizePostingCheck(
   }
   if (stale.length) {
     parts.push(
-      `${count(stale.length, "Workday job has", "Workday jobs have")} no answer from the last day. ${workdayHint}`,
+      `${count(stale.length, "Workday job has", "Workday jobs have")} no answer from the last 3 days. ${workdayHint}`,
     );
   }
   if (linkedIn.length) {

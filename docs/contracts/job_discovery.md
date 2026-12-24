@@ -152,7 +152,7 @@ below on a fresh database. `PUT /discovery/filters` replaces it whole.
 | `exclude_keywords` | array of strings | `[]` | Same. |
 | `locations` | array of strings | `[]` | Same. |
 | `remote_ok` | boolean | `true` | See location rule. |
-| `max_new_per_run` | integer | `50` | At least `1`; otherwise `422`. Applies to a whole run, not to each source. |
+| `max_new_per_run` | integer | `1000` | At least `1`; otherwise `422`. Applies to a whole run, not to each source. |
 
 Matching is deterministic, case-insensitive, and substring-based. It makes
 no network call and no model call. Substring matching means `java` also
@@ -461,6 +461,25 @@ turns keeps the sources added first from taking the whole cap.
 JSearch results are the exception: a search asks only for recent postings, so
 one left behind may not be offered again. They are all filed, on top of the
 cap (at most one page per search).
+
+A site whose descriptions are read one at a time (`BoardFetchResult.describe`)
+gives at most 40 postings per run, and a posting whose description it refuses
+is not filed. Both count as `over_limit` and are offered again.
+
+A JSearch search rests for 60 hours after it was read (`resting` on the
+source), so a daily run sends each about every third day. Runs pass over a
+resting search and record nothing for it. One that failed last time, or that
+is named in `source_ids`, is sent.
+
+### Companies with no board (added 2026-12-24)
+
+- `GET /discovery/unwatched-companies`: `[{company, jobs, example}]`, at most
+  30, for companies whose postings came from alert emails, searches or saved
+  pages and match no source by name.
+- `POST /discovery/find-board {company}`: tries the company's name as a board
+  address on Greenhouse, Lever and Ashby (at most six requests) and answers
+  `[{provider, board_token, jobs, in_your_places, examples}]`. It adds
+  nothing: another company may use the name, so the user confirms.
 Filing is one step at the end of the run: if the run stops while filing, it
 files nothing, and the next run offers the same postings again.
 

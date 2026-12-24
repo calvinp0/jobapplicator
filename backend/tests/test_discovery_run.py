@@ -1389,6 +1389,23 @@ def test_workday_source_is_narrowed_by_the_filters_and_described_when_filed(disc
     ]
 
 
+def test_descriptions_are_read_a_few_at_a_time_and_a_refused_one_is_not_filed(discovery_client, monkeypatch):
+    add_source(provider="workday", token=WORKDAY_TOKEN, name="Acme")
+    monkeypatch.setattr(_mod("app.discovery"), "MAX_DESCRIBED", 3)
+
+    def fetch(provider, board_token, **kwargs):
+        return BoardFetchResult(
+            ok=True,
+            postings=[workday_posting(n) for n in range(1, 6)],
+            describe=lambda item: "" if item.external_job_id == "JR0002" else "Text.",
+        )
+
+    entry = run(fetch)["results"][0]
+    assert (entry["created"], entry["over_limit"]) == (2, 3)
+    filed = captures(source_platform="workday", capture_method="ats_board_poll")
+    assert [c.external_job_id for c in filed] == ["JR0001", "JR0003"]
+
+
 def test_workday_security_check_is_the_sources_error_and_other_sources_go_on(discovery_client):
     add_source(provider="workday", token=WORKDAY_TOKEN, name="Acme")
     add_source(token="example-co")

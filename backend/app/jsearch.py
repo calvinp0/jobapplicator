@@ -80,6 +80,19 @@ def _from_company(posting: NormalizedPosting, company: str) -> bool:
     return re.search(pattern, posting.company_name or "", re.IGNORECASE) is not None
 
 
+#: Each search is sent on about every third day: the free plan has few requests.
+SEARCH_EVERY = timedelta(hours=60)
+
+
+def resting(source, now: datetime) -> bool:
+    """Whether a run passes over this source to save requests. A search whose
+    last try failed is sent again."""
+    at = source.last_polled_at
+    if source.provider != PROVIDER or at is None or source.last_error:
+        return False
+    return now - (at if at.tzinfo else at.replace(tzinfo=timezone.utc)) < SEARCH_EVERY
+
+
 def date_posted_since(last_checked: Optional[datetime], now: datetime) -> str:
     """JSearch's ``date_posted`` window that covers the time since the last check."""
     if last_checked is None:

@@ -28,6 +28,7 @@ from .models import (
     REVISION_FEEDBACK_STATUSES,
 )
 from .job_boards import is_browser_source
+from .jsearch import resting as search_resting
 from .url_canonicalizer import canonicalize_job_url
 
 
@@ -839,6 +840,12 @@ class DiscoverySourceRead(_ORMModel):
         """Read by the browser extension, because the site turns programs away."""
         return is_browser_source(self.provider, self.board_token)
 
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def resting(self) -> bool:
+        """A search read too recently to spend another request on."""
+        return search_resting(self, datetime.now(timezone.utc))
+
     @field_validator("last_polled_at", "created_at", "updated_at")
     @classmethod
     def _utc(cls, value: Optional[datetime]) -> Optional[datetime]:
@@ -878,7 +885,7 @@ class DiscoveryFilters(BaseModel):
     exclude_keywords: list[str] = Field(default_factory=list)
     locations: list[str] = Field(default_factory=list)
     remote_ok: bool = True
-    max_new_per_run: int = Field(default=50, ge=1, strict=True)
+    max_new_per_run: int = Field(default=1000, ge=1, strict=True)
 
     @field_validator("include_keywords", "exclude_keywords", "locations")
     @classmethod

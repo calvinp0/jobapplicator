@@ -227,6 +227,7 @@ export function WatchlistSection({
             ) : (
               "Not checked yet"
             )}
+            {source.enabled && source.resting ? " · resting, to save requests" : null}
           </p>
           {source.last_error ? (
             <p className="discover-row-error">
@@ -298,9 +299,9 @@ export function WatchlistSection({
             </label>
             <p id={helpId} className="muted discover-hint">
               JSearch looks across LinkedIn, Indeed, Glassdoor and company
-              sites, for example &ldquo;python developer&rdquo; in il. Each run
-              sends this one search with your key from Settings, and asks only
-              for postings since the last run. Your filters still apply.
+              sites, for example &ldquo;python developer&rdquo; in il. It is sent
+              every 3 days with your key from Settings, to save requests, and
+              asks only for postings since the last time. Your filters still apply.
             </p>
           </>
         ) : comeetMode ? (

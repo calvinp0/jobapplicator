@@ -266,7 +266,7 @@ DEFAULT_FILTERS = {
     "exclude_keywords": [],
     "locations": [],
     "remote_ok": True,
-    "max_new_per_run": 50,
+    "max_new_per_run": 1000,
 }
 
 

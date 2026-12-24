@@ -46,10 +46,12 @@ pages. Capturing any other page still needs a press of its button.
   429), so the backend never asks it. The extension's popup has "Check which
   Workday postings are still open": it gets the list from
   `GET /jobs/browser-check/postings`, asks Workday from the applicant's own
-  browser one posting at a time with a pause, stops at the first 429 or 403,
-  and reports each answer to `POST /jobs/{id}/posting-answer`. The jobs
+  browser one posting at a time with a pause, leaves a company's site at its
+  first 429 or 403 (other companies are still asked), and reports each answer to `POST /jobs/{id}/posting-answer`. The jobs
   list's own button starts the same check after the server's, for Workday
-  jobs with no answer from the browser in the last day: the page asks the
+  jobs with no answer in the last 3 days. A posting already gone is not asked
+  about again, and one that a referral scan saw on the company's own list since
+  its last check counts as open. The page asks the
   extension through its bridge script (`extension/src/app_bridge.js`), which
   runs on the app's address only and passes on three requests: `PING`,
   `SCAN_WORKDAY_SOURCES` and `CHECK_WORKDAY_POSTINGS`. Without the

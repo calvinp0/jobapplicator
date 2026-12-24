@@ -51,6 +51,20 @@ describe("checkPostings", () => {
     expect(report).toHaveBeenCalledTimes(1);
   });
 
+  it("leaves a site that refuses, and still asks the other companies", async () => {
+    const other = { job_id: "other", url: API.replaceAll("acme", "globex") + "Engineer_JR9" };
+    const ask = vi.fn(async (url) =>
+      url.includes("globex")
+        ? { status: 200, has_posting: true, can_apply: true }
+        : { status: 429, has_posting: false, can_apply: null },
+    );
+    const report = vi.fn(async () => {});
+    const result = await checkPostings([...postings(3), other], { report, ask, sleep: async () => {} });
+    expect(result).toEqual({ asked: 1, gone: 0, stopped: 429 });
+    expect(ask).toHaveBeenCalledTimes(2);
+    expect(report.mock.calls.map((c) => c[0])).toEqual(["other"]);
+  });
+
   it("asks only Workday, and carries on past a dropped connection", async () => {
     const ask = vi
       .fn()

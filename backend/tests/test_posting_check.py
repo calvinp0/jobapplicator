@@ -179,6 +179,39 @@ def test_a_workday_posting_is_checked_by_the_browser(client, monkeypatch):
     assert client.post("/jobs/missing/posting-answer", json={"status": 404}).status_code == 404
 
 
+def test_the_browser_is_only_asked_when_the_answer_is_needed(client):
+    from datetime import datetime, timedelta, timezone
+    import sys
+
+    job = _make_job(client)
+    asked = lambda: len(client.get("/jobs/browser-check/postings").json())
+    answer = lambda **body: client.post(f"/jobs/{job['id']}/posting-answer", json=body)
+    assert asked() == 1
+    answer(status=200, has_posting=True, can_apply=True)
+    assert asked() == 0  # a recent answer
+    answer(status=500)
+    assert asked() == 1  # no real answer
+    models = sys.modules["app.models"]
+    now = datetime.now(timezone.utc)
+    with sys.modules["app.db"].SessionLocal() as db:
+        db.get(models.Job, job["id"]).posting_checked_at = now - timedelta(days=5)
+        for company, number in (("Other Co", 1), (job["company"], 2)):
+            db.add(
+                models.CompanyRole(
+                    company=company, company_key=company.lower(), external_job_id=job["external_job_id"],
+                    provider="eightfold", title="Engineer", url="https://jobs.example.com",
+                    first_seen_at=now, last_seen_at=now - timedelta(days=number),
+                )
+            )
+            db.commit()
+    row = client.post("/jobs/check-postings").json()[0]
+    # Seen on the company's own list two days ago, so there is no need to ask.
+    assert row["posting_state"] == "open" and asked() == 0
+    assert abs(datetime.fromisoformat(row["posting_checked_at"]).replace(tzinfo=timezone.utc) - (now - timedelta(days=2))) < timedelta(minutes=1)
+    answer(status=404)
+    assert asked() == 0  # gone stays gone
+
+
 def test_marking_applied_makes_a_submitted_application_and_can_be_undone(client, monkeypatch):
     job = _make_job(client, **BOARD)
     other = _make_job(

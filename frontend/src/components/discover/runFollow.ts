@@ -74,7 +74,7 @@ export function useRunProgress(
     const timer = window.setInterval(() => {
       if (asking) return;
       asking = true;
-      listDiscoveryRuns(kind === "browser" ? total + 1 : 1)
+      listDiscoveryRuns(kind === "browser" ? total + 2 : 1)
         .then((runs) => {
           if (stopped) return;
           const next = progressFrom(runs, now, total);

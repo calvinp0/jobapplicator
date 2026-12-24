@@ -101,8 +101,8 @@ export function sourceMeta(
 ): string {
   if (source.provider === "jsearch") {
     const { country, query } = jsearchParts(source.board_token);
-    if (query.startsWith("@")) return `JSearch search · jobs at ${query.slice(1)} in ${country} · one request each run`;
-    return `JSearch search · “${query}” in ${country} · one request each run`;
+    if (query.startsWith("@")) return `JSearch search · jobs at ${query.slice(1)} in ${country} · one request every 3 days`;
+    return `JSearch search · “${query}” in ${country} · one request every 3 days`;
   }
   const base = `${providerLabel(source.provider)} · ${source.board_token.replace(/@eu$/, "")}`;
   return source.api_token_masked ? `${base} · token ${source.api_token_masked}` : base;
@@ -245,6 +245,8 @@ export interface DiscoveryActionError {
   settingsLink?: { to: string; label: string };
 }
 
+export const GMAIL_NOT_SET_UP = "Gmail is not set up yet.";
+
 export const UNREACHABLE_MESSAGE =
   "Could not reach the JobApplicator server. Check that it is running, then try again.";
 
@@ -274,7 +276,7 @@ export function discoveryActionError(
     if (detail && "run_id" in detail) return { text: extractApiDetail(err) };
     if (detail && "missing" in detail) {
       return {
-        text: "Gmail is not set up yet.",
+        text: GMAIL_NOT_SET_UP,
         settingsLink: { to: "/settings", label: "Set up Gmail in Settings" },
       };
     }

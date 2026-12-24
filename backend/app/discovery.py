@@ -492,6 +492,12 @@ class _BoardPending:
     fresh: list[IntakePosting]
     #: ``None`` for a board that could not be read, which has nothing to file.
     make_capture: Optional[Callable[[IntakePosting, datetime], JobCapture]]
+    #: Descriptions are read one request at a time while filing.
+    describes: bool = False
+
+
+#: Descriptions read from one careers site per run: they refuse a long burst.
+MAX_DESCRIBED = 40
 
 
 def _share_cap(
@@ -524,11 +530,19 @@ def _share_cap(
             if state.created >= max_new:
                 break
             assert board.make_capture is not None
-            db.add(board.make_capture(board.fresh[turn], clock()))
+            capture = board.make_capture(board.fresh[turn], clock())
+            if board.describes and not capture.description_text:
+                # The site refused: a later run offers it again, with its text.
+                continue
+            db.add(capture)
             state.created += 1
             board.entry["created"] += 1
         turn += 1
-        waiting = [board for board in waiting if turn < len(board.fresh)]
+        waiting = [
+            board
+            for board in waiting
+            if turn < (min(len(board.fresh), MAX_DESCRIBED) if board.describes else len(board.fresh))
+        ]
     for board in boards:
         board.entry["over_limit"] = len(board.fresh) - board.entry["created"]
 
@@ -629,7 +643,7 @@ def _poll_source(
     )
     entry.update(counts)
     _mark_gone(db, source, postings, polled_at)
-    return _BoardPending(entry, fresh, make_capture)
+    return _BoardPending(entry, fresh, make_capture, describes=describe is not None)
 
 
 def _recover_stale_runs(db: Session, now: datetime) -> Optional[str]:
@@ -756,6 +770,9 @@ def run_discovery(
         if wanted is not None:
             query = query.filter(DiscoverySource.id.in_(wanted))
         sources = query.order_by(DiscoverySource.created_at, DiscoverySource.id).all()
+        if wanted is None:
+            at = clock()
+            sources = [s for s in sources if not jsearch.resting(s, at)]
 
         # First every board is read, filtered and deduped; then the cap is
         # shared out across the boards (``_share_cap``).

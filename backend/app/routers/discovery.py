@@ -5,11 +5,11 @@ from typing import Optional
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Response, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from .. import job_boards, jsearch
+from .. import board_finder, job_boards, jsearch
 from ..db import get_db
 from ..discovery import (
     DiscoveryRunInProgress,
@@ -540,6 +540,24 @@ def replace_filters(payload: DiscoveryFilters) -> DiscoveryFilters:
 def get_board_fetcher():
     """Dependency that supplies the board fetch function; tests override it."""
     return job_boards.fetch_postings
+
+
+class FindBoard(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    company: str = Field(min_length=1, max_length=256)
+
+
+@router.get("/unwatched-companies")
+def unwatched_companies(db: Session = Depends(get_db)) -> list[dict]:
+    """Companies whose jobs came from alerts or searches, with no board here."""
+    return board_finder.unwatched_companies(db)
+
+
+@router.post("/find-board")
+def find_board(payload: FindBoard, fetch=Depends(get_board_fetcher)) -> list[dict]:
+    """Look for the company's board on Greenhouse, Lever and Ashby. Adds nothing."""
+    return board_finder.find_boards(payload.company, get_discovery_filters(), fetch)
 
 
 @router.post(

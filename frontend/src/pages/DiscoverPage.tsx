@@ -18,6 +18,7 @@ import type { InboxShortlist as Shortlist } from "../api/inboxShortlist";
 import { ListFilterBar } from "../components/jobs/ListFilterBar";
 import { LIST_SORTS, useListFilters } from "../lib/listFilters";
 import { InboxShortlist } from "../components/discover/InboxShortlist";
+import { UnwatchedCompanies } from "../components/discover/UnwatchedCompanies";
 import { ReferralsSection } from "../components/discover/ReferralsSection";
 import { IntroductionsSection } from "../components/introductions/IntroductionsSection";
 import type { TabItem } from "../components/ui";
@@ -181,12 +182,15 @@ export function DiscoverPage() {
             />
           </>
         ) : tab === "boards" ? (
-          <WatchlistSection
-            sources={sources}
-            loadError={sourcesList.error}
-            onRetry={() => void loadSources()}
-            setSources={sourcesList.change}
-          />
+          <>
+            <UnwatchedCompanies onAdded={(added) => sourcesList.change((prev) => [...(prev ?? []), added])} />
+            <WatchlistSection
+              sources={sources}
+              loadError={sourcesList.error}
+              onRetry={() => void loadSources()}
+              setSources={sourcesList.change}
+            />
+          </>
         ) : tab === "referrals" ? (
           <ReferralsSection />
         ) : tab === "introductions" ? (
