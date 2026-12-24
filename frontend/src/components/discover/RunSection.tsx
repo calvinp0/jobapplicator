@@ -21,6 +21,8 @@ import {
   scopeText,
 } from "./discoverModel";
 import type { DiscoveryAction, DiscoveryActionError, RunScope } from "./discoverModel";
+import { isLive, useRunProgress } from "./runFollow";
+import type { RunProgress, RunStage } from "./runFollow";
 
 function workdaySentence(result: WorkdayScanResult): string {
   const parts = [
@@ -38,6 +40,8 @@ export interface DiscoveryRunState {
   run: DiscoveryRun | null;
   error: DiscoveryActionError | null;
   status: string;
+  /** How far the boards are, while they are being read. */
+  progress: RunProgress | null;
   enabledCount: number;
   workdayCount: number;
   /** Switched-on sources by how a run reads them. */
@@ -57,6 +61,8 @@ export function useDiscoveryRun(
   sources: DiscoverySource[] | null,
   sourcesError: string | null,
   onCompleted: () => void,
+  /** The run history, to pick up a run that was going before a reload. */
+  history: DiscoveryRun[] | null = null,
 ): DiscoveryRunState {
   // Only one action runs at a time: the server allows one run, and both
   // buttons wait for it.
@@ -64,6 +70,7 @@ export function useDiscoveryRun(
   const [run, setRun] = useState<DiscoveryRun | null>(null);
   const [error, setError] = useState<DiscoveryActionError | null>(null);
   const [status, setStatus] = useState("");
+  const [stage, setStage] = useState<RunStage | null>(null);
   const mounted = useRef(true);
 
   useEffect(() => {
@@ -87,6 +94,36 @@ export function useDiscoveryRun(
         : enabledCount === 0
           ? "All boards are paused. Turn one on to find new jobs."
           : null;
+
+  // A run goes on when the page is reloaded: follow it to its end.
+  const [followed, setFollowed] = useState<string | null>(null);
+  // The history still says "running" for a moment after a followed run ends.
+  const ended = useRef<string | null>(null);
+  const live =
+    busy === null ? history?.find((r) => isLive(r) && r.id !== ended.current)?.id : undefined;
+  useEffect(() => {
+    if (!live) return;
+    setFollowed(live);
+    setBusy("boards");
+    setStage({ kind: "server" });
+    setStatus("A search was already running.");
+  }, [live]);
+  const progress = useRunProgress(
+    stage,
+    stage?.kind === "browser" ? workdayCount : enabledCount - workdayCount,
+    (runs) => {
+      const latest = runs[0];
+      if (!followed || !latest || (latest.id === followed && isLive(latest))) return;
+      ended.current = followed;
+      setFollowed(null);
+      setStage(null);
+      setBusy(null);
+      const over = latest.id === followed && latest.status === "completed" ? latest : null;
+      setRun(over);
+      setStatus(over ? boardRunSummary(over, null) : "The search has ended.");
+      onCompleted();
+    },
+  );
   const canRun = unavailableReason === null && busy === null;
   const canCheckAlerts = busy === null;
 
@@ -102,6 +139,7 @@ export function useDiscoveryRun(
       setError(null);
       setRun(null);
       setStatus(waiting);
+      setStage(action === "boards" ? { kind: "server" } : null);
       try {
         // The server finishes the whole run before it answers. Leaving the
         // page does not stop it; the postings are in the inbox on the next visit.
@@ -121,7 +159,10 @@ export function useDiscoveryRun(
         setError(discoveryActionError(err, action));
         setStatus("");
       } finally {
-        if (mounted.current) setBusy(null);
+        if (mounted.current) {
+          setBusy(null);
+          setStage(null);
+        }
       }
     },
     [onCompleted],
@@ -148,6 +189,7 @@ export function useDiscoveryRun(
           setStatus(
             `${boardRunSummary(result, null)} Now reading ${plural(workday, "board")} through the browser extension. This takes a few minutes.`,
           );
+          setStage({ kind: "browser", after: result.id });
         }
         try {
           return boardRunSummary(result, workdaySentence(await scanWorkdayBoards()));
@@ -176,6 +218,7 @@ export function useDiscoveryRun(
     run,
     error,
     status,
+    progress,
     enabledCount,
     workdayCount,
     scope,
@@ -185,6 +228,22 @@ export function useDiscoveryRun(
     startBoards,
     startAlerts,
   };
+}
+
+/** Not a live region: it changes every second or two. */
+function RunProgressBar({ progress }: { progress: RunProgress }) {
+  const { stage, done, total, last, postings } = progress;
+  const label = stage === "browser" ? "Boards read through your browser" : "Boards read";
+  return (
+    <div className="discover-progress">
+      <progress aria-label={label} value={done} max={Math.max(total, 1)} />
+      <p>
+        <strong>{`${done} of ${total}`}</strong>
+        {` ${label.toLowerCase()} · ${postings.toLocaleString()} postings checked`}
+        {stage === "server" && done >= total ? " · saving the new ones…" : last ? ` · last: ${last}` : ""}
+      </p>
+    </div>
+  );
 }
 
 /**
@@ -245,6 +304,7 @@ export function RunBar({
       <p role="status" className="discover-status">
         {status}
       </p>
+      {busy === "boards" && state.progress ? <RunProgressBar progress={state.progress} /> : null}
       {error ? (
         <p role="alert" className="error">
           {error.text}

@@ -7736,6 +7736,26 @@ h3 .status-badge {
   color: var(--muted-fg);
 }
 
+/* ----- How far a board run is ----- */
+
+.discover-progress {
+  margin-top: var(--space-2);
+}
+
+.discover-progress progress {
+  display: block;
+  width: 100%;
+  height: 10px;
+  accent-color: var(--accent);
+}
+
+.discover-progress p {
+  margin: var(--space-1) 0 0;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
 /* ----- Company and country filters (Jobs and Discover) ----- */
 
 .list-filters,

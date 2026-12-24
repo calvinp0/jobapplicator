@@ -109,7 +109,7 @@ export function DiscoverPage() {
     void loadCaptures();
     void loadRuns();
   }, [loadSources, loadCaptures, loadRuns]);
-  const runState = useDiscoveryRun(sources, sourcesList.error, refresh);
+  const runState = useDiscoveryRun(sources, sourcesList.error, refresh, runsList.rows);
 
   const inbox = useMemo(() => (captures ? discoveredInbox(captures) : []), [captures]);
   const toReview = captures ? inbox.length : null;
