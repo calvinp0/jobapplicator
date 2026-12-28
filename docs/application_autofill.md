@@ -163,7 +163,12 @@ screen), and such text has been used to give instructions to language models.
 
 - `employers[].match` is looked for in the organisation line of each resume
   entry. `to: null` means the job is current.
-- `degree` and `field_of_study` must be spelled as the form's own choices.
+- `degree` is matched by its level, so "Masters" also finds "Master's Degree".
+  A choice that says more ("Master of Business Administration") is left to you.
+- `field_of_study` must be spelled as the form's own choice. Employers offer
+  different lists: put other names for the same field in
+  `field_of_study_alternatives`, a list tried in order.
+- A field an employer does not ask for, such as the grade, is skipped.
 - `attachments[].file` is relative to `candidate_context/`. `replaces` names
   earlier uploads of the same document, which are removed when the new one is
   attached.

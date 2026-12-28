@@ -321,17 +321,47 @@ export async function fieldOptions(container) {
 // ---------------------------------------------------------------------------
 // Writing one field
 
-async function setDropdown(container, value) {
+// Words for each level of degree. Employers name them differently: "Masters",
+// "Master's Degree", "MSc".
+const DEGREE_LEVELS = [
+  /\b(doctorate|doctoral|doctor|ph\.?\s?d)\b\.?/gi,
+  /\b(master['’]s|masters?)\b/gi,
+  /\b(bachelor['’]s|bachelors?)\b/gi,
+  /\b(post-?\s?diploma studies|(post-?\s?)?graduate certificate)\b/gi,
+];
+
+/**
+ * The choice that names the same level of degree as ``value`` and nothing
+ * more. One that says more ("Master of Business Administration", "Bachelor of
+ * Science") may not be true of the applicant, so it is never picked.
+ */
+export function sameDegree(choices, value) {
+  const level = DEGREE_LEVELS.find((words) => clean(value).search(words) >= 0);
+  if (!level) return undefined;
+  return choices.find((choice) => {
+    if (clean(choice).search(level) < 0) return false;
+    const rest = clean(choice).replace(level, " ").replace(/\b(degree|level|or|equivalent)\b/gi, " ");
+    return !/[a-z0-9]/i.test(rest);
+  });
+}
+
+const MAX_CHOICES_SHOWN = 15;
+
+/** ``match`` may find the choice to use when none reads exactly as ``value``. */
+async function setDropdown(container, value, match) {
   const doc = container.ownerDocument;
   const { options } = await dropdownOptions(container);
-  const option = options.find((o) => same(o.textContent, value));
-  if (!option) {
+  const texts = options.map((o) => clean(o.textContent));
+  const chosen = texts.find((text) => same(text, value)) ?? (match && match(texts, value));
+  if (chosen === undefined) {
     await closePopups(doc);
-    return `"${value}" is not one of the choices.`;
+    if (!texts.length) return `The choices could not be read, so "${value}" was not set.`;
+    const shown = texts.slice(0, MAX_CHOICES_SHOWN).join(", ");
+    return `"${value}" is not one of the choices. Pick from: ${shown}${texts.length > MAX_CHOICES_SHOWN ? ", …" : "."}`;
   }
-  press(option);
+  press(options[texts.indexOf(chosen)]);
   const button = container.querySelector('button[aria-haspopup="listbox"]');
-  const ok = await waitFor(() => same(button.textContent, value));
+  const ok = await waitFor(() => same(button.textContent, chosen));
   await closePopups(doc);
   return ok ? null : "The choice did not take.";
 }
@@ -434,8 +464,10 @@ export function mark(container, kind, note) {
  * ``value`` is a string, except: a date takes ``{month, year}``, a
  * multiselect takes a string or a path of strings, a checkbox takes a
  * boolean. ``source`` is "resume" or "model" and only picks the highlight.
+ * ``match`` lets a dropdown take a choice worded differently, and
+ * ``alternatives`` are tried in turn when a multiselect does not offer ``value``.
  */
-export async function setField(container, value, { source = "resume", name } = {}) {
+export async function setField(container, value, { source = "resume", name, match, alternatives = [] } = {}) {
   const type = fieldType(container);
   const label = name || fieldLabel(container) || fieldName(container);
   const result = { field: label, source };
@@ -455,7 +487,7 @@ export async function setField(container, value, { source = "resume", name } = {
     type === "text" || type === "textarea"
       ? current.replace(/\r\n/g, "\n") === wanted
       : type === "multiselect"
-        ? selectedPills(container).some((pill) => same(pill, wanted))
+        ? selectedPills(container).some((pill) => [wanted, ...alternatives].some((text) => same(pill, text)))
         : same(current, wanted);
   if (equal) return { ...result, status: STATUS.UNCHANGED };
 
@@ -463,8 +495,14 @@ export async function setField(container, value, { source = "resume", name } = {
   try {
     if (type === "text" || type === "textarea") {
       setNativeValue(container.querySelector("textarea, input"), wanted);
-    } else if (type === "dropdown") problem = await setDropdown(container, wanted);
-    else if (type === "multiselect") problem = await setMultiselect(container, [].concat(value));
+    } else if (type === "dropdown") problem = await setDropdown(container, wanted, match);
+    else if (type === "multiselect") {
+      problem = await setMultiselect(container, [].concat(value));
+      for (const other of alternatives) {
+        if (!problem) break;
+        if (!(await setMultiselect(container, [other]))) problem = null;
+      }
+    }
     else if (type === "radio") problem = setRadio(container, wanted);
     else if (type === "checkbox") problem = setCheckbox(container, value);
     else if (type === "date") problem = await setDate(container, value);
@@ -474,7 +512,7 @@ export async function setField(container, value, { source = "resume", name } = {
   }
   if (problem) {
     mark(container, "attention", problem);
-    return { ...result, status: STATUS.FAILED, note: `${problem} (It has "${current}".)` };
+    return { ...result, status: STATUS.FAILED, note: current ? `${problem} (The form has "${current}" now.)` : problem };
   }
   mark(container, source === "model" ? "model" : "resume");
   return { ...result, status: STATUS.FILLED };
@@ -551,13 +589,17 @@ async function fillPanels(doc, title, rows, fillRow) {
     // Re-read the panel each time: ticking "I currently work here" redraws it.
     const panel = () => panels(sectionEl)[index];
     const prefix = `${title.replace(/-/g, " ")} ${index + 1}`;
-    const set = async (name, value) => {
-      const container = await waitFor(() => fieldIn(panel(), name), { timeout: 1500 });
+    // ``optional``: not every employer asks for it, so its absence is no error.
+    const set = async (name, value, { optional = false, ...options } = {}) => {
+      const container = optional
+        ? fieldIn(panel(), name)
+        : await waitFor(() => fieldIn(panel(), name), { timeout: 1500 });
+      if (!container && optional) return;
       if (!container) {
         report.push({ field: `${prefix}: ${name}`, status: STATUS.FAILED, note: "Field not found." });
         return;
       }
-      const result = await setField(container, value);
+      const result = await setField(container, value, options);
       report.push({ ...result, field: `${prefix}: ${result.field}` });
     };
     await fillRow(row, set);
@@ -572,7 +614,7 @@ function fillWorkExperience(doc, boxes) {
   return fillPanels(doc, "Work-Experience", boxes, async (box, set) => {
     await set("jobTitle", box.job_title);
     await set("companyName", box.company);
-    if (box.location) await set("location", box.location);
+    if (box.location) await set("location", box.location, { optional: true });
     await set("currentlyWorkHere", Boolean(box.current));
     await set("startDate", { month: box.from_month, year: box.from_year });
     if (!box.current) await set("endDate", { month: box.to_month, year: box.to_year });
@@ -583,11 +625,18 @@ function fillWorkExperience(doc, boxes) {
 function fillEducation(doc, rows) {
   return fillPanels(doc, "Education", rows, async (row, set) => {
     await set("schoolName", row.school);
-    if (row.degree) await set("degree", row.degree);
-    if (row.field_of_study) await set("fieldOfStudy", row.field_of_study);
-    if (row.gpa !== undefined && row.gpa !== null && row.gpa !== "") await set("gradeAverage", String(row.gpa));
-    if (row.from_year) await set("firstYearAttended", { year: row.from_year });
-    if (row.to_year) await set("lastYearAttended", { year: row.to_year });
+    if (row.degree) await set("degree", row.degree, { match: sameDegree });
+    if (row.field_of_study) {
+      await set("fieldOfStudy", row.field_of_study, {
+        optional: true,
+        alternatives: row.field_of_study_alternatives || [],
+      });
+    }
+    if (row.gpa !== undefined && row.gpa !== null && row.gpa !== "") {
+      await set("gradeAverage", String(row.gpa), { optional: true });
+    }
+    if (row.from_year) await set("firstYearAttended", { year: row.from_year }, { optional: true });
+    if (row.to_year) await set("lastYearAttended", { year: row.to_year }, { optional: true });
   });
 }
 

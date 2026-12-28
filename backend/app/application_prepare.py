@@ -227,9 +227,9 @@ def _export(db, run: ClaudeRun, external_job_id: str) -> Path:
         raise forms.ApplicationFormError(f"The resume could not be exported: {exc}") from exc
     for item in result.files:
         path = result.export_dir / item.name
-        if path.suffix.lower() == ".docx" and external_job_id.lower() in path.name.lower():
+        if path.suffix.lower() == ".docx":
             return path
-    raise forms.ApplicationFormError("The export has no resume carrying the job id.")
+    raise forms.ApplicationFormError("The export has no Word resume in it.")
 
 
 def _quality(run: ClaudeRun) -> dict[str, Any]:

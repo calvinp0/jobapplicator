@@ -19,6 +19,7 @@ import {
   isWorkdayApplication,
   openQuestions,
   panels,
+  sameDegree,
   careersJobApiPath,
   isWorkdayPosting,
   postingApiPath,
@@ -166,6 +167,56 @@ describe("fillKnownFields on My Experience", () => {
     expect(fieldValue(fieldIn(boxes[1], "endDate"))).toBe("08/2020");
     expect(report.filter((r) => r.status === STATUS.FAILED)).toEqual([]);
     expect(report.find((r) => r.field === "Work Experience 1: Company").status).toBe(STATUS.FILLED);
+  });
+
+  it("matches a degree by its level, and never one that says more", () => {
+    const amat = ["Associate's Degree", "Bachelor's Degree", "Master of Business Administration", "Master’s Degree", "Ph.D."];
+    expect(sameDegree(amat, "Bachelors")).toBe("Bachelor's Degree");
+    expect(sameDegree(amat, "Masters")).toBe("Master’s Degree");
+    expect(sameDegree(amat, "Doctorate")).toBe("Ph.D.");
+    expect(sameDegree(["Doctorate Degree or equivalent"], "Doctorate")).toBe("Doctorate Degree or equivalent");
+    expect(sameDegree(["Bachelor of Science", "Bachelor's (Hons)"], "Bachelors")).toBeUndefined();
+    expect(sameDegree(["Certificate", "Graduate Certificate"], "Post-diploma studies")).toBe("Graduate Certificate");
+    expect(sameDegree(["Diploma", "Certificate"], "Post-diploma studies")).toBeUndefined();
+    expect(sameDegree(amat, "Trade school")).toBeUndefined();
+  });
+
+  it("fills another employer's degree list and skips what it does not ask", async () => {
+    const box = panels(section(document, "Education"))[0];
+    fieldIn(box, "gradeAverage")?.remove();
+    const button = fieldIn(box, "degree").querySelector("button");
+    button.textContent = "Select One";
+    let choices = ["Select One", "Bachelor's Degree", "Master's Degree"];
+    button.addEventListener("click", () => {
+      const open = document.querySelector("#degree-list");
+      if (open) return open.remove();
+      const list = document.createElement("ul");
+      list.id = "degree-list";
+      list.setAttribute("role", "listbox");
+      for (const text of choices) {
+        const item = document.createElement("li");
+        item.setAttribute("role", "option");
+        item.textContent = text;
+        item.addEventListener("click", () => {
+          button.textContent = text;
+          list.remove();
+        });
+        list.append(item);
+      }
+      document.body.append(list);
+    });
+    const row = { school: "Example University", degree: "Masters", gpa: "89" };
+    const first = await fillKnownFields(document, { education: [row] }, []);
+    expect(button.textContent).toBe("Master's Degree");
+    expect(first.report.filter((r) => r.status === STATUS.FAILED)).toEqual([]);
+
+    button.textContent = "Select One";
+    choices = ["Select One", "MBA", "Other"];
+    const second = await fillKnownFields(document, { education: [row] }, []);
+    expect(second.report.find((r) => r.status === STATUS.FAILED)).toMatchObject({
+      field: "Education 1: Degree",
+      note: '"Masters" is not one of the choices. Pick from: MBA, Other.',
+    });
   });
 
   it("never presses the page's own buttons", async () => {

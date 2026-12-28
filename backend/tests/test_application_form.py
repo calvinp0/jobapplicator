@@ -596,3 +596,17 @@ def test_a_resume_is_found_by_the_job_id_in_its_export_folder(tmp_path):
     assert sorted(p.name for p in found) == ["Sam_Example_Resume.docx", "Sam_Example_Resume.pdf"]
     assert {p.parent for p in found} == {mine}
     assert forms.choose_resume_file("JR777", {}, suffix=".pdf", exports_root=exports).parent == mine
+
+
+def test_the_exported_resume_is_found_though_only_its_folder_has_the_job_id(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from app import application_prepare as prepare
+    from app.routers import runs as runs_router
+
+    folder = tmp_path / "2026-12-28__Acme__R2624354__Engineer__abc"
+    files = [SimpleNamespace(name="claim_audit.md"), SimpleNamespace(name="Sam_Example_Resume.docx")]
+    monkeypatch.setattr(runs_router, "_run_naming", lambda run, db: ("Sam Example", "Acme", "Engineer", None, "R2624354"))
+    monkeypatch.setattr(prepare, "export_run", lambda *a, **k: SimpleNamespace(export_dir=folder, files=files))
+    run = SimpleNamespace(id="abc", run_dir=str(tmp_path))
+    assert prepare._export(None, run, "R2624354") == folder / "Sam_Example_Resume.docx"
