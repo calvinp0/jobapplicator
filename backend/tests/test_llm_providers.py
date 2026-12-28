@@ -218,7 +218,13 @@ def test_codex_and_gemini_argv_unaffected_by_isolation_env(monkeypatch):
     codex = get_provider("codex")
     gemini = get_provider("gemini")
     assert codex is not None and gemini is not None
-    assert codex.build_argv("codex", "acceptEdits") == ["codex", "exec"]
+    assert codex.build_argv("codex", "acceptEdits") == [
+        "codex",
+        "exec",
+        "--skip-git-repo-check",
+        "--sandbox",
+        "workspace-write",
+    ]
     assert gemini.build_argv("gemini", "acceptEdits") == [
         "gemini",
         "--prompt-stdin",

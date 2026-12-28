@@ -1174,12 +1174,12 @@ def invoke_claude_run(
             f"Claude Code timed out after {timeout_label} seconds and was stopped",
         )
         run.status = "failed"
-        run.error_message = f"claude timed out after {timeout_label}s"
+        run.error_message = f"{provider.display_name} timed out after {timeout_label}s"
     elif returncode != 0:
         _append_progress(log_path, "marking run failed")
         run.status = "failed"
         run.error_message = (
-            f"claude exited with code {returncode}; see {log_path}"
+            f"{provider.display_name} exited with code {returncode}; see {log_path}"
         )
     else:
         extraction_docx_relpath: Optional[str] = (

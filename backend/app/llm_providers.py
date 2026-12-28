@@ -147,11 +147,12 @@ def _claude_code_argv(binary: str, permission_mode: str) -> list[str]:
 def _codex_argv(binary: str, permission_mode: str) -> list[str]:
     """Codex CLI's non-interactive form (``codex exec``).
 
-    Codex's permission model is not directly equivalent to Claude's
-    ``--permission-mode``; the worker still passes the value through the
-    registry so per-provider shims can map it if/when needed.
+    Runs live in the data folder, which is not a Git repository, and Codex
+    refuses to start there without ``--skip-git-repo-check``. Its default
+    sandbox is read-only, so ``workspace-write`` lets it write the draft
+    inside the run directory (its working directory) and no wider.
     """
-    return [binary, "exec"]
+    return [binary, "exec", "--skip-git-repo-check", "--sandbox", "workspace-write"]
 
 
 def _gemini_argv(binary: str, permission_mode: str) -> list[str]:

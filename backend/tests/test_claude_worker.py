@@ -2395,7 +2395,7 @@ def test_invoke_run_times_out_and_kills_unresponsive_process(
     body = resp.json()
 
     assert body["status"] == "failed"
-    assert body["error_message"] == "claude timed out after 1s"
+    assert body["error_message"] == "Claude Code timed out after 1s"
     assert body["completed_at"] is not None
     assert elapsed < 13, elapsed
 
@@ -2441,7 +2441,7 @@ def test_invoke_run_timeout_terminates_without_kill_when_process_exits(
     body = resp.json()
 
     assert body["status"] == "failed"
-    assert body["error_message"] == "claude timed out after 1s"
+    assert body["error_message"] == "Claude Code timed out after 1s"
     assert elapsed < 5, elapsed
     run_dir = Path(body["run_dir"])
     _assert_child_gone(run_dir)
@@ -2475,7 +2475,7 @@ def test_invoke_run_timeout_bounds_blocked_stdin_write(
     body = resp.json()
 
     assert body["status"] == "failed"
-    assert body["error_message"] == "claude timed out after 1s"
+    assert body["error_message"] == "Claude Code timed out after 1s"
     assert elapsed < 6, elapsed
     _assert_child_gone(Path(body["run_dir"]))
 
@@ -2644,8 +2644,23 @@ def test_invoke_run_codex_logs_no_claude_isolation(client, tmp_path, monkeypatch
     log_text = (Path(resp.json()["run_dir"]) / "run.log").read_text(
         encoding="utf-8"
     )
-    assert _logged_argv(log_text)[1:] == ["exec"]
+    assert _logged_argv(log_text)[1:] == [
+        "exec",
+        "--skip-git-repo-check",
+        "--sandbox",
+        "workspace-write",
+    ]
     assert "claude isolation" not in log_text
+
+
+def test_failed_codex_run_names_codex(client, tmp_path, monkeypatch):
+    run = _seed_run_with_provider(client, tmp_path, monkeypatch, "codex")
+    binary = _write_fake_binary(tmp_path, exit_code=1)
+    monkeypatch.setenv("JOBAPPLY_CODEX_BINARY", str(binary))
+
+    body = client.post(f"/runs/{run['id']}/invoke").json()
+    assert body["status"] == "failed"
+    assert body["error_message"].startswith("Codex CLI exited with code 1; see ")
 
 
 def _write_group_spawning_binary(
@@ -2739,7 +2754,7 @@ def test_invoke_run_timeout_kills_process_group_including_grandchild(
         assert resp.status_code == 200, resp.text
         body = resp.json()
         assert body["status"] == "failed"
-        assert body["error_message"] == "claude timed out after 2s"
+        assert body["error_message"] == "Claude Code timed out after 2s"
 
         for name in ("fake_pid.txt", "grandchild_pid.txt"):
             pids.append(int((run_dir / name).read_text(encoding="utf-8")))
