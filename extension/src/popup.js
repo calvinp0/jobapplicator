@@ -238,12 +238,13 @@ async function runWorkdayScan() {
   try {
     const response = await browserApi.runtime.sendMessage({ type: "SCAN_WORKDAY_SOURCES" });
     if (!response || !response.ok) throw new Error((response && response.error) || "No response.");
-    const { total, created, listed, stopped, errors } = response.data;
+    const { total, created, listed, stopped, unfinished, errors } = response.data;
     if (!total) {
       setStatus("The app's watchlist has no Workday or Microsoft boards. Add one on the Discover page.", "ok");
     } else {
       const parts = [`Read ${total} ${total === 1 ? "company" : "companies"}: ${listed} matching jobs listed, ${created} new in the app's Discover page.`];
       if (stopped.length) parts.push(`Turned away by: ${stopped.join(", ")}. Open one of their job pages, pass its check if shown, and try again later.`);
+      if (unfinished.length) parts.push(`Not read to the end: ${unfinished.join(", ")}. Look there for more jobs.`);
       if (errors.length) parts.push(`Failed: ${errors.join("; ")}`);
       setStatus(parts.join(" "), stopped.length || errors.length ? "error" : "ok");
     }

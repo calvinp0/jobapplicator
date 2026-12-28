@@ -70,6 +70,31 @@ describe("the Workday scan", () => {
     ]);
   });
 
+  it("gives every search a page before any gets a second, titles first, and says when pages are left", async () => {
+    const calls = [];
+    const fetchImpl = async (url, init) => {
+      const body = init.body ? JSON.parse(init.body) : null;
+      if (!body) return { status: 200, ok: true, json: async () => ({}) };
+      calls.push(body);
+      const big = body.searchText === "python";
+      const jobPostings = big ? Array.from({ length: 20 }, (_, i) => job(1000 + body.offset + i)) : [job(1)];
+      // The site says how many there are on the first page only.
+      return { status: 200, ok: true, json: async () => ({ total: big && !body.offset ? 5000 : big ? 0 : 1, jobPostings, facets: FACETS }) };
+    };
+    const plan = { locations: ["Israel"], keywords: ["python", "hpc", "test engineer"], max_details: 0 };
+    const result = await scanSource(SOURCE, plan, { fetchImpl, sleep: noWait });
+
+    expect(calls.slice(1, 5).map((c) => [c.searchText, c.offset])).toEqual([["test engineer", 0], ["python", 0], ["hpc", 0], ["python", 20]]);
+    expect(calls).toHaveLength(30);
+    expect(result.unfinished).toBe(true);
+
+    const small = await scanSource(SOURCE, { ...plan, keywords: ["hpc", "test engineer"] }, { fetchImpl, sleep: noWait });
+    expect(small.unfinished).toBe(false);
+
+    const summary = await scanAll({ ...plan, sources: [SOURCE] }, { fetchImpl, sleep: noWait, report: async () => ({}) });
+    expect(summary.unfinished).toEqual(["Acme"]);
+  });
+
   it("screens titles like the backend: short words whole, longer ones as a word start", () => {
     expect(titleExcluded("Senior IC System Level Test Engineer", ["ic"])).toBe(true);
     expect(titleExcluded("Iconic Platform Engineer", ["ic"])).toBe(false);

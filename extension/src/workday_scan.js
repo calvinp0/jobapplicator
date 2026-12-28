@@ -4,7 +4,7 @@
 // reads it slowly, and the result goes back to be filtered and filed.
 // ``scanAll`` also reads the other careers sites that refuse the backend.
 import { eightfoldId, scanEightfold } from "./eightfold_scan.js";
-import { PAUSE_MS, readerFor, Stopped, titleExcluded } from "./scan_common.js";
+import { PAUSE_MS, readerFor, Stopped, titleExcluded, searchInTurns } from "./scan_common.js";
 
 export { titleExcluded };
 
@@ -85,23 +85,22 @@ export async function scanSource(source, plan, { fetchImpl = fetch, sleep, pause
       applied = { [facet.name]: facet.ids };
       labels = facet.labels;
     }
-    for (const text of searches) {
-      let offset = 0;
-      let total = null;
-      while (listRequests < MAX_LIST_REQUESTS) {
-        const payload = await page(applied, text, offset);
+    const totals = new Map(); // the site says how many only on the first page
+    const unfinished = await searchInTurns(searches, {
+      mayAsk: () => listRequests < MAX_LIST_REQUESTS,
+      readPage: async (text, number) => {
+        const payload = await page(applied, text, number * PAGE_SIZE);
         listRequests += 1;
         const jobs = payload && Array.isArray(payload.jobPostings) ? payload.jobPostings : null;
-        if (!jobs) break;
-        if (total === null && Number.isInteger(payload.total)) total = payload.total;
+        if (!jobs) return false;
+        if (!totals.has(text) && Number.isInteger(payload.total)) totals.set(text, payload.total);
         for (const job of jobs) {
           const id = job && typeof job === "object" ? reqId(job) : "";
           if (id && typeof job.externalPath === "string" && !found.has(id)) found.set(id, job);
         }
-        offset += PAGE_SIZE;
-        if (jobs.length < PAGE_SIZE || (total !== null && offset >= total)) break;
-      }
-    }
+        return jobs.length === PAGE_SIZE && (number + 1) * PAGE_SIZE < (totals.get(text) ?? Infinity);
+      },
+    });
     const limit = Number.isInteger(plan.max_details)
       ? Math.max(0, Math.min(plan.max_details, MAX_DETAILS_LIMIT))
       : MAX_DETAILS;
@@ -123,7 +122,7 @@ export async function scanSource(source, plan, { fetchImpl = fetch, sleep, pause
       });
     }
     const all = plan.report_all ? listItems(found) : undefined;
-    return { jobs, labels, stopped: 0, listed: found.size, all };
+    return { jobs, labels, stopped: 0, listed: found.size, all, unfinished };
   } catch (err) {
     if (err instanceof Stopped) {
       return { jobs: [], labels, stopped: err.status, listed: found.size, all: plan.report_all ? [] : undefined };
@@ -149,11 +148,12 @@ export const scanAny = (source, plan, options) =>
 
 /**
  * Read every source of the plan in turn and hand each result to ``report``.
- * Resolves to ``{sources, created, listed, stopped, errors}``.
+ * Resolves to ``{sources, created, listed, stopped, unfinished, errors}``;
+ * ``unfinished`` names the companies with more pages than a scan reads.
  */
 export async function scanAll(plan, { report, scan = scanAny, sleep, pause = PAUSE_MS, fetchImpl } = {}) {
   const wait = sleep || ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
-  const summary = { sources: 0, created: 0, listed: 0, stopped: [], errors: [] };
+  const summary = { sources: 0, created: 0, listed: 0, stopped: [], unfinished: [], errors: [] };
   const sources = Array.isArray(plan.sources) ? plan.sources : [];
   for (const source of sources) {
     if (summary.sources) await wait(pause);
@@ -162,6 +162,7 @@ export async function scanAll(plan, { report, scan = scanAny, sleep, pause = PAU
       const result = await scan(source, plan, { fetchImpl, sleep, pause });
       summary.listed += result.listed || 0;
       if (result.stopped) summary.stopped.push(source.company_name || source.id);
+      if (result.unfinished) summary.unfinished.push(source.company_name || source.id);
       const filed = await report({
         source_id: source.id,
         jobs: result.jobs,

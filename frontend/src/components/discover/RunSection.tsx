@@ -46,6 +46,11 @@ function workdaySentence(result: WorkdayScanResult): string {
   if (result.stopped.length) {
     parts.push(`Turned away by ${result.stopped.join(", ")}: try again later.`);
   }
+  if (result.unfinished?.length) {
+    parts.push(
+      `Too many results to read them all at ${result.unfinished.join(", ")}: every search term was tried, but look on their sites for more.`,
+    );
+  }
   if (result.errors.length) parts.push(`Failed: ${result.errors.join("; ")}.`);
   return parts.join(" ");
 }

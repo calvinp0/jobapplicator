@@ -49,3 +49,20 @@ export function titleExcluded(title, words) {
     return new RegExp(`(?<![a-z0-9])${escaped}${end}`).test(text);
   });
 }
+
+/**
+ * Search a site for each of ``searches`` in turn, one page each, until every
+ * one is read to its end or ``mayAsk`` says no. Job titles go before single
+ * words, which match far more, so a word with many pages keeps no other
+ * search from its first. ``readPage(text, page)`` resolves to true when the
+ * search has another page. Resolves to true when pages were left unread.
+ */
+export async function searchInTurns(searches, { mayAsk, readPage }) {
+  const isTitle = (text) => /\s/.test(text);
+  const queue = [...searches.filter(isTitle), ...searches.filter((text) => !isTitle(text))].map((text) => ({ text, page: 0 }));
+  while (queue.length && mayAsk()) {
+    const next = queue.shift();
+    if (await readPage(next.text, next.page)) queue.push({ text: next.text, page: next.page + 1 });
+  }
+  return queue.length > 0;
+}

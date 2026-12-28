@@ -1,7 +1,7 @@
 // Reading an Eightfold careers site (Microsoft) from the applicant's own
 // browser. The site refuses the backend, so this asks the same search feed
 // its own careers page reads, slowly, and hands back what it listed.
-import { PAUSE_MS, readerFor, Stopped, titleExcluded } from "./scan_common.js";
+import { PAUSE_MS, readerFor, searchInTurns, Stopped, titleExcluded } from "./scan_common.js";
 
 const PAGE_SIZE = 10; // what the site gives per request
 const MAX_LIST_REQUESTS = 40;
@@ -71,22 +71,21 @@ export async function scanEightfold(source, plan, { fetchImpl = fetch, sleep, pa
       }
       if (!best) return { jobs: [], labels: [], stopped: 0, listed: 0, all: plan.report_all ? [] : undefined };
     }
-    for (const text of searches) {
-      let start = 0;
-      let total = null;
-      while (listRequests < MAX_LIST_REQUESTS) {
-        const payload = await page(text, place, start);
+    const totals = new Map();
+    const unfinished = await searchInTurns(searches, {
+      mayAsk: () => listRequests < MAX_LIST_REQUESTS,
+      readPage: async (text, number) => {
+        const payload = await page(text, place, number * PAGE_SIZE);
         const jobs = payload && Array.isArray(payload.positions) ? payload.positions : null;
         if (!jobs) throw new Error("the careers site's answer could not be read");
-        if (total === null && Number.isInteger(payload.count)) total = payload.count;
+        if (!totals.has(text) && Number.isInteger(payload.count)) totals.set(text, payload.count);
         for (const job of jobs) {
           const id = eightfoldId(job);
           if (id && !found.has(id)) found.set(id, job);
         }
-        start += PAGE_SIZE;
-        if (jobs.length < PAGE_SIZE || (total !== null && start >= total)) break;
-      }
-    }
+        return jobs.length === PAGE_SIZE && (number + 1) * PAGE_SIZE < (totals.get(text) ?? Infinity);
+      },
+    });
     const limit = Number.isInteger(plan.max_details) ? Math.max(0, Math.min(plan.max_details, MAX_DETAILS_LIMIT)) : MAX_DETAILS;
     const fresh = [...found].filter(([id, job]) => !known.has(id) && !titleExcluded(job.name, plan.title_exclude)).slice(0, limit);
     const jobs = [];
@@ -94,7 +93,7 @@ export async function scanEightfold(source, plan, { fetchImpl = fetch, sleep, pa
       const detail = await ask("position_details", { position_id: String(job.id), hl: "en" });
       jobs.push({ ...item(job), description: detail && typeof detail.jobDescription === "string" ? detail.jobDescription : "" });
     }
-    return { jobs, labels: [], stopped: 0, listed: found.size, all: plan.report_all ? [...found.values()].map(item) : undefined };
+    return { jobs, labels: [], stopped: 0, listed: found.size, all: plan.report_all ? [...found.values()].map(item) : undefined, unfinished };
   } catch (err) {
     if (!(err instanceof Stopped)) throw err;
     return { jobs: [], labels: [], stopped: err.status, listed: found.size, all: plan.report_all ? [] : undefined };

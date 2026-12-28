@@ -102,6 +102,8 @@ export interface WorkdayScanResult {
   created: number;
   /** Companies whose site turned the browser away. */
   stopped: string[];
+  /** Companies with more results than a scan reads; not sent before 0.2.1. */
+  unfinished?: string[];
   errors: string[];
 }
 

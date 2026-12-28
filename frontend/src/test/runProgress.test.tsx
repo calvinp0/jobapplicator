@@ -68,7 +68,8 @@ describe("the bar", () => {
     await tick();
     expect(screen.getByText("1 of 1")).toBeInTheDocument();
 
-    await act(async () => scanned({ total: 1, listed: 1, created: 0, stopped: [], errors: [] }));
+    await act(async () => scanned({ total: 1, listed: 1, created: 0, stopped: [], unfinished: ["Initech"], errors: [] }));
+    expect(screen.getByText(/Too many results to read them all at Initech/)).toBeInTheDocument();
     expect(screen.queryByRole("progressbar")).toBeNull();
     expect(screen.getByRole("button", { name: "Find new jobs" })).toBeInTheDocument();
   });
