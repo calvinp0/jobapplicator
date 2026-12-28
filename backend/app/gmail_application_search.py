@@ -55,6 +55,24 @@ ATS_DOMAINS: tuple[str, ...] = (
 )
 
 
+# Recruiting groups whose brands write from one another's addresses: Experis
+# is part of ManpowerGroup, and its receipts come from ``@manpower.co.il``
+# without naming Experis or the job. Each set holds the names a company may
+# start with, which are also the names looked for in the sender's address.
+COMPANY_GROUPS: tuple[tuple[str, ...], ...] = (
+    ("manpower", "manpowergroup", "experis"),
+)
+
+
+def company_group(company: Optional[str]) -> tuple[str, ...]:
+    """The group ``company`` belongs to, or ``()``. ``Experis Israel`` counts."""
+    words = re.findall(r"[a-z0-9]+", (company or "").lower())
+    for group in COMPANY_GROUPS:
+        if words and words[0] in group:
+            return group
+    return ()
+
+
 # Recency window applied when ``submitted_at`` is unknown. Mirrors the
 # default mentioned in the task description ("180d") and the contract's
 # example query window.
@@ -130,6 +148,10 @@ def build_application_query(inputs: ApplicationQueryInputs) -> str:
 
         (<term> OR <term> ...) <date-clause> [<ats-from-clause>]
 
+    or, for a company in :data:`COMPANY_GROUPS`::
+
+        <date-clause> ((<terms> [<ats-from-clause>]) OR from:<name> ...)
+
     where ``<date-clause>`` is ``after:YYYY/M/D`` when ``submitted_at`` is
     set, and ``newer_than:180d`` otherwise.
     """
@@ -160,6 +182,14 @@ def build_application_query(inputs: ApplicationQueryInputs) -> str:
     ats_clause = ""
     if inputs.include_ats_terms:
         ats_clause = _ats_sender_clause(ATS_DOMAINS, inputs.company or "")
+
+    group = company_group(inputs.company)
+    if group:
+        # Mail from the group is read even when it names neither the company
+        # nor the job.
+        named = " ".join(p for p in (primary_clause, ats_clause) if p)
+        senders = " OR ".join(f"from:{name}" for name in group)
+        return f"{date_clause} (({named}) OR {senders})"
 
     pieces = [p for p in (primary_clause, date_clause, ats_clause) if p]
     return " ".join(pieces).strip()
@@ -235,6 +265,7 @@ _SIGNAL_WEIGHTS: dict[str, float] = {
     "company_name": 0.45,
     "job_title": 0.35,
     "company_sender_domain": 0.20,
+    "company_group_sender": 0.35,
     "ats_sender_domain": 0.15,
     "after_submitted_at": 0.10,
     "manual_term": 0.15,
@@ -275,6 +306,9 @@ def score_candidate(
         if company_slug and company_slug in domain.replace(".", ""):
             signals.append("company_sender_domain")
             score += _SIGNAL_WEIGHTS["company_sender_domain"]
+        if set(domain.split(".")) & set(company_group(company)):
+            signals.append("company_group_sender")
+            score += _SIGNAL_WEIGHTS["company_group_sender"]
         if any(domain == d or domain.endswith("." + d) for d in ATS_DOMAINS):
             signals.append("ats_sender_domain")
             score += _SIGNAL_WEIGHTS["ats_sender_domain"]
@@ -303,6 +337,16 @@ def score_candidate(
     if score < 0.0:
         score = 0.0
     return score, signals
+
+
+def group_mail_without_job(signals: Iterable[str]) -> bool:
+    """True for a recruiting group's mail that does not name the job.
+
+    It could be about any of the applications made through that group. The
+    company's name does not settle it: ``Manpower`` is in the address itself.
+    """
+    found = set(signals)
+    return "company_group_sender" in found and "job_title" not in found
 
 
 def safe_metadata(message: dict[str, Any]) -> dict[str, Any]:

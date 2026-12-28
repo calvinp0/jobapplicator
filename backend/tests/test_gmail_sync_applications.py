@@ -664,3 +664,47 @@ def test_sync_says_the_login_expired_instead_of_failing(sync_app, monkeypatch):
     assert body["gmail_connected"] is False
     assert "expired" in body["message"]
     assert "Reconnect Gmail in Settings" in body["message"]
+
+
+# ---- Recruiting groups -------------------------------------------------
+
+
+def _group_mail(subject: str, snippet: str = "") -> dict:
+    return {
+        "id": "m-group",
+        "thread_id": "t-group",
+        "subject": subject,
+        "from": "donotreply <donotreply@manpower.co.il>",
+        "date": "",
+        "snippet": snippet,
+    }
+
+
+def test_sync_links_a_hebrew_receipt_from_the_group(sync_app, monkeypatch):
+    client, gmail_client = sync_app
+    _connect(gmail_client)
+    mail = _group_mail("המועמדות שלך התקבלה במערכת")
+    monkeypatch.setattr(gmail_client, "search_messages", lambda q, n: [mail])
+    _make_application(client, company="Experis Israel", title="Automation Engineer")
+
+    [result] = client.post("/gmail/sync-applications", json={}).json()["results"]
+    assert result["classification"] == "submission_confirmation"
+    assert result["new_email_status"] == "confirmation_found"
+
+
+def test_sync_leaves_group_mail_to_the_user_when_it_could_be_either_job(
+    sync_app, monkeypatch
+):
+    client, gmail_client = sync_app
+    _connect(gmail_client)
+    mail = _group_mail("עדכון", "החלטנו שלא להמשיך בתהליך")
+    monkeypatch.setattr(gmail_client, "search_messages", lambda q, n: [mail])
+    first = _make_application(client, company="Experis Israel", title="Automation Engineer")
+    _make_application(client, company="Manpower", title="Data Engineer")
+
+    body = client.post("/gmail/sync-applications", json={}).json()
+    assert [r["new_email_status"] for r in body["results"]] == ["needs_review"] * 2
+    assert not any(r["application_status_changed"] for r in body["results"])
+    saved = client.get(f"/applications/{first['id']}").json()
+    assert saved["status"] == "submitted"
+    assert saved["email_links"] == []

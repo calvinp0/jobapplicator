@@ -109,6 +109,17 @@ _PHRASES: dict[str, tuple[str, ...]] = {
         # lets confidence reflect that some rejection-flavored language
         # is present.
         "unfortunately",
+        # Hebrew. A lone "לצערנו" (unfortunately) is left out: receipts use
+        # it to say that only suitable candidates will be contacted.
+        "החלטנו שלא להמשיך",
+        "החלטנו לא להמשיך",
+        "הוחלט שלא להמשיך",
+        "הוחלט לא להמשיך",
+        "לא נוכל להמשיך",
+        "להמשיך עם מועמדים אחרים",
+        "להתקדם עם מועמדים אחרים",
+        "המשרה אוישה",
+        "התפקיד אויש",
     ),
     "interview_request": (
         "schedule an interview",
@@ -125,6 +136,13 @@ _PHRASES: dict[str, tuple[str, ...]] = {
         "reschedule your interview",
         "reschedule the interview",
         "invite you to interview",
+        # Hebrew: only a direct invitation. "We will call to arrange an
+        # interview if you are suitable" is a receipt.
+        "מזמינים אותך לראיון",
+        "להזמין אותך לראיון",
+        "זומנת לראיון",
+        "הוזמנת לראיון",
+        "נשמח לתאם איתך ראיון",
     ),
     "assessment": (
         "coding challenge",
@@ -158,6 +176,14 @@ _PHRASES: dict[str, tuple[str, ...]] = {
         # the <job> role has been received."
         "confirm that your application",
         "application has been received",
+        # Hebrew. The first is the subject of ManpowerGroup's receipt.
+        "המועמדות שלך התקבלה",
+        "מועמדותך התקבלה",
+        "להגשת מועמדות",
+        "על הגשת מועמדות",
+        "קורות החיים שלך עברו לצוות הגיוס",
+        "קורות החיים שלך התקבלו",
+        "קיבלנו את קורות החיים",
     ),
     "offer": (
         "pleased to offer",
@@ -168,6 +194,7 @@ _PHRASES: dict[str, tuple[str, ...]] = {
         "selected for this role",
         "congratulations",
         "offer letter",
+        "להציע לך את התפקיד",
     ),
     "application_update": (
         "under review",
@@ -178,6 +205,8 @@ _PHRASES: dict[str, tuple[str, ...]] = {
         "we'll be in touch",
         "application status",
         "status update",
+        "סטטוס המועמדות",
+        "עדכון לגבי מועמדותך",
     ),
     "recruiter_followup": (
         "wanted to follow up",

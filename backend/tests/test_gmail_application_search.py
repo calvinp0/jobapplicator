@@ -752,3 +752,39 @@ def test_no_gmail_write_routes_added_by_task_083(gmail_app):
     # The new endpoint lives under /applications/{id}/gmail/search — no
     # top-level /gmail/search should exist.
     assert all(not p.startswith("/gmail/search") for p in paths)
+
+
+# ---- Recruiting groups -------------------------------------------------
+
+
+def test_group_company_query_reads_mail_from_the_group():
+    from app.gmail_application_search import ApplicationQueryInputs, build_application_query
+
+    q = build_application_query(
+        ApplicationQueryInputs(
+            company="Experis Israel",
+            job_title="Automation Engineer",
+            submitted_at=datetime(2026, 5, 25, tzinfo=timezone.utc),
+        )
+    )
+    assert q.startswith('after:2026/5/24 ((("Experis Israel" OR "Automation Engineer") (from:')
+    assert q.endswith(" OR from:manpower OR from:manpowergroup OR from:experis)")
+
+
+@pytest.mark.parametrize(
+    ("company", "sender", "matches"),
+    [
+        ("Experis Israel", "x <donotreply@manpower.co.il>", True),
+        ("ManpowerGroup", "x <jobs@mail.experis.com>", True),
+        ("Experis Israel", "x <news@notmanpower.example.com>", False),
+        ("Acme", "x <donotreply@manpower.co.il>", False),
+    ],
+)
+def test_group_sender_signal(company, sender, matches):
+    from app.gmail_application_search import MatchInputs, group_mail_without_job, score_candidate
+
+    _, signals = score_candidate(
+        {"from": sender}, MatchInputs(company=company, job_title="Engineer", submitted_at=None)
+    )
+    assert ("company_group_sender" in signals) is matches
+    assert group_mail_without_job(signals) is matches

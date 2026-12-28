@@ -14,6 +14,7 @@ installed (and so the task-080 safety guard
 
 from __future__ import annotations
 
+from collections import Counter
 from datetime import datetime, timezone
 from typing import Any
 
@@ -325,6 +326,8 @@ def sync_applications(
         MAX_APPLICATION_SEARCH_RESULTS,
         MatchInputs,
         build_application_query,
+        company_group,
+        group_mail_without_job,
         safe_metadata,
         score_candidate,
     )
@@ -352,6 +355,15 @@ def sync_applications(
 
     applications = _select_applications_for_sync(
         db, include_terminal=payload.include_terminal, limit=max_apps
+    )
+
+    # How many applications went through each recruiting group. All of them
+    # count, not only the ones this sync reads.
+    group_counts = Counter(
+        company_group(company)
+        for (company,) in db.query(Job.company)
+        .join(Application, Application.job_id == Job.id)
+        .filter(Application.submitted_at.isnot(None), Application.status != "withdrawn")
     )
 
     results: list[GmailSyncApplicationResult] = []
@@ -459,7 +471,7 @@ def sync_applications(
             db.flush()
 
             if payload.classify:
-                top_score, _signals, top_meta = scored[0]
+                _score, top_signals, top_meta = scored[0]
                 candidate = candidate_from_metadata(top_meta)
                 result = classify_candidate(candidate)
                 classification_label = result.classification
@@ -475,6 +487,14 @@ def sync_applications(
                 email_link_status = LABEL_TO_EMAIL_LINK_STATUS[
                     classification_label
                 ]
+                if (
+                    group_mail_without_job(top_signals)
+                    and group_counts[company_group(job_obj.company)] > 1
+                ):
+                    # It could be about any of them: the user decides.
+                    email_status_label = "needs_review"
+                    email_link_status = None
+                    app_obj.email_search_state = "needs_review"
                 message_id = top_meta.get("id")
                 if email_link_status is not None and message_id:
                     rules = _EMAIL_SIDE_EFFECTS[email_link_status]

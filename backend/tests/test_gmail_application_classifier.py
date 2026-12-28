@@ -620,3 +620,22 @@ def test_no_gmail_write_routes_added_by_task_084(classify_app):
     )
     for needle in forbidden:
         assert not any(needle in p for p in paths), needle
+
+
+@pytest.mark.parametrize(
+    ("subject", "snippet", "label"),
+    [
+        ("המועמדות שלך התקבלה במערכת", "", "submission_confirmation"),
+        ("", "היי, תודה על הזמן שהקדשת להגשת מועמדות למשרה.", "submission_confirmation"),
+        # A receipt that says only suitable candidates will hear back.
+        ("המועמדות שלך התקבלה", "לצערנו נוכל לחזור רק למועמדים מתאימים", "submission_confirmation"),
+        ("", "תודה על הגשת מועמדות. החלטנו שלא להמשיך בתהליך", "rejection"),
+        ("", "אנחנו מזמינים אותך לראיון", "interview_request"),
+        ("", "כדי שנוכל להציע לך משרות נוספות", "unknown"),
+    ],
+)
+def test_hebrew_phrases(subject, snippet, label):
+    from app.gmail_application_classifier import CandidateEmail, classify_candidate
+
+    result = classify_candidate(CandidateEmail(subject=subject, snippet=snippet))
+    assert result.classification == label

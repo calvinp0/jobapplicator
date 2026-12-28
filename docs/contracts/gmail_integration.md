@@ -623,6 +623,10 @@ Rules (in order):
    mail from the company's own domain is found too. Greenhouse sends
    candidate mail from `us.greenhouse-mail.io`, which `from:greenhouse.io`
    does not match.
+   A company in `COMPANY_GROUPS` (`manpower`, `manpowergroup`, `experis`)
+   also gets mail from any of the group's names, even when it names neither
+   the company nor the job:
+   `<date-clause> ((<terms> <ats-from-clause>) OR from:manpower OR ...)`.
 6. The builder never emits stray `()` or trailing `OR` — even when
    every input is null it returns a valid Gmail filter (just the date
    clause + ATS senders).
@@ -647,6 +651,7 @@ invoked. Signals (and their additive weights) are:
 | `company_name` | 0.45 | company appears in subject / snippet / from |
 | `job_title` | 0.35 | job title appears in subject / snippet |
 | `company_sender_domain` | 0.20 | sender domain matches the company slug |
+| `company_group_sender` | 0.35 | sender domain has one of the company's `COMPANY_GROUPS` names |
 | `ats_sender_domain` | 0.15 | sender domain is one of `ATS_DOMAINS` |
 | `after_submitted_at` | 0.10 | message date ≥ `submitted_at - 1d` |
 | `manual_term` | 0.15 | any `extra_terms` value matches; credited once |
@@ -1293,6 +1298,8 @@ For each included application:
    side-effect rules are the single source of truth for status
    transitions — `withdrawn` stays sticky, `rejected`/`offer` block
    `next_step`, and so on.
+   Mail with `company_group_sender` but not `job_title` is not linked when more than one submitted application went through that group: the
+   result is `needs_review` and no status changes.
 6. Record `result.evidence` (the matched phrase quote) on the response.
    No full bodies, no HTML, no attachments.
 
