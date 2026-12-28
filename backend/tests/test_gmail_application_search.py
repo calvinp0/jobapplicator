@@ -788,3 +788,16 @@ def test_group_sender_signal(company, sender, matches):
     )
     assert ("company_group_sender" in signals) is matches
     assert group_mail_without_job(signals) is matches
+
+
+def test_query_reads_linkedin_receipts_but_not_its_alerts():
+    from app.gmail_application_search import ApplicationQueryInputs, build_application_query
+
+    def query(**kwargs):
+        return build_application_query(
+            ApplicationQueryInputs(job_title="Engineer", submitted_at=None, **kwargs)
+        )
+
+    assert '(from:linkedin.com subject:application "Acme")' in query(company="Acme")
+    # Without a company the mail could be about any application.
+    assert "linkedin" not in query(company=None)

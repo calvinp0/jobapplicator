@@ -623,6 +623,9 @@ Rules (in order):
    mail from the company's own domain is found too. Greenhouse sends
    candidate mail from `us.greenhouse-mail.io`, which `from:greenhouse.io`
    does not match.
+   LinkedIn's Easy Apply mail is read through
+   `(from:linkedin.com subject:application "<company>")` in the same clause,
+   which leaves its job alerts out.
    A company in `COMPANY_GROUPS` (`manpower`, `manpowergroup`, `experis`)
    also gets mail from any of the group's names, even when it names neither
    the company nor the job:

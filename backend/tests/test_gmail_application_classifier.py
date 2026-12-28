@@ -639,3 +639,20 @@ def test_hebrew_phrases(subject, snippet, label):
 
     result = classify_candidate(CandidateEmail(subject=subject, snippet=snippet))
     assert result.classification == label
+
+
+@pytest.mark.parametrize(
+    ("subject", "label"),
+    [
+        ("Maya, your application was sent to Acme", "submission_confirmation"),
+        ("Maya, your application was viewed by Acme", "application_update"),
+        ("Acme is hiring a Machine Learning Engineer", "unknown"),
+    ],
+)
+def test_linkedin_mail(subject, label):
+    from app.gmail_application_classifier import CandidateEmail, classify_candidate
+
+    result = classify_candidate(
+        CandidateEmail(subject=subject, from_="LinkedIn <jobs-noreply@linkedin.com>")
+    )
+    assert result.classification == label

@@ -176,6 +176,8 @@ _PHRASES: dict[str, tuple[str, ...]] = {
         # the <job> role has been received."
         "confirm that your application",
         "application has been received",
+        # LinkedIn Easy Apply: "your application was sent to Acme".
+        "your application was sent to",
         # Hebrew. The first is the subject of ManpowerGroup's receipt.
         "המועמדות שלך התקבלה",
         "מועמדותך התקבלה",
@@ -205,6 +207,8 @@ _PHRASES: dict[str, tuple[str, ...]] = {
         "we'll be in touch",
         "application status",
         "status update",
+        # LinkedIn: "your application was viewed by Acme".
+        "your application was viewed",
         "סטטוס המועמדות",
         "עדכון לגבי מועמדותך",
     ),

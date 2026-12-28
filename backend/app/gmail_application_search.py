@@ -134,6 +134,12 @@ def _ats_sender_clause(domains: Iterable[str], company: str = "") -> str:
     company_slug = _company_domain_root(company)
     if len(company_slug) >= 3:
         parts.append(f"from:{company_slug}")
+    company_phrase = _quote_phrase(company)
+    if company_phrase:
+        # Easy Apply receipts ("your application was sent to Acme") come from
+        # LinkedIn. Its job alerts name companies too, so the subject must be
+        # about an application and the mail must name this company.
+        parts.append(f"(from:linkedin.com subject:application {company_phrase})")
     if not parts:
         return ""
     if len(parts) == 1:
