@@ -362,6 +362,14 @@ export function markJobPostingGone(jobId: string): Promise<Job> {
   });
 }
 
+/** Undo that: the applicant saw that the posting is still open. */
+export function markJobPostingOpen(jobId: string): Promise<Job> {
+  return apiRequest(`/jobs/${jobId}/posting-answer`, {
+    method: "POST",
+    body: { status: 200, has_posting: true },
+  });
+}
+
 /** Reads hiring mail (metadata only) and proposes applications; records nothing. */
 export function findPastApplications(windowDays?: number): Promise<PastApplicationsResponse> {
   return apiRequest("/gmail/past-applications", {

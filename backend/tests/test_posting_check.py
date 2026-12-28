@@ -248,3 +248,25 @@ def test_an_application_that_moved_on_is_not_unmarked(client):
     assert client.post(f"/applications/{application['id']}/mark-interview").status_code == 200
     assert client.post(f"/jobs/{job['id']}/unmark-applied").status_code == 409
     assert client.get(f"/jobs/{job['id']}").json()["applied_at"]
+
+
+def test_a_posting_marked_gone_stays_gone_when_its_site_gives_no_answer(client, monkeypatch):
+    linkedin = _make_job(
+        client, external_url="https://www.linkedin.com/jobs/view/engineer-1", external_job_id="1", source_platform="linkedin"
+    )
+    board = _make_job(client, **BOARD)
+    for job in (linkedin, board):
+        client.post(f"/jobs/{job['id']}/posting-answer", json={"status": 404})
+    real = posting_check.check
+    answers = {board["external_url"]: ("unknown", "down")}
+    monkeypatch.setattr(posting_check, "check", lambda url, *a, **k: answers.get(url) or real(url, *a, **k))
+
+    rows = {row["id"]: row for row in client.post("/jobs/check-postings").json()}
+    assert [rows[j["id"]]["posting_state"] for j in (linkedin, board)] == ["closed", "closed"]
+    assert client.post(f"/jobs/{linkedin['id']}/check-posting").json()["posting_state"] == "closed"
+
+    # The site itself saying it is open, or the applicant, does reopen it.
+    answers[board["external_url"]] = ("open", "")
+    assert client.post(f"/jobs/{board['id']}/check-posting").json()["posting_state"] == "open"
+    reopened = client.post(f"/jobs/{linkedin['id']}/posting-answer", json={"status": 200, "has_posting": True})
+    assert reopened.json()["posting_state"] == "open"

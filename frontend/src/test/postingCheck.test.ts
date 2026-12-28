@@ -95,4 +95,10 @@ describe("extension bridge", () => {
     fakeExtension(() => ({ ok: false, error: "backend is off" }));
     await expect(askExtension("CHECK_WORKDAY_POSTINGS", 1000)).rejects.toThrow("backend is off");
   });
+
+  it("counts a LinkedIn job marked as gone as gone", () => {
+    const linkedIn = { external_url: "https://www.linkedin.com/jobs/view/1" };
+    const text = summarizePostingCheck([row({ ...linkedIn, posting_state: "closed" }), row({ ...linkedIn, posting_state: "unknown" })], { now: NOW });
+    expect(text).toMatch(/^0 postings are still open and 1 gone\. 1 LinkedIn job is never checked/);
+  });
 });

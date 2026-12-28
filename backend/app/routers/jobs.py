@@ -122,6 +122,10 @@ def score_job_fit(job_id: str, db: Session = Depends(get_db)) -> Job:
 
 
 def _checked(job: Job, result: tuple[str, str]) -> None:
+    """Store an answer. No answer does not reopen a posting known to be gone:
+    LinkedIn is never asked, so only the applicant can say one there is."""
+    if result[0] == posting_check.UNKNOWN and job.posting_state == posting_check.CLOSED:
+        return
     job.posting_state, job.posting_note = result[0], result[1] or None
     job.posting_checked_at = datetime.now(timezone.utc)
 

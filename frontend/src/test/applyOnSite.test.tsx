@@ -171,6 +171,17 @@ describe("ApplyOnSite", () => {
     expect(calls).toContain("POST /jobs/job-1/check-posting");
   });
 
+  it("lets the applicant reopen a LinkedIn posting, which cannot be checked", async () => {
+    const calls = respond({ "/application-form/fills": [], "/posting-answer": job({ posting_state: "open" }) });
+    const changed = vi.fn();
+    const gone = job({ posting_state: "closed", external_url: "https://www.linkedin.com/jobs/view/1" });
+    render(<ApplyOnSite job={gone} onJobChange={changed} />, { wrapper: MemoryRouter });
+    expect(screen.queryByRole("button", { name: "Check again" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "It is still open" }));
+    await waitFor(() => expect(changed).toHaveBeenCalledWith(expect.objectContaining({ posting_state: "open" })));
+    expect(calls).toContain("POST /jobs/job-1/posting-answer");
+  });
+
   it("lets the applicant say the posting is gone", async () => {
     const calls = respond({
       "/application-form/fills": [],

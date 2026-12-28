@@ -6,9 +6,11 @@ import {
   listApplicationFills,
   markJobApplied,
   markJobPostingGone,
+  markJobPostingOpen,
   unmarkJobApplied,
 } from "../../api";
 import type { ApplicationFill, Job } from "../../api";
+import { isLinkedIn } from "../../lib/postingCheck";
 import { extractApiDetail } from "../../lib/api-errors";
 import {
   canFillOnSite,
@@ -156,7 +158,7 @@ export function ApplyOnSite({ job, onJobChange }: Props) {
           The posting is gone
         </Button>
       ) : null}
-      {closed && !applied ? (
+      {closed && !applied && !isLinkedIn(job.external_url) ? (
         <Button
           variant="secondary"
           size="sm"
@@ -164,6 +166,16 @@ export function ApplyOnSite({ job, onJobChange }: Props) {
           onClick={() => run(async () => onJobChange(await checkJobPosting(jobId)), "Could not check it.")}
         >
           Check again
+        </Button>
+      ) : null}
+      {closed && !applied ? (
+        <Button
+          variant="secondary"
+          size="sm"
+          aria-disabled={disabled}
+          onClick={() => run(async () => onJobChange(await markJobPostingOpen(jobId)), "Could not mark it.")}
+        >
+          It is still open
         </Button>
       ) : null}
       {line ? (

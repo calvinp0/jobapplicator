@@ -40,8 +40,10 @@ export function summarizePostingCheck(
   }: { now?: number; workdayHint?: string } = {},
 ): string {
   const open = rows.filter((row) => !row.applied_at);
-  const linkedIn = open.filter((row) => isLinkedIn(row.external_url));
-  const rest = open.filter((row) => !isLinkedIn(row.external_url));
+  // A LinkedIn job the applicant marked as gone counts with the others.
+  const unasked = (row: Row) => isLinkedIn(row.external_url) && row.posting_state !== "closed";
+  const linkedIn = open.filter(unasked);
+  const rest = open.filter((row) => !unasked(row));
   // An older Workday answer still counts; the extension refreshes it.
   const stale = workdayToAsk(rest, now);
   const staleSet = new Set(stale);
