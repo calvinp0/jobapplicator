@@ -705,6 +705,11 @@ def test_sync_leaves_group_mail_to_the_user_when_it_could_be_either_job(
     body = client.post("/gmail/sync-applications", json={}).json()
     assert [r["new_email_status"] for r in body["results"]] == ["needs_review"] * 2
     assert not any(r["application_status_changed"] for r in body["results"])
-    saved = client.get(f"/applications/{first['id']}").json()
-    assert saved["status"] == "submitted"
-    assert saved["email_links"] == []
+    assert client.get(f"/applications/{first['id']}").json()["status"] == "submitted"
+    import sqlite3
+
+    conn = sqlite3.connect(os.environ["JOBAPPLY_DATABASE_URL"].replace("sqlite:///", ""))
+    try:
+        assert conn.execute("SELECT count(*) FROM email_links").fetchone() == (0,)
+    finally:
+        conn.close()
