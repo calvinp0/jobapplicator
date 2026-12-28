@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
+import { NewerDraftNotice } from "../components/review/NewerDraftNotice";
 import { ApplyOnSite } from "../components/jobs/ApplyOnSite";
 import {
   createApplication,
@@ -671,6 +672,9 @@ export function JobDetailPage() {
   const latestRunInProgress =
     latestRun && resumeVersions ? runInProgress(latestRun, resumeVersions) : false;
 
+  const newestDraft = orderedDrafts[orderedDrafts.length - 1];
+  const correcting = latestRunInProgress && !!newestDraft;
+
   // The server tailors the run and imports its draft; this page reads the
   // run's state until it is done, so leaving the page and coming back (or
   // reloading it) picks the work up where it is.
@@ -894,6 +898,14 @@ export function JobDetailPage() {
           >
             {job.canonical_url ?? job.external_url}
           </a>
+        </p>
+      ) : null}
+      {newestDraft && !latestRunInProgress ? (
+        <NewerDraftNotice jobId={job.id} versionId={newestDraft.id} onRun={mergeRun} />
+      ) : correcting ? (
+        <p className="newer-draft" role="status">
+          <strong>Not final yet: a newer version of this draft is being written.</strong> It usually takes 5 to 8
+          minutes. Wait for it before you apply.
         </p>
       ) : null}
       <ApplyOnSite job={job} onJobChange={setJob} />

@@ -112,7 +112,12 @@ different UI rather than a thin wrapper around the previous layout.
 The interactive resume suggestion review surface lives at
 `pages/ResumeReviewPage.tsx`, routed at
 `/resume-versions/:versionId/review` and reachable from the draft detail
-page via the "Review AI suggestions" link.
+page via the "See the changes made" link.
+
+The tailoring run has already put every suggestion in the draft, so the page
+is titled "Changes made to your resume" and offers Keep and Undo. Undo
+rebuilds the resume at once. The recruiter review's remaining comments, which
+are not in the draft, are listed apart under "Still worth checking".
 
 - **Layout**: a `PageHeader` (target role + company, an "Apply accepted
   suggestions" primary action, and an accepted/total summary) over a

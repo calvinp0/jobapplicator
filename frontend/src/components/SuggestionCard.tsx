@@ -13,10 +13,18 @@ interface SuggestionCardProps {
 }
 
 const STATUS_VARIANT: Record<string, StatusBadgeVariant> = {
-  pending: "pending",
+  pending: "default",
   accepted: "approved",
   rejected: "rejected",
-  revised: "running",
+  revised: "default",
+};
+
+/** Every change is in the draft from the start; undoing takes it out. */
+const STATUS_LABEL: Record<string, string> = {
+  pending: "in your draft",
+  accepted: "kept",
+  rejected: "undone",
+  revised: "in your draft, note saved",
 };
 
 function riskClass(risk: string): string {
@@ -31,10 +39,9 @@ function formatConfidence(confidence: number | string | null): string | null {
 }
 
 /**
- * One reviewable, evidence-backed resume edit. Renders the current/suggested
- * text, the rationale, evidence references and ATS keywords, plus accept /
- * reject / ask-to-revise controls. Accepted cards are visually marked so the
- * preview reflects the working state at a glance (task 113).
+ * One change the tailoring made to the resume, already in the draft. Shows the
+ * wording before and after, the rationale, evidence references and ATS
+ * keywords, plus keep / undo / ask-to-revise controls (task 113).
  */
 export function SuggestionCard({
   suggestion,
@@ -68,7 +75,7 @@ export function SuggestionCard({
             variant={variant}
             data-testid={`suggestion-status-${suggestion.id}`}
           >
-            {suggestion.status}
+            {STATUS_LABEL[suggestion.status] ?? suggestion.status}
           </StatusBadge>
           <span className={riskClass(suggestion.risk)}>
             risk: {suggestion.risk}
@@ -83,14 +90,14 @@ export function SuggestionCard({
 
       {suggestion.current_text ? (
         <div className="suggestion-text suggestion-text-current">
-          <span className="suggestion-text-label">Current</span>
+          <span className="suggestion-text-label">Before</span>
           <p>{suggestion.current_text}</p>
         </div>
       ) : null}
 
       {suggestion.suggested_text ? (
         <div className="suggestion-text suggestion-text-suggested">
-          <span className="suggestion-text-label">Suggested</span>
+          <span className="suggestion-text-label">Now</span>
           <p>{suggestion.suggested_text}</p>
         </div>
       ) : null}
@@ -142,7 +149,7 @@ export function SuggestionCard({
           disabled={busy || suggestion.status === "accepted"}
           data-testid={`accept-${suggestion.id}`}
         >
-          Accept
+          Keep
         </Button>
         <Button
           variant="secondary"
@@ -151,7 +158,7 @@ export function SuggestionCard({
           disabled={busy || suggestion.status === "rejected"}
           data-testid={`reject-${suggestion.id}`}
         >
-          Reject
+          Undo
         </Button>
         <Button
           variant="ghost"

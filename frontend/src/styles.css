@@ -8116,3 +8116,56 @@ h3 .status-badge {
   font-size: 14px;
   overflow-wrap: anywhere;
 }
+
+/* The reviewer's remaining comments on a draft. */
+.still-checking {
+  max-width: 720px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  padding: var(--space-3) var(--space-4);
+  margin: var(--space-3) 0;
+}
+
+.still-checking summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.still-checking summary .muted {
+  font-weight: 400;
+}
+
+.still-checking h3 {
+  font-size: var(--font-sm);
+  margin: var(--space-3) 0 var(--space-1);
+}
+
+.still-checking ul {
+  margin: 0;
+  padding-left: 1.1rem;
+}
+
+.still-checking li {
+  margin-bottom: var(--space-1);
+  overflow-wrap: anywhere;
+}
+
+.review-workspace .still-checking {
+  margin: 0;
+}
+
+/* This draft is being corrected, or a newer one exists. */
+.newer-draft {
+  max-width: 720px;
+  border: 1px solid var(--info);
+  border-radius: var(--radius-md);
+  background: var(--info-soft);
+  color: var(--text);
+  padding: var(--space-3) var(--space-4);
+  margin: var(--space-3) 0;
+}
+
+.review-workspace .newer-draft {
+  margin: 0;
+}

@@ -23,10 +23,10 @@ interface ReviewPanelProps {
 }
 
 /**
- * Right panel: the AI review / track-changes surface for the currently
- * selected section. Renders one SuggestionCard per suggestion (previous vs.
- * suggested text, reason, evidence, ATS keywords, risk, and accept / reject /
- * revise actions) or a useful empty state when the section has no suggestions.
+ * Right panel: the track-changes surface for the currently
+ * selected section. Renders one SuggestionCard per change (text before and
+ * now, reason, evidence, ATS keywords, risk, and keep / undo / revise actions)
+ * or an empty state when nothing in the section was changed.
  */
 export function ReviewPanel({
   section,
@@ -39,9 +39,9 @@ export function ReviewPanel({
   onToggleEntry,
 }: ReviewPanelProps) {
   return (
-    <aside className="review-panel" aria-label="AI review" data-testid="review-panel">
+    <aside className="review-panel" aria-label="Changes" data-testid="review-panel">
       <div className="review-panel-header">
-        <span className="review-panel-eyebrow">AI Review</span>
+        <span className="review-panel-eyebrow">Changes made</span>
         <h2 className="review-panel-title">
           {section ? section.heading : "No section selected"}
         </h2>
@@ -78,13 +78,12 @@ export function ReviewPanel({
           <EmptyState
             variant="inline"
             title="Select a section"
-            description="Click a section in the document to review its AI suggestions."
+            description="Click a section in the document to see what was changed in it."
           />
         ) : section.suggestions.length === 0 ? (
           <EmptyState
             variant="inline"
-            title="No AI suggestions available for this section yet."
-            description="Run tailoring or open an existing tailored draft."
+            title="Nothing was changed in this section."
           />
         ) : (
           <div className="review-panel-cards">
@@ -92,7 +91,7 @@ export function ReviewPanel({
               <SuggestionCard
                 key={suggestion.id}
                 suggestion={suggestion}
-                busy={busyId === suggestion.id}
+                busy={busyId !== null}
                 onAccept={() => onAccept(suggestion)}
                 onReject={() => onReject(suggestion)}
                 onRevise={(instruction) => onRevise(suggestion, instruction)}

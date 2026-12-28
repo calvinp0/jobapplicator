@@ -350,7 +350,7 @@ export function ApplicationDetailPage() {
                 className="review-workspace-link"
                 to={`/resume-versions/${application.resume_version_id}/review`}
               >
-                Open review workspace
+                See the changes made
               </Link>
             </span>
           ) : (

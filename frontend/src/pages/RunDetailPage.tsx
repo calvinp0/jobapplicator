@@ -18,6 +18,7 @@ import type {
   ResumeVersion,
 } from "../api";
 import { extractApiDetail } from "../lib/api-errors";
+import { NewerDraftNotice } from "../components/review/NewerDraftNotice";
 import { ResumeDownloadActions } from "../components/ResumeDownloadActions";
 import { ProviderTracePanel } from "../components/ProviderTrace";
 import {
@@ -674,16 +675,17 @@ export function RunDetailPage() {
               className="review-workspace-link"
               to={`/resume-versions/${resumeVersion.id}/review`}
             >
-              Open review workspace
+              See the changes made
             </Link>
           </p>
+          <NewerDraftNotice jobId={run.job_id} versionId={resumeVersion.id} />
           <ResumeDownloadActions runId={run.id} showExport showMarkdown />
         </>
       ) : null}
 
       {recruiterReview && recruiterReview.available ? (
         <details className="recruiter-review">
-          <summary>Open recruiter review</summary>
+          <summary>Full recruiter review</summary>
           <pre className="job-description">{recruiterReview.content}</pre>
         </details>
       ) : recruiterReview && !recruiterReview.available ? (

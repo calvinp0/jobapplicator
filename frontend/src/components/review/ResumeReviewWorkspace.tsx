@@ -23,9 +23,12 @@ interface ResumeReviewWorkspaceProps {
   onAccept: (suggestion: ResumeSuggestion) => void;
   onReject: (suggestion: ResumeSuggestion) => void;
   onRevise: (suggestion: ResumeSuggestion, instruction: string) => void;
-  acceptedCount: number;
+  undoneCount: number;
   totalCount: number;
-  appliedAt: string | null;
+  /** True when the resume does not have your latest choices in it yet. */
+  needsUpdate: boolean;
+  /** The reviewer's remaining comments, shown above the resume. */
+  remarks?: ReactNode;
   onApply: () => void;
   isApplying: boolean;
   applyMessage: string | null;
@@ -39,20 +42,15 @@ interface ResumeReviewWorkspaceProps {
   onToggleEntry?: (entry: SectionEntryChoice) => void;
 }
 
-function isUndecided(suggestion: ResumeSuggestion): boolean {
-  return suggestion.status === "pending" || suggestion.status === "revised";
-}
-
 /**
  * The three-panel resume review workspace (task 114):
  *   left   — workflow rail
  *   center — live resume document preview
  *   right  — AI change review panel
- * A slim top bar carries the document title, review progress, and the
- * Apply action so the surface reads as a document editor, not a dashboard.
+ * A slim top bar carries the document title and what was changed, so the surface reads as a document editor, not a dashboard.
  *
  * On a phone the panels take turns: tapping a section of the resume opens its
- * suggestions, and going back returns to that section.
+ * changes, and going back returns to that section.
  */
 export function ResumeReviewWorkspace({
   targetLine,
@@ -66,9 +64,10 @@ export function ResumeReviewWorkspace({
   onAccept,
   onReject,
   onRevise,
-  acceptedCount,
+  undoneCount,
   totalCount,
-  appliedAt,
+  needsUpdate,
+  remarks,
   onApply,
   isApplying,
   applyMessage,
@@ -83,13 +82,10 @@ export function ResumeReviewWorkspace({
   const [phonePanel, setPhonePanel] = useState<"resume" | "suggestions">(
     "resume",
   );
-  const undecided = document.sections
-    .flatMap((section) => section.suggestions)
-    .filter(isUndecided).length;
   const grid = useRef<HTMLDivElement>(null);
   const shownPanel = useRef(phonePanel);
 
-  // After the panels swap: suggestions start at the top, and the resume is
+  // After the panels swap: changes start at the top, and the resume is
   // back at the section being reviewed.
   useEffect(() => {
     if (shownPanel.current === phonePanel) return;
@@ -130,7 +126,7 @@ export function ResumeReviewWorkspace({
         <div className="review-topbar-lead">
           {backLink}
           <div className="review-topbar-titles">
-            <h1 className="review-topbar-title">Resume Review</h1>
+            <h1 className="review-topbar-title">Changes made to your resume</h1>
             {targetLine ? (
               <p className="review-topbar-subtitle">{targetLine}</p>
             ) : null}
@@ -138,22 +134,29 @@ export function ResumeReviewWorkspace({
           </div>
         </div>
         <div className="review-topbar-actions">
-          <span className="review-progress" data-testid="accepted-count">
-            {acceptedCount} accepted · {totalCount} total
-            {appliedAt ? " · working resume saved" : ""}
+          <span className="review-progress" data-testid="change-count">
+            {totalCount} {totalCount === 1 ? "change" : "changes"}
+            {undoneCount > 0 ? ` · ${undoneCount} undone` : ""}
           </span>
           {downloadActions}
-          <Button
-            variant="primary"
-            size="sm"
-            onClick={onApply}
-            disabled={isApplying}
-            data-testid="apply-suggestions"
-          >
-            {isApplying ? "Applying…" : "Apply my review"}
-          </Button>
+          {needsUpdate ? (
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={onApply}
+              disabled={isApplying}
+              data-testid="apply-suggestions"
+            >
+              {isApplying ? "Updating…" : "Update my resume"}
+            </Button>
+          ) : null}
         </div>
       </header>
+
+      <p className="muted review-note">
+        All of these are already in your draft, so you can leave them as they are. Undo puts the old wording back.
+      </p>
+      {remarks}
 
       {actionError ? (
         <p className="review-banner review-banner-error" role="alert">
@@ -177,7 +180,7 @@ export function ResumeReviewWorkspace({
             idPrefix="review"
             tabs={[
               { key: "resume", label: "Resume" },
-              { key: "suggestions", label: "Suggestions", count: undecided },
+              { key: "suggestions", label: "Changes", count: totalCount },
             ]}
             active={phonePanel}
             onChange={setPhonePanel}
@@ -193,11 +196,11 @@ export function ResumeReviewWorkspace({
                     onChange={(event) => onSelectSection(event.target.value)}
                   >
                     {document.sections.map((section) => {
-                      const open = section.suggestions.filter(isUndecided).length;
+                      const count = section.suggestions.length;
                       return (
                         <option key={section.key} value={section.key}>
-                          {open > 0
-                            ? `${section.heading} (${open} to review)`
+                          {count > 0
+                            ? `${section.heading} (${count} ${count === 1 ? "change" : "changes"})`
                             : section.heading}
                         </option>
                       );

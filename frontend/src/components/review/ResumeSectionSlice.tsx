@@ -9,10 +9,10 @@ interface ResumeSectionSliceProps {
 }
 
 const CHANGE_LABEL: Record<string, string> = {
-  pending: "Suggested edit",
-  accepted: "Accepted",
-  rejected: "Reviewed",
-  mixed: "In review",
+  pending: "Changed",
+  accepted: "Kept",
+  rejected: "Undone",
+  mixed: "Changed",
 };
 
 /**

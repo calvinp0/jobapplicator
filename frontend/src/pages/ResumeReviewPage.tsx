@@ -7,6 +7,7 @@ import {
   getResumeSuggestions,
   getResumeVersion,
   getRun,
+  getRunRecruiterReview,
   rejectSuggestion,
   reviseSuggestion,
   setEntryRemoved,
@@ -17,16 +18,18 @@ import type {
   ResumeSuggestions,
 } from "../api/types";
 import { buildPreviewDocument } from "../lib/reviewModel";
+import { NewerDraftNotice } from "../components/review/NewerDraftNotice";
 import { ResumeDownloadActions } from "../components/ResumeDownloadActions";
 import { ResumeReviewWorkspace } from "../components/review/ResumeReviewWorkspace";
 import type { WorkflowStep } from "../components/review/WorkflowRail";
 import type { SectionEntryChoice } from "../components/review/ReviewPanel";
+import { StillWorthChecking } from "../components/review/StillWorthChecking";
 import { EmptyState } from "../components/ui";
 
 /**
  * Resume Review workspace (task 114). Replaces the earlier card stack with a
  * three-panel, Word-like document review surface: workflow rail (left), live
- * resume document preview (center), and AI change panel (right). Data still
+ * resume document preview (center), and the changes made (right). Data still
  * comes from the task-113 suggestion endpoints; the structured ``base_resume``
  * / ``working_resume`` now power the document preview.
  */
@@ -43,26 +46,33 @@ export function ResumeReviewPage() {
   // The run that produced this draft — needed for the DOCX download/export
   // actions, which key off the run's ``output/`` artifacts.
   const [runId, setRunId] = useState<string | null>(null);
+  const [jobId, setJobId] = useState<string | null>(null);
   // Provider summary (task 129) for the compact provenance strip.
   const [providerSummary, setProviderSummary] =
     useState<ProviderSummary | null>(null);
+
+  // The reviewer's remaining comments on this draft.
+  const [review, setReview] = useState<string | null>(null);
+  // The resume on disk is behind the choices made here.
+  const [needsUpdate, setNeedsUpdate] = useState(false);
 
   useEffect(() => {
     if (!versionId) return;
     let cancelled = false;
     getResumeSuggestions(versionId)
       .then((result) => {
-        if (!cancelled) setData(result);
+        if (cancelled) return;
+        setData(result);
+        setNeedsUpdate(!result.applied_at && result.suggestions.some((s) => s.status === "rejected"));
       })
       .catch((err: unknown) => {
         if (cancelled) return;
         if (err instanceof ApiError && err.status === 404) {
           setLoadError(
-            "This draft has no AI suggestions to review. Suggestions are " +
-              "produced by newer tailoring runs.",
+            "This draft has no list of changes. Newer drafts come with one.",
           );
         } else {
-          setLoadError("Failed to load resume suggestions.");
+          setLoadError("The changes could not be loaded. Reload the page to try again.");
         }
       });
     return () => {
@@ -80,6 +90,7 @@ export function ResumeReviewPage() {
       .then((version) => {
         if (cancelled) return null;
         setRunId(version.claude_run_id);
+        setJobId(version.job_id);
         return version.claude_run_id ? getRun(version.claude_run_id) : null;
       })
       .then((run) => {
@@ -95,6 +106,20 @@ export function ResumeReviewPage() {
       cancelled = true;
     };
   }, [versionId]);
+
+  // Best-effort too: older runs have no review.
+  useEffect(() => {
+    if (!runId) return;
+    let cancelled = false;
+    getRunRecruiterReview(runId)
+      .then((result) => {
+        if (!cancelled) setReview(result.available ? result.content : null);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [runId]);
 
   const document = useMemo(
     () => (data ? buildPreviewDocument(data) : null),
@@ -172,9 +197,9 @@ export function ResumeReviewPage() {
     }
   }
 
-  const acceptedCount = useMemo(
+  const undoneCount = useMemo(
     () =>
-      data ? data.suggestions.filter((s) => s.status === "accepted").length : 0,
+      data ? data.suggestions.filter((s) => s.status === "rejected").length : 0,
     [data],
   );
 
@@ -196,58 +221,61 @@ export function ResumeReviewPage() {
     action: () => Promise<ResumeSuggestion>,
   ) {
     if (!versionId) return;
+    const before = data?.suggestions.find((s) => s.id === suggestionId)?.status;
     setBusyId(suggestionId);
     setActionError(null);
+    setApplyMessage(null);
     try {
-      replaceSuggestion(await action());
+      const updated = await action();
+      replaceSuggestion(updated);
+      // Only undoing a change, or putting one back, alters the resume.
+      if ((updated.status === "rejected") !== (before === "rejected")) {
+        await updateResume(
+          updated.status === "rejected"
+            ? "Undone. Your resume has the old wording back."
+            : "Put back. The change is in your resume again.",
+        );
+      }
     } catch {
-      setActionError("Could not update the suggestion. Please try again.");
+      setActionError("Could not save that. Please try again.");
     } finally {
       setBusyId(null);
     }
   }
 
-  async function handleApply() {
+  /** Rebuild the resume from the choices made here, and show the result. */
+  async function updateResume(done: string) {
     if (!versionId) return;
     setIsApplying(true);
     setActionError(null);
     setApplyMessage(null);
     try {
-      const result = await applyResumeSuggestions(versionId);
-      const left = data?.removed_entries?.length ?? 0;
-      setApplyMessage(
-        `Applied ${result.accepted_count} accepted suggestion${
-          result.accepted_count === 1 ? "" : "s"
-        } to the working resume${
-          left ? `, with ${left} entr${left === 1 ? "y" : "ies"} left out` : ""
-        }. Rejected suggestions were taken out.`,
-      );
-      // Refresh so applied_at / working_resume reflect the new state.
-      const refreshed = await getResumeSuggestions(versionId);
-      setData(refreshed);
+      await applyResumeSuggestions(versionId);
+      setNeedsUpdate(false);
+      setData(await getResumeSuggestions(versionId));
+      setApplyMessage(done);
     } catch {
-      setActionError("Could not apply suggestions. Please try again.");
+      setNeedsUpdate(true);
+      setActionError("Your choice is saved, but the resume was not updated. Press Update my resume to try again.");
     } finally {
       setIsApplying(false);
     }
   }
 
-  const steps = useMemo<WorkflowStep[]>(() => {
-    const exported = Boolean(data?.applied_at);
-    return [
-      { label: "Job", status: "complete" },
-      { label: "Evidence", status: "complete" },
-      { label: "Tailoring", status: "complete" },
-      { label: "Review", status: "active" },
-      { label: "Export", status: exported ? "complete" : "blocked" },
-    ];
-  }, [data?.applied_at]);
+  // The draft can be downloaded at any time, reviewed or not.
+  const steps: WorkflowStep[] = [
+    { label: "Job", status: "complete" },
+    { label: "Evidence", status: "complete" },
+    { label: "Tailoring", status: "complete" },
+    { label: "Review", status: "active" },
+    { label: "Export", status: "pending" },
+  ];
 
   if (loadError) {
     return (
       <div className="page">
         <EmptyState
-          title="No suggestions to review"
+          title="No changes to show"
           description={loadError}
           actions={
             versionId ? (
@@ -262,7 +290,7 @@ export function ResumeReviewPage() {
   if (!data || !document) {
     return (
       <div className="page">
-        <p>Loading review workspace…</p>
+        <p>Loading the changes…</p>
       </div>
     );
   }
@@ -299,10 +327,16 @@ export function ResumeReviewPage() {
       onRevise={(s, instruction) =>
         runAction(s.id, () => reviseSuggestion(versionId!, s.id, instruction))
       }
-      acceptedCount={acceptedCount}
+      undoneCount={undoneCount}
       totalCount={data.suggestions.length}
-      appliedAt={data.applied_at}
-      onApply={handleApply}
+      needsUpdate={needsUpdate}
+      remarks={
+        <>
+          {jobId && versionId ? <NewerDraftNotice jobId={jobId} versionId={versionId} /> : null}
+          <StillWorthChecking review={review} />
+        </>
+      }
+      onApply={() => void updateResume("Your resume is up to date.")}
       isApplying={isApplying}
       applyMessage={applyMessage}
       actionError={actionError}

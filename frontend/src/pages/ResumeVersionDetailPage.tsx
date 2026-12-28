@@ -21,7 +21,9 @@ import type {
 import { SERVED_TOGETHER } from "../api/client";
 import { draftLabel, draftStatusLabel } from "../lib/workflow";
 import { extractApiDetail } from "../lib/api-errors";
+import { NewerDraftNotice } from "../components/review/NewerDraftNotice";
 import { RefineChat } from "../components/review/RefineChat";
+import { StillWorthChecking } from "../components/review/StillWorthChecking";
 
 function isQualityGateRefusal(err: unknown): boolean {
   if (!(err instanceof ApiError) || err.status !== 409) return false;
@@ -213,6 +215,7 @@ export function ResumeVersionDetailPage() {
           {statusLabel}
         </span>
       </h2>
+      <NewerDraftNotice jobId={version.job_id} versionId={version.id} />
       <dl className="run-meta">
         <dt>Draft</dt>
         <dd>{draftName}</dd>
@@ -263,7 +266,7 @@ export function ResumeVersionDetailPage() {
           className="resume-version-review-link"
           to={`/resume-versions/${version.id}/review`}
         >
-          Review AI suggestions
+          See the changes made
         </Link>
         {approved ? (
           <span className="approved-indicator" aria-label="Draft approved">
@@ -292,9 +295,10 @@ export function ResumeVersionDetailPage() {
         </p>
       ) : null}
 
+      {recruiterReview?.available ? <StillWorthChecking review={recruiterReview.content} open /> : null}
       {recruiterReview && recruiterReview.available ? (
         <details className="recruiter-review">
-          <summary>Open recruiter review</summary>
+          <summary>Full recruiter review</summary>
           <pre className="job-description">{recruiterReview.content}</pre>
         </details>
       ) : recruiterReview && !recruiterReview.available ? (

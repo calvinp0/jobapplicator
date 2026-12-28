@@ -11,6 +11,7 @@ const {
   applyResumeSuggestionsMock,
   setEntryRemovedMock,
   getRunMock,
+  getRunRecruiterReviewMock,
   ApiErrorMock,
 } = vi.hoisted(() => {
   class ApiErrorMock extends Error {
@@ -34,6 +35,7 @@ const {
       (): Promise<any> =>
         Promise.resolve({ id: "run-1", provider_summary: null }),
     ),
+    getRunRecruiterReviewMock: vi.fn((): Promise<any> => Promise.resolve({ available: false, content: null })),
     ApiErrorMock,
   };
 });
@@ -44,6 +46,7 @@ vi.mock("../api", () => ({
     Promise.resolve({ claude_run_id: "run-1", docx_path: "x" }),
   ),
   getRun: getRunMock,
+  getRunRecruiterReview: getRunRecruiterReviewMock,
   acceptSuggestion: acceptSuggestionMock,
   rejectSuggestion: rejectSuggestionMock,
   reviseSuggestion: reviseSuggestionMock,
@@ -240,7 +243,7 @@ describe("ResumeReviewPage workspace (task 114)", () => {
     expect(within(panel).getByText("Listed as preferred.")).toBeInTheDocument();
   });
 
-  it("accept calls the API and marks the suggestion accepted", async () => {
+  it("Keep saves the choice without rebuilding the resume", async () => {
     getResumeSuggestionsMock.mockResolvedValue(payload());
     acceptSuggestionMock.mockResolvedValue(suggestion({ status: "accepted" }));
     const user = userEvent.setup();
@@ -254,23 +257,26 @@ describe("ResumeReviewPage workspace (task 114)", () => {
     );
     expect(
       await screen.findByTestId("suggestion-status-sug_001"),
-    ).toHaveTextContent("accepted");
-    expect(screen.getByTestId("accepted-count")).toHaveTextContent("1 accepted");
+    ).toHaveTextContent("kept");
+    expect(applyResumeSuggestionsMock).not.toHaveBeenCalled();
+    expect(screen.getByTestId("change-count")).toHaveTextContent(/^2 changes$/);
   });
 
-  it("reject calls the API and marks the suggestion rejected", async () => {
-    getResumeSuggestionsMock.mockResolvedValue(payload());
-    rejectSuggestionMock.mockResolvedValue(
-      suggestion({
-        id: "sug_002",
-        section_id: "skills",
-        section_heading: "SKILLS",
-        operation: "add_skill",
-        current_text: "",
-        suggested_text: "Rust",
-        status: "rejected",
-      }),
-    );
+  it("Undo takes the change out of the resume at once", async () => {
+    const undone = suggestion({
+      id: "sug_002",
+      section_id: "skills",
+      section_heading: "SKILLS",
+      operation: "add_skill",
+      current_text: "",
+      suggested_text: "Rust",
+      status: "rejected",
+    });
+    getResumeSuggestionsMock
+      .mockResolvedValueOnce(payload())
+      .mockResolvedValue(payload({ suggestions: [suggestion(), undone], applied_at: "2026-06-09T10:00:00Z" }));
+    rejectSuggestionMock.mockResolvedValue(undone);
+    applyResumeSuggestionsMock.mockResolvedValue({});
     const user = userEvent.setup();
     renderReview();
 
@@ -283,7 +289,11 @@ describe("ResumeReviewPage workspace (task 114)", () => {
     );
     expect(
       await screen.findByTestId("suggestion-status-sug_002"),
-    ).toHaveTextContent("rejected");
+    ).toHaveTextContent("undone");
+    expect(await screen.findByTestId("apply-message")).toHaveTextContent("old wording back");
+    expect(applyResumeSuggestionsMock).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("change-count")).toHaveTextContent("2 changes · 1 undone");
+    expect(screen.queryByTestId("apply-suggestions")).toBeNull();
   });
 
   it("shows a useful empty state for a section without suggestions", async () => {
@@ -296,7 +306,7 @@ describe("ResumeReviewPage workspace (task 114)", () => {
 
     const panel = screen.getByTestId("review-panel");
     expect(
-      await within(panel).findByText(/No AI suggestions available/i),
+      await within(panel).findByText(/Nothing was changed in this section/),
     ).toBeInTheDocument();
   });
 
@@ -306,33 +316,35 @@ describe("ResumeReviewPage workspace (task 114)", () => {
     );
     renderReview();
 
-    expect(await screen.findByText(/no AI suggestions/i)).toBeInTheDocument();
+    expect(await screen.findByText(/no list of changes/)).toBeInTheDocument();
   });
 
-  it("applies accepted suggestions and reports the result", async () => {
-    getResumeSuggestionsMock
-      .mockResolvedValueOnce(payload())
-      .mockResolvedValueOnce(
-        payload({ applied_at: "2026-06-09T10:00:00Z", has_working_resume: true }),
-      );
-    applyResumeSuggestionsMock.mockResolvedValue({
-      resume_version_id: "v1",
-      applied_at: "2026-06-09T10:00:00Z",
-      accepted_count: 2,
-      working_resume: { header: { name: "x" }, sections: [] },
-    });
+  it("offers to update the resume when undoing could not rebuild it", async () => {
+    getResumeSuggestionsMock.mockResolvedValue(payload());
+    rejectSuggestionMock.mockResolvedValue(suggestion({ status: "rejected" }));
+    applyResumeSuggestionsMock.mockRejectedValueOnce(new Error("busy")).mockResolvedValue({});
     const user = userEvent.setup();
     renderReview();
+    expect(await screen.findByText("in your draft")).toBeInTheDocument();
+    expect(screen.queryByTestId("apply-suggestions")).toBeNull();
 
-    await screen.findByTestId("apply-suggestions");
+    await user.click(screen.getByTestId("reject-sug_001"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("the resume was not updated");
     await user.click(screen.getByTestId("apply-suggestions"));
+    expect(await screen.findByTestId("apply-message")).toHaveTextContent("up to date");
+    expect(screen.queryByTestId("apply-suggestions")).toBeNull();
+  });
 
-    await waitFor(() =>
-      expect(applyResumeSuggestionsMock).toHaveBeenCalledWith("v1"),
-    );
-    expect(await screen.findByTestId("apply-message")).toHaveTextContent(
-      "Applied 2 accepted suggestions",
-    );
+  it("lists the reviewer's remaining comments apart from the changes", async () => {
+    getResumeSuggestionsMock.mockResolvedValue(payload());
+    getRunRecruiterReviewMock.mockResolvedValueOnce({
+      available: true,
+      content: "## Overall Recommendation\nSubmit after minor edits\n\n## Final Recommendation\n1. Check the start date.\n",
+    });
+    renderReview();
+    expect(await screen.findByText("Still worth checking")).toBeInTheDocument();
+    expect(screen.getByText("Check the start date.")).toBeInTheDocument();
+    expect(getRunRecruiterReviewMock).toHaveBeenCalledWith("run-1");
   });
 
   it("shows a confidence level as a word, not as NaN%", async () => {
@@ -477,7 +489,7 @@ describe("ResumeReviewPage workspace (task 114)", () => {
     expect(screen.getByTestId("doc-section-work_experience")).toBeInTheDocument();
     // Its suggestion badge reflects both edits.
     const badge = screen.getByTestId("doc-change-work_experience");
-    expect(badge).toHaveTextContent("Suggested edit");
+    expect(badge).toHaveTextContent("Changed");
     expect(badge).toHaveTextContent("2");
   });
 
@@ -609,20 +621,19 @@ describe("ResumeReviewPage on a phone", () => {
     expect(screen.getByText("Jane Candidate")).toBeInTheDocument();
   });
 
-  it("counts what is left to decide and moves between sections", async () => {
+  it("counts the changes and moves between sections", async () => {
     getResumeSuggestionsMock.mockResolvedValue(payload());
     acceptSuggestionMock.mockResolvedValue(suggestion({ status: "accepted" }));
     const user = userEvent.setup();
     renderReview();
-    await user.click(await screen.findByRole("tab", { name: /^Suggestions ?2$/ }));
+    await user.click(await screen.findByRole("tab", { name: /^Changes ?2$/ }));
     const section = screen.getByRole("combobox", { name: "Section" });
-    expect(section).toHaveDisplayValue("PROFESSIONAL SUMMARY (1 to review)");
+    expect(section).toHaveDisplayValue("PROFESSIONAL SUMMARY (1 change)");
 
-    await user.click(screen.getByRole("button", { name: "Accept" }));
-    expect(await screen.findByRole("tab", { name: /^Suggestions ?1$/ })).toBeInTheDocument();
-    expect(section).toHaveDisplayValue("PROFESSIONAL SUMMARY");
+    await user.click(screen.getByRole("button", { name: "Keep" }));
+    expect(await screen.findByText("kept")).toBeInTheDocument();
 
-    await user.selectOptions(section, "SKILLS (1 to review)");
+    await user.selectOptions(section, "SKILLS (1 change)");
     expect(screen.getByText("Listed as preferred.")).toBeInTheDocument();
   });
 });
