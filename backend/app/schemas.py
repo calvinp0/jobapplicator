@@ -1048,6 +1048,26 @@ class DiscoveryImportRequest(BaseModel):
     )
 
 
+class ChatJob(BaseModel):
+    """One job shared in a chat: its title and link, nothing else of the message."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    url: Annotated[_Trimmed, Field(max_length=IMPORT_URL_MAX, pattern=r"^https?://[^\s/]+")]
+    title: Annotated[_Trimmed, Field(max_length=IMPORT_TEXT_MAX)] = ""
+    company: Annotated[_Trimmed, Field(max_length=IMPORT_TEXT_MAX)] = ""
+    # What a Workday site told the user's browser.
+    external_job_id: Annotated[_Trimmed, Field(max_length=IMPORT_JOB_ID_MAX)] = ""
+    location: Annotated[_Trimmed, Field(max_length=IMPORT_TEXT_MAX)] = ""
+    description: str = Field("", max_length=IMPORT_DESCRIPTION_MAX)
+
+
+class ChatJobsRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    jobs: list[ChatJob] = Field(min_length=1, max_length=IMPORT_MAX_POSTINGS)
+
+
 # ---- Phase 4: cover letters, interviews, offers ----
 
 

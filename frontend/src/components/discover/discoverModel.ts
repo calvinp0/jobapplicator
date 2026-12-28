@@ -17,6 +17,7 @@ export const DISCOVERED_METHODS: readonly DiscoveryCaptureMethod[] = [
   "aggregator_search",
   "gmail_job_alert",
   "operator_import",
+  "chat_share",
 ];
 
 const SOURCE_LABELS: Record<DiscoveryCaptureMethod, string> = {
@@ -24,6 +25,7 @@ const SOURCE_LABELS: Record<DiscoveryCaptureMethod, string> = {
   aggregator_search: "JSearch search",
   gmail_job_alert: "Job alert email",
   operator_import: "Imported",
+  chat_share: "WhatsApp group",
 };
 
 /** Where a posting came from, from its `capture_method`. */

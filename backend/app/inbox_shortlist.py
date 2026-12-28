@@ -26,7 +26,7 @@ from .discovery_settings import get_discovery_filters
 from .models import JobCapture
 
 #: Capture methods software files into the To review list.
-INBOX_METHODS = ("ats_board_poll", "aggregator_search", "gmail_job_alert", "operator_import")
+INBOX_METHODS = ("ats_board_poll", "aggregator_search", "gmail_job_alert", "operator_import", "chat_share")
 
 #: Postings one press scores. Each takes 30 to 60 seconds.
 BATCH_SIZE = 20

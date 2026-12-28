@@ -188,6 +188,20 @@ Limits:
 - Descriptions are converted to plain text. Markup inside the page's
   JSON-LD is never inserted into a page or the popup as HTML.
 
+## Getting jobs from a WhatsApp group
+
+Open the group in WhatsApp Web, open the popup and press **Get jobs from this
+chat**. New jobs go to the app's Discover page for review, past your filters.
+
+- Only messages loaded on the page are read. Scroll up first for older ones.
+- WhatsApp cuts long messages short. The popup says so: click "Read more" on
+  them and press the button again.
+- Links read before are skipped, so pressing it often costs nothing.
+- LinkedIn posts (`lnkd.in`) are listed in the popup for you to open.
+
+The button works only in the tab you press it in, and sends a title, link and
+company per job. Senders, numbers and other text stay on the page. See ADR-020.
+
 ## Version
 
 The popup shows the installed version, and the Discover page shows it beside

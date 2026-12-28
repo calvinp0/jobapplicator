@@ -13,6 +13,7 @@ import {
   postCapture,
 } from "./api.js";
 import { DEFAULT_FRONTEND_BASE } from "./connection.js";
+import { chatSummary } from "./chat_jobs.js";
 import { getBackendBaseUrl } from "./storage.js";
 import { isCapturableUrl } from "./parser.js";
 import { formPlatform, leverPostingUrl } from "./simple_form.js";
@@ -255,6 +256,51 @@ async function runWorkdayScan() {
   }
 }
 
+// The jobs in the WhatsApp chat open in this tab. The page is read once, on
+// this press; only titles and links leave it.
+async function runChatJobs() {
+  const button = $("chat-jobs-btn");
+  button.disabled = true;
+  $("chat-links").hidden = true;
+  setStatus("Reading the messages on the page…", "ok");
+  try {
+    const tab = await getActiveTab();
+    await injectContentScript(tab.id, "chat_page.js");
+    const page = await browserApi.tabs.sendMessage(tab.id, { type: "READ_OPEN_CHAT" });
+    if (!page || !page.ok) throw new Error((page && page.error) || "The page did not answer.");
+    const { messages, jobs, open, cut } = page.data;
+    if (!messages) throw new Error("No messages found. Open the group first, then press this again.");
+    setStatus(`Found ${jobs.length} job ${jobs.length === 1 ? "link" : "links"}. Reading the postings; leave this open.`, "ok");
+    const response = await browserApi.runtime.sendMessage({ type: "SEND_CHAT_JOBS", jobs });
+    if (!response || !response.ok) throw new Error((response && response.error) || "No response.");
+    setStatus(chatSummary(response.data, cut), "ok");
+    showChatLinks(open.slice(-10).reverse());
+  } catch (err) {
+    setStatus(`Could not get the jobs: ${err && err.message ? err.message : err}`, "err");
+  } finally {
+    button.disabled = false;
+  }
+}
+
+/** Links only the user can open (LinkedIn posts), newest first. */
+function showChatLinks(urls) {
+  const box = $("chat-links");
+  box.replaceChildren();
+  box.hidden = !urls.length;
+  if (!urls.length) return;
+  box.append("LinkedIn links to open yourself, newest first:");
+  for (const url of urls) {
+    const link = document.createElement("a");
+    link.href = url;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.textContent = url;
+    const row = document.createElement("div");
+    row.append(link);
+    box.append(row);
+  }
+}
+
 // Workday turns programs away, so the app cannot ask it which postings are
 // still up. This browser can: it asks one posting at a time.
 async function runPostingCheck() {
@@ -290,6 +336,7 @@ async function showFillButton() {
   try {
     const tab = await getActiveTab();
     const url = tab.url || "";
+    $("chat-jobs-btn").hidden = !url.startsWith("https://web.whatsapp.com/");
     // From the posting only the whole run makes sense: it presses Apply first.
     $("fill-btn").hidden = !isWorkdayApplication(url);
     $("fill-all-btn").hidden =
@@ -320,6 +367,7 @@ document.addEventListener("DOMContentLoaded", () => {
   $("send-btn").addEventListener("click", sendToBackend);
   $("fill-btn").addEventListener("click", () => runFill(false));
   $("fill-all-btn").addEventListener("click", () => runFill(true));
+  $("chat-jobs-btn").addEventListener("click", runChatJobs);
   $("check-postings-btn").addEventListener("click", runPostingCheck);
   $("scan-workday-btn").addEventListener("click", runWorkdayScan);
   $("version").textContent = browserApi.runtime.getManifest().version;

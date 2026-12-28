@@ -420,6 +420,7 @@ def _screen_postings(
     state: _RunState,
     counts: dict[str, int],
     filters: Optional[DiscoveryFilters] = None,
+    passes: Callable[[NormalizedPosting, DiscoveryFilters], bool] = passes_filters,
 ) -> tuple[list[IntakePosting], list[Optional[str]]]:
     """Filter and dedupe ``items``; return the new ones and one outcome per item.
 
@@ -432,7 +433,7 @@ def _screen_postings(
     for item in items:
         posting = item.posting
         counts["fetched"] += 1
-        if not passes_filters(posting, filters or state.filters):
+        if not passes(posting, filters or state.filters):
             counts["filtered_out"] += 1
             outcomes.append("filtered_out")
             continue
@@ -454,6 +455,7 @@ def _file_postings(
     make_capture: Callable[[IntakePosting, datetime], JobCapture],
     clock: Callable[[], datetime],
     filters: Optional[DiscoveryFilters] = None,
+    passes: Callable[[NormalizedPosting, DiscoveryFilters], bool] = passes_filters,
 ) -> tuple[dict[str, int], list[str]]:
     """Filter, dedupe, cap and file ``items`` from one intake, in their order.
 
@@ -467,7 +469,7 @@ def _file_postings(
     :func:`_share_cap` instead.
     """
     counts = {key: 0 for key in DISCOVERY_COUNT_KEYS}
-    fresh, outcomes = _screen_postings(items, state, counts, filters)
+    fresh, outcomes = _screen_postings(items, state, counts, filters, passes)
     filed = iter(fresh)
     settled: list[str] = []
     for outcome in outcomes:
@@ -812,6 +814,7 @@ def run_intake(
     now: Optional[datetime] = None,
     on_filed: Optional[Callable[[list[str]], None]] = None,
     result_extra: Optional[Callable[[], dict]] = None,
+    passes: Callable[[NormalizedPosting, DiscoveryFilters], bool] = passes_filters,
 ) -> DiscoveryRun:
     """Record one intake run: ``collect()`` the postings, then file the new ones.
 
@@ -827,7 +830,8 @@ def run_intake(
     commit: a failure rolls back every capture it filed. ``result_extra`` is
     called after ``collect`` and the filing, and its keys are added to the
     source result; a key that is already part of the result raises
-    ``ValueError``. ``trigger`` must be a non-board trigger. Raises
+    ``ValueError``. ``passes`` decides whether a posting meets the filters.
+    ``trigger`` must be a non-board trigger. Raises
     :class:`DiscoveryRunInProgress` while another run is ``running``.
     """
     if trigger not in DISCOVERY_RUN_TRIGGERS or trigger in DISCOVERY_BOARD_RUN_TRIGGERS:
@@ -845,6 +849,7 @@ def run_intake(
                 item, capture_method=capture_method, run_id=run.id, now=at
             ),
             clock,
+            passes=passes,
         )
         entry = {
             "source_id": None,

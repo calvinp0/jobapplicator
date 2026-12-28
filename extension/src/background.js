@@ -17,12 +17,14 @@ import {
   pollApplicationAnswers,
   pollResume,
   postingsForBrowser,
+  reportChatJobs,
   reportFill,
   reportPostingAnswer,
   startResume,
   startApplicationAnswers,
 } from "./api.js";
 import { browserApi, injectContentScript } from "./browser_api.js";
+import { sendChatJobs } from "./chat_jobs.js";
 import { checkPostings } from "./posting_check.js";
 import { scanAll } from "./workday_scan.js";
 import { companyScanPlan, reportCompanyScan, reportWorkdayScan, workdayScanPlan } from "./api.js";
@@ -33,7 +35,19 @@ browserApi.runtime.onInstalled.addListener(() => {
   console.log("[jobapply] extension installed");
 });
 
+const CHAT_JOBS_SEEN = "chat_jobs_seen";
+
 const HANDLERS = {
+  // "Get jobs from this chat" in the popup, which read the page.
+  SEND_CHAT_JOBS: async (m) => {
+    const stored = (await browserApi.storage.local.get(CHAT_JOBS_SEEN))[CHAT_JOBS_SEEN];
+    const { seen, ...result } = await sendChatJobs(m.jobs || [], {
+      seen: Array.isArray(stored) ? stored : [],
+      report: reportChatJobs,
+    });
+    await browserApi.storage.local.set({ [CHAT_JOBS_SEEN]: seen });
+    return result;
+  },
   APPLICATION_FORM_DATA: (m) => getApplicationFormData(m.url),
   APPLICATION_FORM_FILE: (m) => getApplicationFile(m.url, m.name),
   APPLICATION_FORM_ANSWERS_START: (m) => startApplicationAnswers(m.url, m.fields, m.step),

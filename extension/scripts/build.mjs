@@ -14,6 +14,7 @@ const SHARED_ENTRIES = [
   "src/content.js",
   "src/application_fill.js",
   "src/app_bridge.js",
+  "src/chat_page.js",
   "src/popup.js",
   "src/options.js",
 ];

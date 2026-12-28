@@ -554,7 +554,9 @@ def test_software_capture_methods_match_discovery_constants():
 
     discovery = _module_constants("app/discovery.py")
     alerts = _module_constants("app/gmail_job_alerts.py")
+    chat = _module_constants("app/chat_jobs.py")
     assert set(literal) == {
+        chat["CAPTURE_METHOD"],
         discovery["CAPTURE_METHOD"],
         discovery["AGGREGATOR_CAPTURE_METHOD"],
         discovery["OPERATOR_IMPORT"],

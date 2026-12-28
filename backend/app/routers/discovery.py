@@ -21,6 +21,7 @@ from ..discovery import (
 from ..discovery_settings import get_discovery_filters, set_discovery_filters
 from ..models import DiscoveryRun, DiscoverySource, Job, JobCapture
 from ..schemas import (
+    ChatJobsRequest,
     DiscoveryFilters,
     DiscoveryImportRequest,
     DiscoveryRunRead,
@@ -621,6 +622,19 @@ def import_run(
         )
     except DiscoveryRunInProgress as exc:
         raise _run_in_progress(exc) from exc
+
+
+@router.post("/chat-jobs")
+def chat_jobs(
+    payload: ChatJobsRequest, db: Session = Depends(get_db), fetch=Depends(get_board_fetcher)
+) -> dict:
+    """File the jobs the extension read from the chat the user has open."""
+    from ..chat_jobs import file_chat_jobs
+
+    try:
+        return file_chat_jobs(db, payload.jobs, fetch)
+    except DiscoveryRunInProgress as exc:
+        raise HTTPException(status_code=409, detail="A search is running. Try again when it finishes.") from exc
 
 
 def get_alert_mailbox():
