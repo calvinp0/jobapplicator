@@ -20,6 +20,7 @@ import {
 import type {
   Application,
   GmailStatusResponse,
+  GmailSyncApplicationResult,
   GmailSyncApplicationsResponse,
   Job,
 } from "../api";
@@ -152,6 +153,44 @@ function formatSourceLabel(source: string | null | undefined): string | null {
   const trimmed = source.trim();
   if (!trimmed) return null;
   return trimmed.replace(/_/g, " ");
+}
+
+function syncResultText(res: GmailSyncApplicationResult): string {
+  const label = `${res.job_title ?? "—"} — ${res.company ?? "—"}`;
+  if (res.skipped_reason) return `${label}: Skipped (${res.skipped_reason})`;
+  if (!res.classification) return `${label}: ${res.new_email_status.replace(/_/g, " ")}`;
+  const what = res.application_status_changed
+    ? `${res.new_application_status} (was ${res.previous_application_status})`
+    : res.classification.replace(/_/g, " ");
+  const top = res.evidence[0];
+  return `${label}: ${what}${top ? ` — Evidence: "${top.text}"` : ""}`;
+}
+
+/** What a sync found: only the news, with every application a click away. */
+function SyncResults({ results }: { results: GmailSyncApplicationResult[] }) {
+  if (results.length === 0) return null;
+  const news = results.filter((r) => r.changed || r.new_email_status === "needs_review");
+  const rest = results.filter((r) => !news.includes(r));
+  const list = (rows: GmailSyncApplicationResult[]) => (
+    <ul className="applications-sync-results">
+      {rows.map((r) => (
+        <li key={r.application_id}>{syncResultText(r)}</li>
+      ))}
+    </ul>
+  );
+  return (
+    <>
+      {news.length ? list(news) : <p className="applications-toolbar-summary">Nothing new since the last sync.</p>}
+      {rest.length ? (
+        <details className="applications-sync-rest">
+          <summary>
+            {rest.length} {rest.length === 1 ? "application" : "applications"} with nothing new
+          </summary>
+          {list(rest)}
+        </details>
+      ) : null}
+    </>
+  );
 }
 
 export function ApplicationsPage() {
@@ -480,37 +519,7 @@ export function ApplicationsPage() {
           {syncResult.message ?? "Connect Gmail before syncing applications."}
         </p>
       ) : null}
-      {syncResult && syncResult.gmail_connected && syncResult.results.length > 0 ? (
-        <ul className="applications-sync-results">
-          {syncResult.results.map((res) => {
-            const label = `${res.job_title ?? "—"} — ${res.company ?? "—"}`;
-            if (res.skipped_reason) {
-              return (
-                <li key={res.application_id}>
-                  {label}: Skipped ({res.skipped_reason})
-                </li>
-              );
-            }
-            if (res.classification) {
-              const top = res.evidence[0];
-              return (
-                <li key={res.application_id}>
-                  {label}:{" "}
-                  {res.application_status_changed
-                    ? `${res.new_application_status} (was ${res.previous_application_status})`
-                    : res.classification.replace(/_/g, " ")}
-                  {top ? ` — Evidence: "${top.text}"` : null}
-                </li>
-              );
-            }
-            return (
-              <li key={res.application_id}>
-                {label}: {res.new_email_status.replace(/_/g, " ")}
-              </li>
-            );
-          })}
-        </ul>
-      ) : null}
+      {syncResult && syncResult.gmail_connected ? <SyncResults results={syncResult.results} /> : null}
       {gmailStatus && gmailStatus.connected ? (
         <PastApplicationsFinder
           onRecorded={() => {

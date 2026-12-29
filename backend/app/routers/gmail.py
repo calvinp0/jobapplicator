@@ -241,6 +241,9 @@ class GmailSyncApplicationResult(BaseModel):
     confidence: float | None = None
     evidence: list[GmailSyncEvidence] = Field(default_factory=list)
     application_status_changed: bool = False
+    #: This sync found something the last one had not: an email not seen
+    #: before, a new status, or mail that now waits for a review.
+    changed: bool = False
     gmail_query: str | None = None
     skipped_reason: str | None = None
 
@@ -458,6 +461,7 @@ def sync_applications(
         evidence_items: list[GmailSyncEvidence] = []
         new_app_status = previous_app_status
         new_email_status = previous_email_status
+        email_added = False
 
         if not scored:
             app_obj.email_search_state = "no_match"
@@ -513,6 +517,7 @@ def sync_applications(
                             confidence=result.confidence,
                         )
                         db.add(link)
+                        email_added = True
                         target = rules["target_status"]
                         if (
                             target is not None
@@ -538,10 +543,15 @@ def sync_applications(
                     app_obj, _sorted_email_links(app_obj.email_links)
                 )
 
-        if (
-            new_app_status != previous_app_status
-            or new_email_status != previous_email_status
-        ):
+        # Compared as stored, both times: the label of the email just read is
+        # in finer words, and would differ from the stored state every sync.
+        stored = derive_email_status(app_obj, _sorted_email_links(app_obj.email_links))
+        changed = (
+            email_added
+            or new_app_status != previous_app_status
+            or (stored != previous_email_status and stored != "no_match")
+        )
+        if changed:
             updated_count += 1
 
         results.append(
@@ -560,6 +570,7 @@ def sync_applications(
                 application_status_changed=(
                     new_app_status != previous_app_status
                 ),
+                changed=changed,
                 gmail_query=query,
             )
         )

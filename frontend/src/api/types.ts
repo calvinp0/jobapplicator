@@ -600,6 +600,8 @@ export interface GmailSyncApplicationResult {
   confidence: number | null;
   evidence: GmailEvidenceItem[];
   application_status_changed: boolean;
+  /** This sync found something the last one had not. */
+  changed: boolean;
   gmail_query: string | null;
   skipped_reason: string | null;
 }

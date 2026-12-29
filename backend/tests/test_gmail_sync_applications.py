@@ -387,6 +387,41 @@ def test_sync_classifies_rejection_with_evidence(sync_app, monkeypatch):
     assert reloaded["email_status"] == "classified_rejection"
 
 
+def test_sync_counts_an_email_as_news_only_once(sync_app, monkeypatch):
+    client, gmail_client = sync_app
+    _connect(gmail_client)
+    mail = {
+        "id": "m-viewed",
+        "thread_id": "t1",
+        "subject": "Your application was viewed by Acme",
+        "from": "jobs-noreply@linkedin.com",
+        "date": "Mon, 25 May 2026 12:00:00 +0000",
+        "snippet": "Your application was viewed by Acme",
+    }
+    monkeypatch.setattr(gmail_client, "search_messages", lambda q, n: [mail])
+    _make_application(client, company="Acme", title="Engineer")
+
+    first = client.post("/gmail/sync-applications", json={}).json()
+    assert first["results"][0]["classification"] == "application_update"
+    assert first["results"][0]["changed"] is True
+    assert first["updated_count"] == 1
+
+    second = client.post("/gmail/sync-applications", json={}).json()
+    assert second["results"][0]["changed"] is False
+    assert second["updated_count"] == 0
+
+
+def test_sync_finding_no_mail_is_not_news(sync_app, monkeypatch):
+    client, gmail_client = sync_app
+    _connect(gmail_client)
+    monkeypatch.setattr(gmail_client, "search_messages", lambda q, n: [])
+    _make_application(client, company="Acme", title="Engineer")
+
+    body = client.post("/gmail/sync-applications", json={}).json()
+    assert body["results"][0]["changed"] is False
+    assert body["updated_count"] == 0
+
+
 def test_sync_classifies_interview_with_evidence(sync_app, monkeypatch):
     client, gmail_client = sync_app
     _connect(gmail_client)

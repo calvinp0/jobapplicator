@@ -198,6 +198,7 @@ describe("ApplicationsPage Sync Gmail", () => {
           confidence: null,
           evidence: [],
           application_status_changed: false,
+          changed: false,
           gmail_query: "(\"Example Aero Labs\") newer_than:180d",
           skipped_reason: null,
         },
@@ -274,6 +275,7 @@ describe("ApplicationsPage Sync Gmail", () => {
             },
           ],
           application_status_changed: true,
+          changed: true,
           gmail_query: "...",
           skipped_reason: null,
         },
@@ -295,6 +297,35 @@ describe("ApplicationsPage Sync Gmail", () => {
     expect(screen.getByText(/No match 1/i)).toBeInTheDocument();
     expect(screen.getByText(/Needs review 1/i)).toBeInTheDocument();
     expect(screen.getByText(/not moving forward/i)).toBeInTheDocument();
+  });
+
+  it("lists only the news, and folds the rest away", async () => {
+    const row = (id: string, title: string, over = {}) => ({
+      application_id: id, job_title: title, company: "Example Corp",
+      previous_email_status: "confirmation_found", new_email_status: "confirmation_found",
+      previous_application_status: "submitted", new_application_status: "submitted",
+      matched_email_count: 1, classification: "submission_confirmation", confidence: 0.9,
+      evidence: [], application_status_changed: false, changed: false, gmail_query: null, skipped_reason: null, ...over,
+    });
+    const answer = (results: unknown[]) => ({
+      gmail_connected: true, checked_count: results.length, updated_count: 0, no_match_count: 0, needs_review_count: 0, results,
+    });
+    syncApplicationsGmailMock.mockResolvedValue(
+      answer([row("a", "Old One"), row("b", "New One", { changed: true }), row("c", "Unclear One", { new_email_status: "needs_review" })]),
+    );
+    renderPage();
+    const button = await screen.findByRole("button", { name: /sync gmail/i });
+    await userEvent.click(button);
+    const rest = (await screen.findByText("1 application with nothing new")).closest("details")!;
+    expect(rest).not.toHaveAttribute("open");
+    expect(rest).toHaveTextContent("Old One");
+    expect(rest).not.toHaveTextContent(/New One|Unclear One/);
+    expect(screen.getByText(/^New One/)).toBeInTheDocument();
+    expect(screen.getByText(/^Unclear One/)).toBeInTheDocument();
+
+    syncApplicationsGmailMock.mockResolvedValue(answer([row("a", "Old One")]));
+    await userEvent.click(button);
+    expect(await screen.findByText("Nothing new since the last sync.")).toBeInTheDocument();
   });
 
   it("shows a Gmail disconnected message when not connected", async () => {
@@ -360,6 +391,7 @@ describe("ApplicationsPage Sync Gmail", () => {
           confidence: 0.86,
           evidence: [],
           application_status_changed: true,
+          changed: true,
           gmail_query: "...",
           skipped_reason: null,
         },

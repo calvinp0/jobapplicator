@@ -3304,6 +3304,17 @@ fieldset.field legend {
   gap: 2px;
 }
 
+.applications-sync-rest {
+  margin: 0 0 var(--space-4);
+  font-size: 13px;
+  color: var(--graphite);
+}
+
+.applications-sync-rest summary {
+  cursor: pointer;
+  padding: var(--space-1) 0;
+}
+
 .applications-filters {
   display: flex;
   flex-wrap: wrap;
