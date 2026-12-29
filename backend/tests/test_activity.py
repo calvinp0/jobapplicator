@@ -277,3 +277,40 @@ def test_activity_flags_a_completed_run_whose_import_failed(client):
     assert "Import failed" in attention[0]["detail"]
     assert attention[0]["href"] == f"/jobs/{job_id}"
     assert not [i for i in body["items"] if i["group"] == "recent"]
+
+
+def test_activity_lists_found_jobs_as_one_row(client):
+    from app import db, models
+
+    with db.SessionLocal() as s:
+        for i in range(3):
+            s.add(models.JobCapture(
+                source_platform="greenhouse", capture_method="ats_board_poll",
+                title=f"Engineer {i}", company="Example Corp",
+                external_url=f"https://example.com/jobs/{i}",
+            ))
+        s.commit()
+    body = client.get("/activity").json()
+    assert [(i["title"], i["href"]) for i in body["items"]] == [("3 new jobs to review", "/discover")]
+    assert body["summary"] == {"running_count": 0, "attention_count": 1, "pending_capture_count": 3}
+
+
+def test_clearing_empties_the_feed_but_keeps_running_work_and_the_data(client):
+    from app import db
+
+    capture = {"capture_method": "browser_extension_current_page", "source_platform": "generic", "external_url": "https://example.com/one", "title": "One"}
+    first = client.post("/captures", json=capture).json()
+    with db.SessionLocal() as s:
+        job, resume = _seed_job_and_resume(s)
+        for status in ("running", "failed", "imported"):
+            _add_run(s, job, resume, status)
+        s.commit()
+    assert len(client.get("/activity").json()["items"]) == 4
+    cleared = client.post("/activity/clear")
+    assert cleared.status_code == 200
+    assert [i["group"] for i in cleared.json()["items"]] == ["running"]
+    assert client.get(f"/captures/{first['id']}").status_code == 200
+
+    second = client.post("/captures", json={**capture, "external_url": "https://example.com/two", "title": "Two"}).json()
+    ids = [i["id"] for i in client.get("/activity").json()["items"] if i["group"] == "attention"]
+    assert ids == [second["id"]]

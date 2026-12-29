@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { getActivity } from "../../api";
+import { clearActivity, getActivity } from "../../api";
+import type { CSSProperties } from "react";
 import type { ActivityResponse, ActivitySummary } from "../../api";
 import { usePollWhile } from "../jobs/usePollWhile";
 import { ActivityPopover } from "./ActivityPopover";
@@ -100,7 +101,28 @@ export function SidebarActivityCenter() {
   const tone = statusTone(summary);
   const label = summaryLabel(summary);
 
+  const [clearError, setClearError] = useState(false);
+  async function clear() {
+    setClearError(false);
+    try {
+      // A read already on its way would bring the old list back.
+      await pending.current;
+      setActivity(await clearActivity());
+    } catch {
+      setClearError(true);
+    }
+  }
+
+  const [place, setPlace] = useState<CSSProperties>();
   function toggle() {
+    const box = containerRef.current?.getBoundingClientRect();
+    if (box) {
+      setPlace({
+        "--activity-left": `${Math.round(box.left)}px`,
+        "--activity-bottom": `${Math.round(window.innerHeight - box.top + 8)}px`,
+      } as CSSProperties);
+    }
+    setClearError(false);
     setOpen((prev) => {
       const next = !prev;
       // Refetch on open so the popover reflects the latest state without
@@ -131,7 +153,13 @@ export function SidebarActivityCenter() {
         </span>
       </button>
       {open ? (
-        <ActivityPopover activity={activity} onNavigate={() => setOpen(false)} />
+        <ActivityPopover
+          activity={activity}
+          onNavigate={() => setOpen(false)}
+          onClear={() => void clear()}
+          clearError={clearError}
+          style={place}
+        />
       ) : null}
     </div>
   );

@@ -367,3 +367,42 @@ export function scopeText(scope: RunScope): string {
 export function isErrored(result: DiscoverySourceResult): boolean {
   return Boolean(result.error_kind || result.error);
 }
+
+export interface BoardProblem {
+  source: DiscoverySource;
+  /** The HTTP code the site answered with, when it answered at all. */
+  code: number | null;
+  hint: string;
+}
+
+function problemHint(code: number | null, provider: string): string {
+  if (code === 404 || code === 410) {
+    return "Nothing is at this address any more. Remove the board, or add the company's new one.";
+  }
+  if (code === 429) return "The site asked us to slow down. Try again tomorrow.";
+  if (code !== null && code >= 500) return "The site itself had a problem. Try again later.";
+  if (code !== null && provider !== "jsearch") {
+    return "The site refused what is saved for this board. Remove it, then add the company's careers page again.";
+  }
+  return "";
+}
+
+/**
+ * The switched-on boards whose last reading failed, and those the browser
+ * extension has yet to read: a search notes the second kind as an error too.
+ */
+export function boardProblems(sources: DiscoverySource[]): { failed: BoardProblem[]; waiting: DiscoverySource[] } {
+  const failed: BoardProblem[] = [];
+  const waiting: DiscoverySource[] = [];
+  for (const source of sources) {
+    if (!source.enabled || !source.last_error) continue;
+    if (source.browser && source.last_error.includes("turns programs away")) {
+      waiting.push(source);
+      continue;
+    }
+    const found = /HTTP (\d{3})/.exec(source.last_error);
+    const code = found ? Number(found[1]) : null;
+    failed.push({ source, code, hint: problemHint(code, source.provider) });
+  }
+  return { failed, waiting };
+}

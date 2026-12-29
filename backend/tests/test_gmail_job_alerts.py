@@ -1235,3 +1235,43 @@ def test_check_job_alerts_runs_without_the_router(alert_client, alerts):
 
 def _aware(value):
     return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
+
+
+# ---------------------------------------------------------------------------
+# The check that follows a search (``POST /discovery/run`` with ``alerts``)
+# ---------------------------------------------------------------------------
+
+
+def test_a_search_reads_the_alert_emails_when_asked(alert_client):
+    connect()
+    mailbox = install(alert_client, FakeMailbox())
+    mailbox.add("m1", html=simple_html((4000000001, "Platform Engineer", "Example Corp")))
+
+    plain = alert_client.post("/discovery/run").json()
+    assert plain["alerts"] is None and captures() == []
+
+    body = alert_client.post("/discovery/run", json={"alerts": True}).json()
+    assert body["status"] == "completed" and body["trigger"] == "manual"
+    assert body["alerts"]["error"] is None
+    assert body["alerts"]["run"]["totals"]["created"] == 1
+    assert len(captures()) == 1
+
+
+def test_a_search_still_answers_when_gmail_is_not_connected(alert_client):
+    install(alert_client, FakeMailbox())
+    response = alert_client.post("/discovery/run", json={"alerts": True})
+    assert response.status_code == 201
+    assert response.json()["alerts"]["run"] is None
+    assert response.json()["alerts"]["error"]["status"] == 409
+
+
+def test_a_search_still_answers_when_the_check_breaks(alert_client, monkeypatch):
+    connect()
+    install(alert_client, FakeMailbox())
+    monkeypatch.setattr(
+        _mod("app.gmail_job_alerts"), "check_job_alerts",
+        lambda *a, **k: (_ for _ in ()).throw(RuntimeError("broken")),
+    )
+    response = alert_client.post("/discovery/run", json={"alerts": True})
+    assert response.status_code == 201
+    assert response.json()["alerts"]["error"]["status"] == 500

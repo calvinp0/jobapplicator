@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { resetRunState } from "../components/discover/runStore";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
@@ -320,6 +321,7 @@ async function ready() {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  resetRunState();
   startPath = "/discover";
 });
 
@@ -2087,15 +2089,37 @@ describe("boards only the browser can read, and the cap", () => {
 
   it("reads the alert emails on every search, and says when Gmail needs connecting", async () => {
     const { backend, user } = setup({ sources: [greenhouse] });
-    backend.on("POST", /^\/discovery\/run$/, () => ({ status: 201, body: emptyRun({ source_results: [result()], totals: { fetched: 9, filtered_out: 2, duplicate: 0, created: 3, over_limit: 0, sources: 1, errors: 0 } }) }));
-    backend.on("POST", /^\/discovery\/alerts\/check$/, () => ({ status: 201, body: emptyRun({ trigger: "alert_check", totals: { fetched: 9, filtered_out: 0, duplicate: 0, created: 7, over_limit: 0, sources: 1, errors: 0 } }) }));
+    const read = emptyRun({ trigger: "alert_check", totals: { fetched: 9, filtered_out: 0, duplicate: 0, created: 7, over_limit: 0, sources: 1, errors: 0 } });
+    let alerts: unknown = { run: read, error: null };
+    backend.on("POST", /^\/discovery\/run$/, () => ({ status: 201, body: emptyRun({ source_results: [result()], totals: { fetched: 9, filtered_out: 2, duplicate: 0, created: 3, over_limit: 0, sources: 1, errors: 0 }, alerts }) }));
     await ready();
     const find = () => user.click(within(runRegion()).getByRole("button", { name: "Find new jobs" }));
     await find();
     expect(await within(runRegion()).findByText("Found 3 new jobs from 1 board. Your LinkedIn alert emails added 7 new jobs.")).toBeInTheDocument();
-    backend.on("POST", /^\/discovery\/alerts\/check$/, () => ({ status: 409, body: { detail: { message: "no" } } }));
+    alerts = { run: null, error: { status: 409, detail: { message: "no" } } };
     await find();
     expect(await within(runRegion()).findByText(/alert emails were not read: Gmail is not connected\. Connect it in Settings\./)).toBeInTheDocument();
+  });
+
+  it("names the boards with errors, their code and what to do", async () => {
+    const { user } = setup({
+      sources: [
+        greenhouse,
+        source({ id: "s-c", company_name: "Globex", last_error: "board not found (HTTP 404)" }),
+        source({ id: "s-p", company_name: "Paused Co", enabled: false, last_error: "board not found (HTTP 404)" }),
+        source({ id: "s-w", company_name: "Initech", provider: "workday", browser: true, last_error: "Workday turns programs away. The browser extension reads it." }),
+      ],
+    });
+    await ready();
+    const panel = within(screen.getByRole("region", { name: "Boards with errors" }));
+    expect(panel.getByRole("heading", { name: "1 board with errors" })).toBeInTheDocument();
+    expect(panel.getByText("HTTP 404")).toBeInTheDocument();
+    expect(panel.getByText("Globex")).toBeInTheDocument();
+    expect(panel.getByText(/Remove the board, or add/)).toBeInTheDocument();
+    expect(panel.queryByText("Paused Co")).toBeNull();
+    expect(panel.getByText(/Not read yet by the browser extension: Initech\./)).toBeInTheDocument();
+    await user.click(panel.getByRole("button", { name: "Pause or remove boards" }));
+    expect(screen.getByRole("tab", { name: /boards/i })).toHaveAttribute("aria-selected", "true");
   });
 
   it("does not count a resting search as something to read", async () => {
@@ -2113,7 +2137,7 @@ describe("boards only the browser can read, and the cap", () => {
     await user.click(bar.getByRole("button", { name: "Find new jobs" }));
     expect(await bar.findByText("Every board was read in the last day, so none was read again.")).toBeInTheDocument();
     await user.click(bar.getByRole("button", { name: "Read it again now" }));
-    await waitFor(() => expect(backend.callsTo("POST", /^\/discovery\/run$/).map((c) => c.body)).toEqual([undefined, { again: true }]));
+    await waitFor(() => expect(backend.callsTo("POST", /^\/discovery\/run$/).map((c) => c.body)).toEqual([{ again: false, alerts: true }, { again: true, alerts: true }]));
   });
 
   it("finds and adds the board of a company seen in alerts", async () => {

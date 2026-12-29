@@ -844,24 +844,32 @@ p {
 }
 
 .activity-popover {
-  position: absolute;
-  bottom: calc(100% + 8px);
-  left: 0;
-  width: 300px;
-  max-height: 380px;
+  /* Fixed, because the sidebar scrolls and would cut off what is wider than
+     itself. The place comes from the button that opened it. */
+  position: fixed;
+  bottom: var(--activity-bottom, 100px);
+  left: var(--activity-left, 12px);
+  width: min(400px, calc(100vw - 32px));
+  max-height: min(560px, calc(100vh - var(--activity-bottom, 100px) - 12px));
   overflow-y: auto;
   background: var(--sheet);
   border: 1px solid var(--rule);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-float);
-  padding: var(--space-3);
+  padding: 0 var(--space-4) var(--space-4);
   z-index: 30;
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--space-4);
 }
 
 .activity-popover-header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin-bottom: calc(-1 * var(--space-2));
+  padding: var(--space-3) 0 var(--space-2);
+  background: var(--sheet);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -877,7 +885,7 @@ p {
 
 .activity-popover-empty {
   margin: 0;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--graphite);
 }
 
@@ -889,7 +897,7 @@ p {
 
 .activity-group-label {
   margin: 0;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--graphite);
   font-weight: 500;
 }
@@ -906,8 +914,9 @@ p {
 .activity-item-link {
   display: flex;
   align-items: flex-start;
-  gap: var(--space-2);
-  padding: 8px;
+  gap: var(--space-3);
+  margin: 0 calc(-1 * var(--space-2));
+  padding: 10px var(--space-2);
   border-radius: 6px;
   text-decoration: none;
   color: var(--ink);
@@ -948,34 +957,32 @@ p {
 .activity-item-body {
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 3px;
   min-width: 0;
   flex: 1;
+  overflow-wrap: anywhere;
 }
 
 .activity-item-title {
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 500;
-  line-height: 1.25;
+  line-height: 1.3;
 }
 
 .activity-item-subtitle {
-  font-size: 11px;
+  font-size: 13px;
   color: var(--graphite);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  line-height: 1.35;
 }
 
 .activity-item-detail {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--warning-fg);
-  line-height: 1.25;
+  line-height: 1.35;
 }
 
 .activity-item-meta {
-  font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 12px;
   color: var(--graphite);
 }
 
@@ -7754,6 +7761,54 @@ h3 .status-badge {
   font-size: 13px;
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
+}
+
+/* ----- Boards with errors ----- */
+
+.board-problems {
+  margin: 0 0 var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-md);
+  background: var(--sheet);
+}
+
+.board-problems h3 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.board-problems ul {
+  list-style: none;
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-3);
+}
+
+.board-problems li {
+  display: grid;
+  grid-template-columns: 84px minmax(0, 1fr);
+  gap: var(--space-3);
+  align-items: start;
+  font-size: 13px;
+}
+
+.board-problems p {
+  margin: 2px 0 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.board-problems .status-badge {
+  justify-self: start;
+  margin: 0;
+}
+
+.board-problems > .link-button,
+.board-problems > p {
+  margin-top: var(--space-3);
+  font-size: 13px;
 }
 
 /* ----- Company and country filters (Jobs and Discover) ----- */

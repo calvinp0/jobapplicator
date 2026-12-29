@@ -3,13 +3,15 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 
-const { getActivityMock, listCapturesMock } = vi.hoisted(() => ({
+const { getActivityMock, clearActivityMock, listCapturesMock } = vi.hoisted(() => ({
   getActivityMock: vi.fn(),
+  clearActivityMock: vi.fn(),
   listCapturesMock: vi.fn(),
 }));
 
 vi.mock("../api", () => ({
   getActivity: getActivityMock,
+  clearActivity: clearActivityMock,
   listCaptures: listCapturesMock,
   listApplications: () => Promise.resolve([]),
   listJobs: () => Promise.resolve([]),
@@ -116,6 +118,26 @@ describe("SidebarActivityCenter", () => {
       within(dialog).getByRole("link", { name: /tailoring resume/i }),
     );
     expect(screen.getByTestId("location")).toHaveTextContent("/runs/run_1");
+  });
+
+  it("clears the list, and says so when that fails", async () => {
+    const user = userEvent.setup();
+    const failed = { id: "r", type: "tailoring_run", status: "failed", group: "attention", title: "Tailoring failed", href: "/runs/r" };
+    getActivityMock.mockResolvedValue(activity({ attention_count: 1 }, [failed]));
+    render(
+      <MemoryRouter>
+        <SidebarActivityCenter />
+      </MemoryRouter>,
+    );
+    await user.click(await screen.findByRole("button", { name: "Activity: 1 need attention" }));
+    clearActivityMock.mockRejectedValueOnce(new Error("down"));
+    await user.click(await screen.findByRole("button", { name: "Clear" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not clear the list");
+    clearActivityMock.mockResolvedValue(activity({}));
+    await user.click(screen.getByRole("button", { name: "Clear" }));
+    expect(await screen.findByText(/all caught up/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Clear" })).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("lists a job being scored and links to the job", async () => {

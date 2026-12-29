@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import re
 from datetime import datetime, timezone
 from typing import Optional
@@ -22,14 +23,18 @@ from ..discovery_settings import get_discovery_filters, set_discovery_filters
 from ..models import DiscoveryRun, DiscoverySource, Job, JobCapture
 from ..schemas import (
     ChatJobsRequest,
+    DiscoveryAlertsOutcome,
     DiscoveryFilters,
     DiscoveryImportRequest,
     DiscoveryRunRead,
     DiscoveryRunRequest,
+    DiscoveryRunStarted,
     DiscoverySourceCreate,
     DiscoverySourceRead,
     DiscoverySourceUpdate,
 )
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/discovery", tags=["discovery"])
 
@@ -577,18 +582,26 @@ def find_board(payload: FindBoard, fetch=Depends(get_board_fetcher)) -> list[dic
     return board_finder.find_boards(payload.company, get_discovery_filters(), fetch)
 
 
+def get_alert_mailbox():
+    """Dependency that supplies the alert mailbox; tests override it."""
+    from .. import gmail_job_alerts
+
+    return gmail_job_alerts.GmailAlertMailbox()
+
+
 @router.post(
     "/run",
-    response_model=DiscoveryRunRead,
+    response_model=DiscoveryRunStarted,
     status_code=status.HTTP_201_CREATED,
 )
 def start_run(
     payload: Optional[DiscoveryRunRequest] = Body(None),
     db: Session = Depends(get_db),
     fetch=Depends(get_board_fetcher),
-) -> DiscoveryRun:
+    mailbox=Depends(get_alert_mailbox),
+) -> DiscoveryRunStarted:
     try:
-        return run_discovery(
+        run = run_discovery(
             db,
             source_ids=payload.source_ids if payload is not None else None,
             trigger="manual",
@@ -605,6 +618,26 @@ def start_run(
         ) from exc
     except DiscoveryRunInProgress as exc:
         raise _run_in_progress(exc) from exc
+    answer = DiscoveryRunStarted.model_validate(run)
+    if payload is not None and payload.alerts and answer.status == "completed":
+        # Here and not from the page, so closing the page does not lose it.
+        answer.alerts = _alerts_after_run(db, mailbox)
+    return answer
+
+
+def _alerts_after_run(db: Session, mailbox) -> DiscoveryAlertsOutcome:
+    """The alert check after a run. Its failure never hides the run's result."""
+    try:
+        run = check_alerts(db, mailbox)
+        return DiscoveryAlertsOutcome(run=DiscoveryRunRead.model_validate(run))
+    except HTTPException as exc:
+        return DiscoveryAlertsOutcome(error={"status": exc.status_code, "detail": exc.detail})
+    except Exception:
+        db.rollback()
+        logger.exception("the alert check after a discovery run failed")
+        return DiscoveryAlertsOutcome(
+            error={"status": 500, "detail": {"message": "The emails could not be read."}}
+        )
 
 
 @router.post(
@@ -635,13 +668,6 @@ def chat_jobs(
         return file_chat_jobs(db, payload.jobs, fetch)
     except DiscoveryRunInProgress as exc:
         raise HTTPException(status_code=409, detail="A search is running. Try again when it finishes.") from exc
-
-
-def get_alert_mailbox():
-    """Dependency that supplies the alert mailbox; tests override it."""
-    from .. import gmail_job_alerts
-
-    return gmail_job_alerts.GmailAlertMailbox()
 
 
 @router.post(

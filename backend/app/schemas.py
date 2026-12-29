@@ -963,6 +963,22 @@ class DiscoveryRunRequest(BaseModel):
     source_ids: Optional[list[str]] = None
     # Read the boards read in the last day too.
     again: bool = False
+    # Read the job-alert emails afterwards, in the same request.
+    alerts: bool = False
+
+
+class DiscoveryAlertsOutcome(BaseModel):
+    """The alert check that followed a run: its own run, or why there is none.
+
+    ``error`` holds what ``POST /discovery/alerts/check`` would have answered.
+    """
+
+    run: Optional[DiscoveryRunRead] = None
+    error: Optional[dict] = None
+
+
+class DiscoveryRunStarted(DiscoveryRunRead):
+    alerts: Optional[DiscoveryAlertsOutcome] = None
 
 
 # ---- Discovery import ----

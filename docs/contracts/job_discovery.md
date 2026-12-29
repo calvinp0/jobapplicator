@@ -529,6 +529,11 @@ the source's `last_error`.
 
 ### Endpoints
 
+- `POST /discovery/run {"alerts": true}` (what **Find new jobs** sends) reads the
+  job-alert emails after a completed run, in the same request, so closing the
+  page does not lose them. The answer then has `alerts`: `run`, the check's own
+  run, or `error`, the `status` and `detail` that `POST /discovery/alerts/check`
+  would have given. A failed check never changes the run's own result.
 - `POST /discovery/run` takes an optional body `{ "source_ids": [...] }` and
   runs with `trigger = "manual"`. Without `source_ids` it polls every enabled
   source. With them it polls those sources, skipping any that are disabled;

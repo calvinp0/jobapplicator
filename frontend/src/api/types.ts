@@ -1327,6 +1327,11 @@ export interface DiscoveryRun {
   finished_at: string | null;
   source_results: DiscoverySourceResult[];
   totals: DiscoveryRunTotals;
+  /** Only on a run asked to read the alert emails too: that check, or why there was none. */
+  alerts?: {
+    run: DiscoveryRun | null;
+    error: { status: number; detail: unknown } | null;
+  } | null;
 }
 
 // GET /applications/insights (docs/contracts/application_status.md#insights).

@@ -234,6 +234,11 @@ export function getActivity(): Promise<ActivityResponse> {
   return apiRequest("/activity");
 }
 
+/** Empties the feed up to now; returns what is left. Deletes no run or job. */
+export function clearActivity(): Promise<ActivityResponse> {
+  return apiRequest("/activity/clear", { method: "POST" });
+}
+
 export function listCaptures(): Promise<JobCapture[]> {
   return apiRequest("/captures");
 }
@@ -308,11 +313,9 @@ export function saveDiscoveryFilters(
  * answers 201 with `status: "failed"`.
  */
 /** `again` also reads the boards read in the last day. */
-export function runDiscovery(sourceIds?: string[], again = false): Promise<DiscoveryRun> {
-  return apiRequest("/discovery/run", {
-    method: "POST",
-    body: sourceIds ? { source_ids: sourceIds } : again ? { again } : undefined,
-  });
+export function runDiscovery(again = false): Promise<DiscoveryRun> {
+  // The server reads the alert emails too, so closing the page loses neither.
+  return apiRequest("/discovery/run", { method: "POST", body: { again, alerts: true } });
 }
 
 /**

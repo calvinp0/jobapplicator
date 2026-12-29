@@ -1295,7 +1295,7 @@ def test_get_run_by_id_and_unknown_run_404(discovery_client, use_fetch):
     created = discovery_client.post("/discovery/run").json()
     r = discovery_client.get(f"/discovery/runs/{created['id']}")
     assert r.status_code == 200
-    assert r.json() == created
+    assert {**r.json(), "alerts": None} == created
     assert discovery_client.get("/discovery/runs/does-not-exist").status_code == 404
 
 

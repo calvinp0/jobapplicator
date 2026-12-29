@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends
@@ -7,8 +8,9 @@ from sqlalchemy.orm import Session
 
 from .. import job_fit
 from ..db import get_db
-from ..models import ClaudeRun, Job, JobCapture
+from ..models import AppSetting, ClaudeRun, Job, JobCapture
 from ..schemas import ActivityItemRead, ActivityRead, ActivitySummaryRead
+from .captures import _SOFTWARE_CAPTURE_METHODS
 
 router = APIRouter(prefix="/activity", tags=["activity"])
 
@@ -31,6 +33,23 @@ _MAX_RECENT_RUNS = 6
 _MAX_PENDING_CAPTURES = 20
 
 _DETAIL_MAX_LEN = 140
+
+CLEARED_KEY = "activity_cleared_at"
+
+
+def _utc(value: Optional[datetime]) -> Optional[datetime]:
+    if value is None or value.tzinfo is not None:
+        return value
+    return value.replace(tzinfo=timezone.utc)
+
+
+def _cleared_at(db: Session) -> Optional[datetime]:
+    """When the user last cleared the feed; None when never, or unreadable."""
+    row = db.get(AppSetting, CLEARED_KEY)
+    try:
+        return _utc(datetime.fromisoformat(row.value)) if row else None
+    except ValueError:
+        return None
 
 
 def _short_detail(message: Optional[str]) -> Optional[str]:
@@ -61,8 +80,16 @@ def get_activity(db: Session = Depends(get_db)) -> ActivityRead:
     Grouped into ``running`` (active runs and jobs being scored, each linking
     to its job), ``attention`` (failed runs, runs that finished but could not
     be imported, and pending captures), and ``recent`` (lately
-    completed/imported runs).
+    completed/imported runs). Postings that a search filed are one row, however
+    many wait. What is older than the last clear is left out, except work that
+    is still running.
     """
+    cleared = _cleared_at(db)
+
+    def is_cleared(at: Optional[datetime]) -> bool:
+        at = _utc(at)
+        return cleared is not None and at is not None and at <= cleared
+
     runs = list(db.query(ClaudeRun).order_by(ClaudeRun.created_at.desc()).all())
 
     job_ids = {run.job_id for run in runs}
@@ -96,6 +123,8 @@ def get_activity(db: Session = Depends(get_db)) -> ActivityRead:
                     href=f"/jobs/{run.job_id}",
                 )
             )
+        elif is_cleared(run.completed_at or started):
+            continue
         elif status == "completed" and run.error_message:
             # Finished, but the server could not import the draft.
             if failed_seen >= _MAX_ATTENTION_RUNS:
@@ -178,7 +207,23 @@ def get_activity(db: Session = Depends(get_db)) -> ActivityRead:
         .all()
     )
     pending_count = len(pending)
-    for capture in pending[:_MAX_PENDING_CAPTURES]:
+    waiting = [c for c in pending if c.dismissed_at is None and not is_cleared(c.created_at)]
+    found = [c for c in waiting if c.capture_method in _SOFTWARE_CAPTURE_METHODS]
+    if found:
+        attention_items.append(
+            ActivityItemRead(
+                id="discovered-jobs",
+                type="discovered_jobs",
+                status="attention",
+                group="attention",
+                title=f"{len(found)} new {'job' if len(found) == 1 else 'jobs'} to review",
+                subtitle="Found by your searches",
+                started_at=found[0].created_at,
+                href="/discover",
+            )
+        )
+    by_hand = [c for c in waiting if c.capture_method not in _SOFTWARE_CAPTURE_METHODS]
+    for capture in by_hand[:_MAX_PENDING_CAPTURES]:
         parts = [p for p in (capture.title, capture.company) if p]
         subtitle = " — ".join(parts) if parts else None
         attention_items.append(
@@ -204,3 +249,16 @@ def get_activity(db: Session = Depends(get_db)) -> ActivityRead:
     )
     items = running_items + attention_items + recent_items
     return ActivityRead(summary=summary, items=items)
+
+
+@router.post("/clear", response_model=ActivityRead)
+def clear_activity(db: Session = Depends(get_db)) -> ActivityRead:
+    """Empty the feed up to now. Only the feed: no run, draft or job is changed."""
+    now = datetime.now(timezone.utc).isoformat()
+    row = db.get(AppSetting, CLEARED_KEY)
+    if row is None:
+        db.add(AppSetting(key=CLEARED_KEY, value=now))
+    else:
+        row.value = now
+    db.commit()
+    return get_activity(db)

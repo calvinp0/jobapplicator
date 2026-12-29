@@ -25,7 +25,12 @@ export interface RunProgress {
 }
 
 export function isLive(run: DiscoveryRun, now = Date.now()): boolean {
-  return isBoardRun(run) && run.status === "running" && now - Date.parse(run.started_at) < LIVE_MS;
+  return isBoardRun(run) && run.status === "running" && isRecent(run, now);
+}
+
+/** Whether a run that says "running" can still be. */
+export function isRecent(run: DiscoveryRun, now = Date.now()): boolean {
+  return now - Date.parse(run.started_at) < LIVE_MS;
 }
 
 /** How far a stage is, from the newest runs; null while that is not known. */
@@ -74,7 +79,7 @@ export function useRunProgress(
     const timer = window.setInterval(() => {
       if (asking) return;
       asking = true;
-      listDiscoveryRuns(kind === "browser" ? total + 2 : 1)
+      listDiscoveryRuns(kind === "browser" ? total + 2 : 2)
         .then((runs) => {
           if (stopped) return;
           const next = progressFrom(runs, now, total);

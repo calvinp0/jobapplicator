@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { checkJobAlerts, runDiscovery } from "../../api";
+import { ApiError, checkJobAlerts, runDiscovery } from "../../api";
 import type { DiscoveryRun, DiscoverySource } from "../../api";
 import { extensionIsThere, scanWorkdayBoards } from "../../lib/extensionBridge";
 import type { WorkdayScanResult } from "../../lib/extensionBridge";
@@ -23,20 +23,21 @@ import {
   scopeText,
 } from "./discoverModel";
 import type { DiscoveryAction, DiscoveryActionError, RunScope } from "./discoverModel";
-import { isLive, useRunProgress } from "./runFollow";
-import type { RunProgress, RunStage } from "./runFollow";
+import { isLive, isRecent, useRunProgress } from "./runFollow";
+import type { RunProgress } from "./runFollow";
+import { resetRunState, runState, setRunState, useRunState } from "./runStore";
 
-/** Reads the LinkedIn alert emails too; says nothing when Gmail was never set up. */
-async function alertSentence(): Promise<string> {
-  try {
-    const run = await checkJobAlerts();
-    if (run.status === "failed") return "Your LinkedIn alert emails could not be read.";
-    return `Your LinkedIn alert emails added ${plural(run.totals.created, "new job")}.`;
-  } catch (err: unknown) {
-    const { text, settingsLink } = discoveryActionError(err, "alerts");
-    if (text === GMAIL_NOT_SET_UP) return "";
-    return `Your LinkedIn alert emails were not read: ${text}${settingsLink ? " Connect it in Settings." : ""}`;
+/** What the server found in the LinkedIn alert emails; nothing when Gmail was never set up. */
+function alertSentence(alerts: DiscoveryRun["alerts"]): string {
+  if (alerts?.run) {
+    if (alerts.run.status === "failed") return "Your LinkedIn alert emails could not be read.";
+    return `Your LinkedIn alert emails added ${plural(alerts.run.totals.created, "new job")}.`;
   }
+  if (!alerts?.error) return "";
+  const { status, detail } = alerts.error;
+  const { text, settingsLink } = discoveryActionError(new ApiError("", status, { detail }), "alerts");
+  if (text === GMAIL_NOT_SET_UP) return "";
+  return `Your LinkedIn alert emails were not read: ${text}${settingsLink ? " Connect it in Settings." : ""}`;
 }
 
 function workdaySentence(result: WorkdayScanResult): string {
@@ -76,10 +77,44 @@ export interface DiscoveryRunState {
   startAlerts: () => void;
 }
 
-/**
- * The state of the page's run, kept by the page so a run goes on, and its
- * result stays, while the user moves between tabs.
- */
+/** Runs one action to its end, whether or not the page is still there. */
+async function start(
+  action: DiscoveryAction,
+  waiting: string,
+  send: () => Promise<DiscoveryRun>,
+  summarize: (result: DiscoveryRun) => Promise<string>,
+  failedText: string,
+) {
+  setRunState({
+    busy: action,
+    own: true,
+    error: null,
+    run: null,
+    status: waiting,
+    stage: action === "boards" ? { kind: "server" } : null,
+  });
+  try {
+    // The server finishes the whole run before it answers.
+    const result = await send();
+    if (result.status === "failed") {
+      setRunState({
+        error: { text: failedText },
+        status: "",
+        run: result.source_results.length > 0 ? result : null,
+      });
+    } else {
+      setRunState({ run: result });
+      setRunState({ status: await summarize(result) });
+    }
+    setRunState({ finished: runState().finished + 1 });
+  } catch (err: unknown) {
+    setRunState({ error: discoveryActionError(err, action), status: "" });
+  } finally {
+    setRunState({ busy: null, own: false, again: false, stage: null, totals: null });
+  }
+}
+
+/** The page's view of the search, which goes on while another page is open. */
 export function useDiscoveryRun(
   sources: DiscoverySource[] | null,
   sourcesError: string | null,
@@ -89,23 +124,25 @@ export function useDiscoveryRun(
 ): DiscoveryRunState {
   // Only one action runs at a time: the server allows one run, and both
   // buttons wait for it.
-  const [busy, setBusy] = useState<DiscoveryAction | null>(null);
-  const [run, setRun] = useState<DiscoveryRun | null>(null);
-  const [error, setError] = useState<DiscoveryActionError | null>(null);
-  const [status, setStatus] = useState("");
-  const [stage, setStage] = useState<RunStage | null>(null);
-  const mounted = useRef(true);
+  const { busy, run, error, status, stage, totals, again, finished } = useRunState();
 
+  // A result is for whoever sees it: it stays until the page is left. One
+  // that is only followed is found again in the history.
+  useEffect(
+    () => () => {
+      if (!runState().own) resetRunState();
+    },
+    [],
+  );
+  const told = useRef(finished);
   useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
+    if (told.current === finished) return;
+    told.current = finished;
+    onCompleted();
+  }, [finished, onCompleted]);
 
   // A board read in full in the last day rests, and a search for longer, to
   // save its requests.
-  const [again, setAgain] = useState(false);
   const active = enabledSources(sources ?? []);
   const due = active.filter((s) => !s.resting || (again && s.provider !== "jsearch"));
   const fresh = active.filter((s) => s.resting && s.provider !== "jsearch").length;
@@ -132,85 +169,47 @@ export function useDiscoveryRun(
   useEffect(() => {
     if (!live) return;
     setFollowed(live);
-    setBusy("boards");
-    setStage({ kind: "server" });
-    setStatus("A search was already running.");
+    setRunState({ busy: "boards", stage: { kind: "server" }, status: "A search was already running." });
   }, [live]);
   const progress = useRunProgress(
     stage,
-    stage?.kind === "browser" ? workdayCount : enabledCount - workdayCount,
+    stage?.kind === "browser" ? (totals?.browser ?? workdayCount) : (totals?.server ?? enabledCount - workdayCount),
     (runs) => {
       const latest = runs[0];
-      if (!followed || !latest || (latest.id === followed && isLive(latest))) return;
+      if (!followed || !latest) return;
+      // The alert emails come after the boards, as a run of their own.
+      if (latest.status === "running" && isRecent(latest)) {
+        if (latest.id !== followed) setRunState({ status: "Reading your LinkedIn alert emails…" });
+        return;
+      }
       ended.current = followed;
       setFollowed(null);
-      setStage(null);
-      setBusy(null);
-      const over = latest.id === followed && latest.status === "completed" ? latest : null;
-      setRun(over);
-      setStatus(over ? boardRunSummary(over, null) : "The search has ended.");
+      const over = runs.find((r) => r.id === followed && r.status === "completed") ?? null;
+      setRunState({
+        busy: null,
+        stage: null,
+        run: over,
+        status: over ? boardRunSummary(over, null) : "The search has ended.",
+      });
       onCompleted();
     },
   );
   const canRun = unavailableReason === null && busy === null;
   const canCheckAlerts = busy === null;
 
-  const start = useCallback(
-    async (
-      action: DiscoveryAction,
-      waiting: string,
-      send: () => Promise<DiscoveryRun>,
-      summarize: (result: DiscoveryRun) => Promise<string>,
-      failedText: string,
-    ) => {
-      setBusy(action);
-      setError(null);
-      setRun(null);
-      setStatus(waiting);
-      setStage(action === "boards" ? { kind: "server" } : null);
-      try {
-        // The server finishes the whole run before it answers. Leaving the
-        // page does not stop it; the postings are in the inbox on the next visit.
-        const result = await send();
-        if (!mounted.current) return;
-        if (result.status === "failed") {
-          setError({ text: failedText });
-          setStatus("");
-          if (result.source_results.length > 0) setRun(result);
-        } else {
-          setRun(result);
-          setStatus(await summarize(result));
-        }
-        if (mounted.current) onCompleted();
-      } catch (err: unknown) {
-        if (!mounted.current) return;
-        setError(discoveryActionError(err, action));
-        setStatus("");
-      } finally {
-        if (mounted.current) {
-          setBusy(null);
-          setAgain(false);
-          setStage(null);
-        }
-      }
-    },
-    [onCompleted],
-  );
-
   const startBoards = (readAgain = false) => {
     if (!canRun) return;
     const reads = readAgain ? active.filter((s) => !s.resting || s.provider !== "jsearch") : due;
     const workday = reads.filter(readByBrowser).length;
-    setAgain(readAgain);
+    setRunState({ again: readAgain, totals: { server: reads.length - workday, browser: workday } });
     void start(
       "boards",
       reads.length > workday
         ? `Checking ${scopeText({ ...runScope(reads), workday: 0 })}. This can take a few minutes.`
         : "Checking…",
-      () => (readAgain ? runDiscovery(undefined, true) : runDiscovery()),
+      () => runDiscovery(readAgain),
       async (result) => {
-        if (mounted.current) setStatus(`${boardRunSummary(result, null)} Reading your LinkedIn alert emails…`);
-        const alerts = await alertSentence();
+        const alerts = alertSentence(result.alerts);
         const summary = (extension: string) =>
           boardRunSummary(result, [alerts, extension].filter(Boolean).join(" ") || null);
         if (workday === 0) return summary("");
@@ -221,12 +220,10 @@ export function useDiscoveryRun(
             `${plural(workday, "board was", "boards were")} not read: Workday and Microsoft answer only your browser. Install or reload the browser extension, and this button reads them too.`,
           );
         }
-        if (mounted.current) {
-          setStatus(
-            `${summary("")} Now reading ${plural(workday, "board")} through the browser extension. This takes a few minutes.`,
-          );
-          setStage({ kind: "browser", after: result.id });
-        }
+        setRunState({
+          status: `${summary("")} Now reading ${plural(workday, "board")} through the browser extension. This takes a few minutes; keep this tab open.`,
+          stage: { kind: "browser", after: result.alerts?.run?.id ?? result.id },
+        });
         try {
           return summary(workdaySentence(await scanWorkdayBoards()));
         } catch (err: unknown) {

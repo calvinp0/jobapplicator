@@ -9,6 +9,7 @@ vi.mock("../lib/extensionBridge", () => bridge);
 
 import type { DiscoveryRun, DiscoverySource } from "../api";
 import { RunBar, useDiscoveryRun } from "../components/discover";
+import { resetRunState } from "../components/discover/runStore";
 import { progressFrom } from "../components/discover/runFollow";
 
 const result = (company_name: string, over = {}) => ({
@@ -31,6 +32,7 @@ const tick = () => act(async () => { await vi.advanceTimersByTimeAsync(1600); })
 
 beforeEach(() => {
   vi.resetAllMocks();
+  resetRunState();
   vi.useFakeTimers();
   bridge.extensionIsThere.mockResolvedValue(true);
 });
@@ -71,6 +73,27 @@ describe("the bar", () => {
     await act(async () => scanned({ total: 1, listed: 1, created: 0, stopped: [], unfinished: ["Initech"], errors: [] }));
     expect(screen.getByText(/Too many results to read them all at Initech/)).toBeInTheDocument();
     expect(screen.queryByRole("progressbar")).toBeNull();
+    expect(screen.getByRole("button", { name: "Find new jobs" })).toBeInTheDocument();
+  });
+
+  it("goes on, and shows its result, when another page is opened meanwhile", async () => {
+    let finish!: (r: DiscoveryRun) => void;
+    let scanned!: (r: unknown) => void;
+    api.runDiscovery.mockReturnValue(new Promise((r) => (finish = r)));
+    api.listDiscoveryRuns.mockResolvedValue([]);
+    bridge.scanWorkdayBoards.mockReturnValue(new Promise((r) => (scanned = r)));
+    const first = show();
+    fireEvent.click(screen.getByRole("button", { name: "Find new jobs" }));
+    first.unmount();
+    await act(async () => finish(run("main", "completed", [result("Acme")])));
+    expect(bridge.scanWorkdayBoards).toHaveBeenCalledTimes(1);
+
+    const second = show();
+    expect(screen.getByRole("button", { name: "Finding new jobs…" })).toBeInTheDocument();
+    second.unmount();
+    await act(async () => scanned({ total: 1, listed: 1, created: 4, stopped: [], errors: [] }));
+    show();
+    expect(screen.getByText(/found 4 new jobs/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Find new jobs" })).toBeInTheDocument();
   });
 

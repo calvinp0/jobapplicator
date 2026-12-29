@@ -9,6 +9,7 @@ import {
   InboxSection,
   RecentRuns,
   RunBar,
+  BoardProblems,
   RunResults,
   useDiscoveryRun,
   WatchlistSection,
@@ -139,6 +140,7 @@ export function DiscoverPage() {
         description="Watch company job boards and review what they post. Nothing is applied to automatically."
       />
       <RunBar state={runState} onShowResults={() => setTab("history")} />
+      <BoardProblems sources={sources} busy={runState.busy !== null} onShowBoards={() => setTab("boards")} />
       <Tabs label="Discover" idPrefix="discover" tabs={tabs} active={tab} onChange={setTab}>
         {tab === "review" ? (
           <>
