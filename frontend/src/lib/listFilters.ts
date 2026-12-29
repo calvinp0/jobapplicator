@@ -2,6 +2,7 @@ import { useCallback, useMemo } from "react";
 import { useSearchParams } from "react-router-dom";
 import { countriesOf } from "./countries";
 import { kmBetween, useHomeTown } from "./distance";
+import { levelOf, workTypesOf } from "./workTypes";
 
 export type ListSort = "newest" | "fit" | "fit-asc" | "near";
 
@@ -32,11 +33,13 @@ export function sortByScore<T>(
 }
 
 interface Placed {
+  title?: string | null;
   company?: string | null;
   location?: string | null;
 }
 
-export type FilterKey = "company" | "country";
+export type FilterKey = "type" | "level" | "company" | "country";
+const KEYS: FilterKey[] = ["type", "level", "company", "country"];
 
 export interface FilterOption {
   /** What the address holds: a company is compared without its capitals. */
@@ -49,14 +52,33 @@ const NO_COMPANY = "Company not given";
 const companyOf = (row: Placed) => row.company?.trim() || NO_COMPANY;
 const valueOf = (label: string) => label.toLowerCase();
 
-const valuesOf = (row: Placed, key: FilterKey) =>
-  (key === "company" ? [companyOf(row)] : countriesOf(row.location)).map(valueOf);
+// From a job's title, or its place, to what it is filed under. The same few
+// texts come back at every keystroke, so each is worked out once.
+function remembered(work: (text: string) => string[]) {
+  const known = new Map<string, string[]>();
+  return (text: string | null | undefined): string[] => {
+    const key = text ?? "";
+    let labels = known.get(key);
+    if (!labels) known.set(key, (labels = work(key)));
+    return labels;
+  };
+}
+const typesOf = remembered(workTypesOf);
+const levelsOf = remembered((title) => [levelOf(title)]);
+const placesOf = remembered(countriesOf);
 
-/** The choices for one filter, counted among the rows the other one keeps. */
+const LABELS: Record<FilterKey, (row: Placed) => string[]> = {
+  type: (row) => typesOf(row.title),
+  level: (row) => levelsOf(row.title),
+  company: (row) => [companyOf(row)],
+  country: (row) => placesOf(row.location),
+};
+
+/** The choices for one filter, counted among the rows the others keep. */
 function optionsFor(rows: Placed[], key: FilterKey, chosen: string[]): FilterOption[] {
   const found = new Map<string, FilterOption>();
   for (const row of rows) {
-    for (const label of key === "company" ? [companyOf(row)] : countriesOf(row.location)) {
+    for (const label of LABELS[key](row)) {
       const value = valueOf(label);
       const option = found.get(value) ?? { value, label, count: 0 };
       option.count += 1;
@@ -66,7 +88,7 @@ function optionsFor(rows: Placed[], key: FilterKey, chosen: string[]): FilterOpt
   // A choice with no rows left stays, so that it can be taken off.
   for (const value of chosen) if (!found.has(value)) found.set(value, { value, label: value, count: 0 });
   return [...found.values()].sort((a, b) =>
-    key === "country" ? b.count - a.count || a.label.localeCompare(b.label) : a.label.localeCompare(b.label),
+    key === "company" ? a.label.localeCompare(b.label) : b.count - a.count || a.label.localeCompare(b.label),
   );
 }
 
@@ -88,9 +110,9 @@ export interface ListFilters {
 }
 
 /**
- * Order, companies, countries and distance for a list of postings, kept in the address
- * so that Back and a reload keep them. Several companies widen the list, and
- * a country narrows it.
+ * Order and filters for a list of postings, kept in the address so that Back
+ * and a reload keep them. Several choices in one filter widen the list, and
+ * each further filter narrows it.
  */
 export function useListFilters(rows: Placed[]): ListFilters {
   const [params, setParams] = useSearchParams();
@@ -98,12 +120,11 @@ export function useListFilters(rows: Placed[]): ListFilters {
   const home = useHomeTown();
   const sort: ListSort = asked === "fit" || asked === "fit-asc" || (asked === "near" && home) ? asked : "newest";
   const maxKm = (home && Number(params.get("km"))) || null;
-  const companies = JSON.stringify(params.getAll("company"));
-  const countries = JSON.stringify(params.getAll("country"));
-  const chosen = useMemo(
-    () => ({ company: JSON.parse(companies) as string[], country: JSON.parse(countries) as string[] }),
-    [companies, countries],
-  );
+  const picked = JSON.stringify(KEYS.map((key) => params.getAll(key)));
+  const chosen = useMemo(() => {
+    const lists = JSON.parse(picked) as string[][];
+    return Object.fromEntries(KEYS.map((key, i) => [key, lists[i]])) as Record<FilterKey, string[]>;
+  }, [picked]);
 
   const change = useCallback(
     (edit: (out: URLSearchParams) => void) =>
@@ -120,7 +141,7 @@ export function useListFilters(rows: Placed[]): ListFilters {
 
   const passes = useCallback(
     (row: Placed, key: FilterKey) =>
-      chosen[key].length === 0 || valuesOf(row, key).some((value) => chosen[key].includes(value)),
+      chosen[key].length === 0 || LABELS[key](row).some((label) => chosen[key].includes(valueOf(label))),
     [chosen],
   );
   const near = useCallback(
@@ -128,16 +149,19 @@ export function useListFilters(rows: Placed[]): ListFilters {
     [home, maxKm],
   );
   const keep = useCallback(
-    (row: Placed) => passes(row, "company") && passes(row, "country") && near(row),
+    (row: Placed) => KEYS.every((key) => passes(row, key)) && near(row),
     [passes, near],
   );
 
   const options = useMemo(() => {
     const within = rows.filter(near);
-    return {
-      company: optionsFor(within.filter((row) => passes(row, "country")), "company", chosen.company),
-      country: optionsFor(within.filter((row) => passes(row, "company")), "country", chosen.country),
-    };
+    return Object.fromEntries(
+      KEYS.map((key) => {
+        const others = KEYS.filter((other) => other !== key);
+        const left = within.filter((row) => others.every((other) => passes(row, other)));
+        return [key, optionsFor(left, key, chosen[key])];
+      }),
+    ) as Record<FilterKey, FilterOption[]>;
   }, [rows, near, passes, chosen]);
 
   return {
@@ -148,7 +172,7 @@ export function useListFilters(rows: Placed[]): ListFilters {
     setMaxKm: (next) => change((out) => (next ? out.set("km", String(next)) : out.delete("km"))),
     chosen,
     options,
-    active: chosen.company.length + chosen.country.length > 0 || maxKm !== null,
+    active: KEYS.some((key) => chosen[key].length > 0) || maxKm !== null,
     keep,
     add: (key, value) => change((out) => (out.getAll(key).includes(value) ? undefined : out.append(key, value))),
     remove: (key, value) => 
@@ -159,8 +183,7 @@ export function useListFilters(rows: Placed[]): ListFilters {
       }),
     clear: () =>
       change((out) => {
-        out.delete("company");
-        out.delete("country");
+        for (const key of KEYS) out.delete(key);
         out.delete("km");
       }),
   };

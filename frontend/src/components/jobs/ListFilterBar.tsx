@@ -3,11 +3,13 @@ import { Button } from "../ui";
 import { HomeTown } from "./HomeTown";
 
 const FILTERS: { key: FilterKey; label: string; none: string; more: string }[] = [
+  { key: "type", label: "Work", none: "All kinds of work", more: "Add a kind…" },
+  { key: "level", label: "Level", none: "All levels", more: "Add a level…" },
   { key: "company", label: "Company", none: "All companies", more: "Add a company…" },
   { key: "country", label: "Country", none: "All countries", more: "Add a country…" },
 ];
 
-/** Company, country and distance pickers; what is chosen shows as buttons that remove it. */
+/** Work, level, company, country and distance pickers; what is chosen shows as buttons that remove it. */
 export function ListFilterBar({ filters, shown, total }: { filters: ListFilters; shown: number; total: number }) {
   return (
     <div className="list-filters" role="group" aria-label="Filter the list">
