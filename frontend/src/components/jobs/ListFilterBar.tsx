@@ -1,12 +1,13 @@
 import type { FilterKey, ListFilters } from "../../lib/listFilters";
 import { Button } from "../ui";
+import { HomeTown } from "./HomeTown";
 
 const FILTERS: { key: FilterKey; label: string; none: string; more: string }[] = [
   { key: "company", label: "Company", none: "All companies", more: "Add a company…" },
   { key: "country", label: "Country", none: "All countries", more: "Add a country…" },
 ];
 
-/** Company and country pickers; what is chosen shows as buttons that remove it. */
+/** Company, country and distance pickers; what is chosen shows as buttons that remove it. */
 export function ListFilterBar({ filters, shown, total }: { filters: ListFilters; shown: number; total: number }) {
   return (
     <div className="list-filters" role="group" aria-label="Filter the list">
@@ -28,6 +29,7 @@ export function ListFilterBar({ filters, shown, total }: { filters: ListFilters;
           </label>
         );
       })}
+      <HomeTown filters={filters} />
       {filters.active ? (
         <div className="list-filter-chosen">
           {FILTERS.flatMap(({ key }) =>

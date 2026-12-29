@@ -8,6 +8,7 @@ import type { FitBatchStatus } from "../../api/companyRoles";
 import { getInboxShortlist, scoreInboxNext } from "../../api/inboxShortlist";
 import type { InboxShortlist as Shortlist } from "../../api/inboxShortlist";
 import { extractApiDetail } from "../../lib/api-errors";
+import { distanceNote, useHomeTown } from "../../lib/distance";
 import { Button } from "../ui";
 import { DiscoverSection } from "./DiscoverSection";
 import { PostingFit } from "./PostingFit";
@@ -44,6 +45,7 @@ interface InboxShortlistProps {
  * plain mismatches, and each press scores the next likeliest ones.
  */
 export function InboxShortlist({ waiting, setCaptures, only, onLoaded, compact = false }: InboxShortlistProps) {
+  const home = useHomeTown();
   const [list, setList] = useState<Shortlist | null>(null);
   const [batch, setBatch] = useState<FitBatchStatus | null>(null);
   const [asking, setAsking] = useState(false);
@@ -276,6 +278,7 @@ export function InboxShortlist({ waiting, setCaptures, only, onLoaded, compact =
                     {[VERDICT_WORDS[fit.verdict] ?? fit.verdict, posting.company, posting.location]
                       .filter(Boolean)
                       .join(" · ")}
+                    {distanceNote(home, posting.location)}
                   </p>
                   <PostingFit fit={fit} />
                 </div>

@@ -17,7 +17,7 @@ import {
 import { FilterChips, PageHeader, Tabs, Toolbar, ToolbarGroup } from "../components/ui";
 import type { InboxShortlist as Shortlist } from "../api/inboxShortlist";
 import { ListFilterBar } from "../components/jobs/ListFilterBar";
-import { LIST_SORTS, useListFilters } from "../lib/listFilters";
+import { useListFilters } from "../lib/listFilters";
 import { InboxShortlist } from "../components/discover/InboxShortlist";
 import { UnwatchedCompanies } from "../components/discover/UnwatchedCompanies";
 import { ReferralsSection } from "../components/discover/ReferralsSection";
@@ -123,7 +123,7 @@ export function DiscoverPage() {
     [filtering, shown],
   );
   const [shortlist, setShortlist] = useState<Shortlist | null>(null);
-  const byFit = filters.sort !== "newest";
+  const byFit = filters.sort === "fit" || filters.sort === "fit-asc";
   const tabs: TabItem<DiscoverTab>[] = [
     { key: "review", label: "To review", count: toReview },
     { key: "boards", label: "Boards", count: sources ? sources.length : null },
@@ -151,7 +151,7 @@ export function DiscoverPage() {
                     <span className="jobs-sort-label">Sort by</span>
                     <FilterChips
                       value={filters.sort}
-                      options={LIST_SORTS}
+                      options={filters.sorts}
                       onChange={filters.setSort}
                       ariaLabel="Sort postings by"
                     />

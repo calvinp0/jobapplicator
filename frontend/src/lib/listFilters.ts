@@ -1,16 +1,21 @@
 import { useCallback, useMemo } from "react";
 import { useSearchParams } from "react-router-dom";
 import { countriesOf } from "./countries";
+import { kmBetween, useHomeTown } from "./distance";
 
-export type ListSort = "newest" | "fit" | "fit-asc";
+export type ListSort = "newest" | "fit" | "fit-asc" | "near";
 
-export const LIST_SORTS: { id: ListSort; label: string }[] = [
+const LIST_SORTS: { id: ListSort; label: string }[] = [
   { id: "newest", label: "Newest" },
   { id: "fit", label: "Best fit" },
   { id: "fit-asc", label: "Lowest fit" },
 ];
+const WITH_NEAREST: typeof LIST_SORTS = [...LIST_SORTS, { id: "near", label: "Nearest" }];
 
-/** Rows by score; the ones without a score come last either way. */
+/**
+ * Rows by score, or by km for "near"; the ones without either come last
+ * whichever way the list runs.
+ */
 export function sortByScore<T>(
   rows: T[],
   scoreOf: (row: T) => number | null | undefined,
@@ -68,6 +73,11 @@ function optionsFor(rows: Placed[], key: FilterKey, chosen: string[]): FilterOpt
 export interface ListFilters {
   sort: ListSort;
   setSort: (next: ListSort) => void;
+  /** "Nearest" is offered once the user has given their town. */
+  sorts: typeof LIST_SORTS;
+  /** Only postings this near; null for any distance. */
+  maxKm: number | null;
+  setMaxKm: (next: number | null) => void;
   chosen: Record<FilterKey, string[]>;
   options: Record<FilterKey, FilterOption[]>;
   active: boolean;
@@ -78,14 +88,16 @@ export interface ListFilters {
 }
 
 /**
- * Order, companies and countries for a list of postings, kept in the address
+ * Order, companies, countries and distance for a list of postings, kept in the address
  * so that Back and a reload keep them. Several companies widen the list, and
  * a country narrows it.
  */
 export function useListFilters(rows: Placed[]): ListFilters {
   const [params, setParams] = useSearchParams();
   const asked = params.get("sort");
-  const sort: ListSort = asked === "fit" || asked === "fit-asc" ? asked : "newest";
+  const home = useHomeTown();
+  const sort: ListSort = asked === "fit" || asked === "fit-asc" || (asked === "near" && home) ? asked : "newest";
+  const maxKm = (home && Number(params.get("km"))) || null;
   const companies = JSON.stringify(params.getAll("company"));
   const countries = JSON.stringify(params.getAll("country"));
   const chosen = useMemo(
@@ -111,22 +123,32 @@ export function useListFilters(rows: Placed[]): ListFilters {
       chosen[key].length === 0 || valuesOf(row, key).some((value) => chosen[key].includes(value)),
     [chosen],
   );
-  const keep = useCallback((row: Placed) => passes(row, "company") && passes(row, "country"), [passes]);
-
-  const options = useMemo(
-    () => ({
-      company: optionsFor(rows.filter((row) => passes(row, "country")), "company", chosen.company),
-      country: optionsFor(rows.filter((row) => passes(row, "company")), "country", chosen.country),
-    }),
-    [rows, passes, chosen],
+  const near = useCallback(
+    (row: Placed) => maxKm === null || (kmBetween(home, row.location) ?? Infinity) <= maxKm,
+    [home, maxKm],
   );
+  const keep = useCallback(
+    (row: Placed) => passes(row, "company") && passes(row, "country") && near(row),
+    [passes, near],
+  );
+
+  const options = useMemo(() => {
+    const within = rows.filter(near);
+    return {
+      company: optionsFor(within.filter((row) => passes(row, "country")), "company", chosen.company),
+      country: optionsFor(within.filter((row) => passes(row, "company")), "country", chosen.country),
+    };
+  }, [rows, near, passes, chosen]);
 
   return {
     sort,
     setSort: (next) => change((out) => (next === "newest" ? out.delete("sort") : out.set("sort", next))),
+    sorts: home ? WITH_NEAREST : LIST_SORTS,
+    maxKm,
+    setMaxKm: (next) => change((out) => (next ? out.set("km", String(next)) : out.delete("km"))),
     chosen,
     options,
-    active: chosen.company.length + chosen.country.length > 0,
+    active: chosen.company.length + chosen.country.length > 0 || maxKm !== null,
     keep,
     add: (key, value) => change((out) => (out.getAll(key).includes(value) ? undefined : out.append(key, value))),
     remove: (key, value) => 
@@ -139,6 +161,7 @@ export function useListFilters(rows: Placed[]): ListFilters {
       change((out) => {
         out.delete("company");
         out.delete("country");
+        out.delete("km");
       }),
   };
 }

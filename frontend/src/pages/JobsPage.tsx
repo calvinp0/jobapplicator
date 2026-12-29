@@ -29,7 +29,8 @@ import {
 } from "../components/ui";
 import { extractApiDetail } from "../lib/api-errors";
 import { checkWorkdayPostings, extensionIsThere } from "../lib/extensionBridge";
-import { LIST_SORTS, sortByScore, useListFilters } from "../lib/listFilters";
+import { distanceNote, kmBetween, useHomeTown } from "../lib/distance";
+import { sortByScore, useListFilters } from "../lib/listFilters";
 import type { ListSort } from "../lib/listFilters";
 import { usePhone } from "../lib/phone";
 import { summarizePostingCheck, workdayToAsk } from "../lib/postingCheck";
@@ -38,11 +39,13 @@ const SORTED: Record<ListSort, string> = {
   newest: "Sorted by newest.",
   fit: "Sorted by best fit.",
   "fit-asc": "Sorted by lowest fit.",
+  near: "Sorted by nearest.",
 };
 
 /** The server sorts best first; lowest first turns the scored ones around. */
 async function loadJobs(sort: ListSort): Promise<Job[]> {
-  if (sort === "newest") return listJobs();
+  // Nearest is worked out on the page, where the user's town is known.
+  if (sort === "newest" || sort === "near") return listJobs();
   const rows = await listJobs({ sort: "fit" });
   if (sort === "fit") return rows;
   return sortByScore(
@@ -77,6 +80,7 @@ export function JobsPage() {
   );
   const filters = useListFilters(currentJobs);
   const { sort } = filters;
+  const home = useHomeTown();
   // The order the rows on screen were loaded with. It trails `sort` while a
   // reload is pending or after one failed.
   const [loadedSort, setLoadedSort] = useState<ListSort>(sort);
@@ -260,7 +264,8 @@ export function JobsPage() {
   }
 
   const doneCount = jobs.filter(jobIsDone).length;
-  const visibleJobs = currentJobs.filter(filters.keep);
+  const kept = currentJobs.filter(filters.keep);
+  const visibleJobs = sort === "near" ? sortByScore(kept, (job) => kmBetween(home, job.location), sort) : kept;
   const scoring = scoringId !== null;
   const reloading = loadedSort !== sort && !error;
 
@@ -318,7 +323,7 @@ export function JobsPage() {
               <span className="jobs-sort-label">Sort by</span>
               <FilterChips
                 value={sort}
-                options={LIST_SORTS}
+                options={filters.sorts}
                 onChange={filters.setSort}
                 ariaLabel="Sort jobs by"
               />
@@ -357,7 +362,7 @@ export function JobsPage() {
                   <th
                     scope="col"
                     aria-sort={
-                      loadedSort === "newest"
+                      loadedSort === "newest" || loadedSort === "near"
                         ? undefined
                         : loadedSort === "fit"
                           ? "descending"
@@ -391,7 +396,7 @@ export function JobsPage() {
                           </span>
                         ) : null}
                       </th>
-                      <td>{job.location ?? "—"}</td>
+                      <td>{`${job.location ?? "—"}${distanceNote(home, job.location)}`}</td>
                       <td>
                         <FitBadge job={job} />
                         {job.fit_scoring_error && !busy ? (

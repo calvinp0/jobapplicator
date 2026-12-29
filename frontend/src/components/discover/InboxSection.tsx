@@ -6,6 +6,7 @@ import type { JobCapture } from "../../api";
 import { extractApiDetail } from "../../lib/api-errors";
 import { parseTimestamp } from "../../lib/workflow";
 import type { InboxShortlist } from "../../api/inboxShortlist";
+import { distanceNote, kmBetween, useHomeTown } from "../../lib/distance";
 import { sortByScore } from "../../lib/listFilters";
 import type { ListSort } from "../../lib/listFilters";
 import { verdictLabel } from "../jobs/fitModel";
@@ -57,6 +58,7 @@ export function InboxSection({
   showFit = false,
   keep,
 }: InboxSectionProps) {
+  const home = useHomeTown();
   const scores = shortlist?.scores ?? NO_SCORES;
   const details = useMemo(
     () => new Map((showFit ? (shortlist?.best ?? []) : []).map((p) => [p.id, p.fit])),
@@ -66,10 +68,10 @@ export function InboxSection({
     () =>
       sortByScore(
         (captures ? discoveredInbox(captures) : []).filter((c) => !keep || keep(c)),
-        (c) => scores[c.id]?.score,
+        (c) => (sort === "near" ? kmBetween(home, c.location) : scores[c.id]?.score),
         sort,
       ),
-    [captures, keep, scores, sort],
+    [captures, home, keep, scores, sort],
   );
   const gone = useMemo(
     () => (captures ?? []).filter((c) => c.gone_at && !c.user_confirmed && !c.dismissed_at),
@@ -275,6 +277,7 @@ export function InboxSection({
                     {fit ? `${verdictLabel(fit.verdict)} · ` : ""}
                     {capture.company?.trim() || "Company not given"} ·{" "}
                     {capture.location?.trim() || "Location not given"}
+                    {distanceNote(home, capture.location)}
                   </p>
                   <p className="discover-row-meta">
                     <span className="visually-hidden">Source: </span>

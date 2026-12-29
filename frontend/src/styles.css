@@ -7844,8 +7844,9 @@ h3 .status-badge {
   font-size: 13px;
 }
 
-.list-filter select {
-  width: 200px;
+.list-filter select,
+.list-filter input {
+  width: 160px;
   max-width: 100%;
 }
 
