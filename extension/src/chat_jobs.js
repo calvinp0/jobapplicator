@@ -57,16 +57,35 @@ export function messageText(root) {
 const cleanTitle = (line) => {
   const title = line
     .replace(/^[^\p{L}\p{N}]+/u, "")
+    // The time WhatsApp prints beside a message is not part of it.
+    .replace(/(^|\s)\d{1,2}:\d{2}(\s*[ap]m)?$/i, "")
     .replace(/[\s:|*_~\-–—>👇]+$/u, "")
     .replace(/\s+/g, " ")
     .trim();
-  return title.length > 200 || PHONE.test(title) ? "" : title;
+  // Nor is the site's name, which a link's preview shows on a line of its own.
+  const site = /^[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(title);
+  return title.length > 200 || site || PHONE.test(title) ? "" : title;
 };
+
+const slug = (text) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "");
+
+/** The line the address spells out: ".../senior-ai-researcher/2B" names its job. */
+function titleNamed(lines, url) {
+  let path = parse(url)?.pathname || "";
+  try {
+    path = decodeURI(path);
+  } catch {
+    // Badly escaped: compared as it is.
+  }
+  path = slug(path);
+  return lines.map(cleanTitle).find((line) => /\s/.test(line) && `-${path}-`.includes(`-${slug(line)}-`)) || "";
+}
 
 /** The company of those the message names whose name is in the address. */
 function companyNamed(lines, url) {
   const address = url.toLowerCase().replace(/[^a-z0-9/.]/g, "");
-  const names = lines.flatMap((line) => line.match(/[A-Za-z][A-Za-z0-9&.']*(?: [A-Z][A-Za-z0-9&.']*)*/g) || []);
+  const job = titleNamed(lines, url);
+  const names = lines.filter((line) => cleanTitle(line) !== job).flatMap((line) => line.match(/[A-Za-z][A-Za-z0-9&.']*(?: [A-Z][A-Za-z0-9&.']*)*/g) || []);
   const hit = names.filter((n) => {
     const word = n.toLowerCase().replace(/[^a-z0-9]/g, "");
     return word.length >= 2 && new RegExp(`(^|[/.])${word}`).test(address.replace(/^https?:\/\//, ""));
@@ -95,7 +114,7 @@ export function jobsInMessage(text) {
     for (const url of links) {
       if (url.endsWith("…") || (cut && new RegExp(`${url.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*…`).test(text))) continue;
       const kind = linkKind(url);
-      if (kind === "job") jobs.push({ title: words || before, url, company: companyNamed(plain, url) });
+      if (kind === "job") jobs.push({ title: words || titleNamed(plain, url) || before, url, company: companyNamed(plain, url) });
       else if (kind === "open") open.push(url);
     }
     before = "";

@@ -51,6 +51,8 @@ def company_from_address(url: str) -> Optional[str]:
     board = board_of(url)
     if board is not None:
         word = board[1].removesuffix(LEVER_EU_SUFFIX)
+    elif (urlsplit(url).hostname or "").lower() == "www.comeet.com" and urlsplit(url).path.startswith("/jobs/"):
+        word = urlsplit(url).path.split("/")[2]
     else:
         labels = [l for l in (urlsplit(url).hostname or "").lower().split(".") if l not in _SITE_WORDS]
         word = labels[0] if labels else ""

@@ -33,6 +33,13 @@ describe("reading a message", () => {
     expect(jobsInMessage(`מנהל/ת מרכז המצוינות (COE)\n${url}`).jobs).toEqual([{ title: "מנהל/ת מרכז המצוינות (COE)", url, company: "" }]);
   });
 
+  it("takes the title a link's preview shows, not the time or the site", () => {
+    const url = "https://www.comeet.com/jobs/cyera/17.008/senior-ai-researcher/2B.D67";
+    expect(jobsInMessage(`Senior AI Researcher\nJoin a growing team\nwww.comeet.com\n22:07\n${url}`).jobs).toEqual([{ title: "Senior AI Researcher", url, company: "" }]);
+    expect(jobsInMessage("15:08\nhttps://jobs.example.com/job/1").jobs[0].title).toBe("");
+    expect(jobsInMessage("Data Engineer 09:28\nhttps://jobs.example.com/job/1").jobs[0].title).toBe("Data Engineer");
+  });
+
   it("never passes on a phone number as a title", () => {
     expect(jobsInMessage("Call Dana +972 50-000-0000\nhttps://jobs.example.com/job/1").jobs[0].title).toBe("");
   });

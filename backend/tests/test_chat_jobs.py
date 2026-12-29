@@ -122,6 +122,12 @@ def test_a_link_must_be_a_web_address(discovery_client):
     assert discovery_client.post("/discovery/chat-jobs", json={"jobs": [{"url": "javascript:alert(1)", "title": "x"}]}).status_code == 422
 
 
+def test_the_company_in_a_comeet_address():
+    from app.chat_jobs import company_from_address
+
+    assert company_from_address("https://www.comeet.com/jobs/cyera/17.008/senior-ai-researcher/2B.D67") == "Cyera"
+
+
 @pytest.mark.parametrize(
     "url, board",
     [
