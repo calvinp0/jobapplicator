@@ -1082,6 +1082,8 @@ class ChatJobsRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     jobs: list[ChatJob] = Field(min_length=1, max_length=IMPORT_MAX_POSTINGS)
+    #: Where the user had them open: a WhatsApp chat or a jobify360.co.il page.
+    source: Literal["whatsapp", "jobify"] = "whatsapp"
 
 
 # ---- Phase 4: cover letters, interviews, offers ----

@@ -202,6 +202,18 @@ chat**. New jobs go to the app's Discover page for review, past your filters.
 The button works only in the tab you press it in, and sends a title, link and
 company per job. Senders, numbers and other text stay on the page. See ADR-020.
 
+## Getting jobs from Jobify
+
+Open a list of jobs, or one job, on jobify360.co.il and press **Get jobs from
+this page**. It reads the jobs shown there (ten on a list), opens each new one
+for its description, and stops. For more, go to the next page and press again.
+
+- Jobs you already have are skipped, by address or by company and title.
+- Jobify's estimated salary and other added text are left out.
+- Jobs Jobify took from LinkedIn are kept under their LinkedIn address.
+
+See ADR-022.
+
 ## Version
 
 The popup shows the installed version, and the Discover page shows it beside

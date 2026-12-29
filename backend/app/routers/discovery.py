@@ -661,11 +661,11 @@ def import_run(
 def chat_jobs(
     payload: ChatJobsRequest, db: Session = Depends(get_db), fetch=Depends(get_board_fetcher)
 ) -> dict:
-    """File the jobs the extension read from the chat the user has open."""
+    """File the jobs the extension read from the chat or Jobify page the user has open."""
     from ..chat_jobs import file_chat_jobs
 
     try:
-        return file_chat_jobs(db, payload.jobs, fetch)
+        return file_chat_jobs(db, payload.jobs, fetch, payload.source)
     except DiscoveryRunInProgress as exc:
         raise HTTPException(status_code=409, detail="A search is running. Try again when it finishes.") from exc
 

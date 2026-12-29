@@ -259,12 +259,12 @@ export async function reportWorkdayScan(result) {
   return readJson(response);
 }
 
-/** Hand the jobs read from an open chat to the app; resolves to its counts. */
-export async function reportChatJobs(jobs) {
+/** Hand the jobs read from an open chat or page to the app; resolves to its counts. */
+export async function reportChatJobs(jobs, source = "whatsapp") {
   const response = await request(await backendUrl("/discovery/chat-jobs"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ jobs }),
+    body: JSON.stringify({ jobs, source }),
   });
   return readJson(response);
 }

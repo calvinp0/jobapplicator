@@ -13,7 +13,7 @@ from .introductions import employer_words, same_employer
 from .models import DiscoverySource, JobCapture
 from .schemas import DiscoveryFilters
 
-SEEN_THROUGH = ("gmail_job_alert", "aggregator_search", "chat_share", "browser_extension_current_page")
+SEEN_THROUGH = ("gmail_job_alert", "aggregator_search", "chat_share", "job_site_page", "browser_extension_current_page")
 PROVIDERS = ("greenhouse", "lever", "ashby")
 MAX_COMPANIES = 30
 

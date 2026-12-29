@@ -44,8 +44,8 @@ def post(discovery_client):
         json={"include_keywords": ["python"], "exclude_keywords": ["product manager"], "locations": ["israel"], "remote_ok": False, "max_new_per_run": 50},
     ).raise_for_status()
 
-    def send(*jobs):
-        response = discovery_client.post("/discovery/chat-jobs", json={"jobs": list(jobs)})
+    def send(*jobs, **extra):
+        response = discovery_client.post("/discovery/chat-jobs", json={"jobs": list(jobs), **extra})
         response.raise_for_status()
         return response.json()
 
@@ -93,6 +93,29 @@ def test_a_board_that_does_not_answer_leaves_the_title(discovery_client, post):
     assert post({"url": "https://jobs.lever.co/down/ab-1", "title": "Data Engineer"})["created"] == 1
     row = discovery_client.get("/captures").json()[0]
     assert (row["title"], row["company"]) == ("Data Engineer", "Down")
+
+
+def test_jobify_jobs_are_named_as_such_and_not_filed_twice(discovery_client, post):
+    post({"url": GONG, "title": "x", "company": "Gong"})  # its board calls it Senior Backend Engineer
+    linkedin = {
+        "url": "https://www.linkedin.com/jobs/view/4400000001",
+        "title": "מפתח Python",
+        "company": "Example Ltd",
+        "location": "רעננה, Israel",
+        "description": "Python < 3.14\n\nAnd SQL",
+    }
+    copy = {"url": "https://jobify360.co.il/jobs/ab12-id", "title": "senior backend engineer", "company": "GONG"}
+    nameless = {"url": "https://jobify360.co.il/jobs/ab13-id", "title": "Python Developer", "location": "Israel"}
+    result = post(linkedin, copy, nameless, source="jobify")
+    assert (result["created"], result["duplicate"]) == (2, 1)
+    rows = {row["title"]: row for row in discovery_client.get("/captures").json()}
+    assert rows["מפתח Python"]["capture_method"] == "job_site_page"
+    assert rows["מפתח Python"]["source_platform"] == "linkedin"
+    assert rows["מפתח Python"]["description_text"] == "Python < 3.14\n\nAnd SQL"
+    assert not rows["Python Developer"]["company"]  # Jobify is not the employer
+
+    again = post(linkedin, source="jobify")
+    assert (again["status"], again["created"], again["duplicate"]) == ("completed", 0, 1)
 
 
 def test_a_link_must_be_a_web_address(discovery_client):

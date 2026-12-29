@@ -1287,7 +1287,8 @@ export type DiscoveryCaptureMethod =
   | "aggregator_search"
   | "gmail_job_alert"
   | "operator_import"
-  | "chat_share";
+  | "chat_share"
+  | "job_site_page";
 
 export interface DiscoverySourceResult {
   // Null for an import and an alert check: they have no watched board.

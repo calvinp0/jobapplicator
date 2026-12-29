@@ -37,13 +37,22 @@ browserApi.runtime.onInstalled.addListener(() => {
 
 const CHAT_JOBS_SEEN = "chat_jobs_seen";
 
+async function jobsSeen() {
+  const stored = (await browserApi.storage.local.get(CHAT_JOBS_SEEN))[CHAT_JOBS_SEEN];
+  return Array.isArray(stored) ? stored : [];
+}
+
 const HANDLERS = {
-  // "Get jobs from this chat" in the popup, which read the page.
+  // Which of these addresses were not handed to the app before.
+  UNSEEN_JOBS: async (m) => {
+    const seen = new Set(await jobsSeen());
+    return (m.urls || []).filter((url) => !seen.has(url));
+  },
+  // "Get jobs from this chat", or from a Jobify page, which was read there.
   SEND_CHAT_JOBS: async (m) => {
-    const stored = (await browserApi.storage.local.get(CHAT_JOBS_SEEN))[CHAT_JOBS_SEEN];
     const { seen, ...result } = await sendChatJobs(m.jobs || [], {
-      seen: Array.isArray(stored) ? stored : [],
-      report: reportChatJobs,
+      seen: await jobsSeen(),
+      report: (jobs) => reportChatJobs(jobs, m.source),
     });
     await browserApi.storage.local.set({ [CHAT_JOBS_SEEN]: seen });
     return result;

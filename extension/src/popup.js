@@ -14,6 +14,7 @@ import {
 } from "./api.js";
 import { DEFAULT_FRONTEND_BASE } from "./connection.js";
 import { chatSummary } from "./chat_jobs.js";
+import { isJobify, jobifyNotes } from "./jobify_jobs.js";
 import { getBackendBaseUrl } from "./storage.js";
 import { isCapturableUrl } from "./parser.js";
 import { formPlatform, leverPostingUrl } from "./simple_form.js";
@@ -284,6 +285,26 @@ async function runChatJobs() {
   }
 }
 
+// The jobs on the Jobify page open in this tab: ten on a list, or the one job.
+async function runJobify() {
+  const button = $("jobify-btn");
+  button.disabled = true;
+  setStatus("Reading the jobs on this page, one at a time. This takes about 20 seconds.", "ok");
+  try {
+    const tab = await getActiveTab();
+    await injectContentScript(tab.id, "jobify_page.js");
+    const answer = await browserApi.tabs.sendMessage(tab.id, { type: "READ_JOBIFY_PAGE" });
+    if (!answer || !answer.ok) throw new Error((answer && answer.error) || "The page did not answer.");
+    const { page, result } = answer.data;
+    if (!page.listed) throw new Error("No jobs found on this page. Open a list of jobs or one job, then press this again.");
+    setStatus([chatSummary(result, 0), jobifyNotes(page)].filter(Boolean).join(" "), page.stopped ? "error" : "ok");
+  } catch (err) {
+    setStatus(`Could not get the jobs: ${err && err.message ? err.message : err}`, "error");
+  } finally {
+    button.disabled = false;
+  }
+}
+
 /** Links only the user can open (LinkedIn posts), newest first. */
 function showChatLinks(urls) {
   const box = $("chat-links");
@@ -338,6 +359,7 @@ async function showFillButton() {
   try {
     const tab = await getActiveTab();
     const url = tab.url || "";
+    $("jobify-btn").hidden = !isJobify(url);
     $("chat-jobs-btn").hidden = !url.startsWith("https://web.whatsapp.com/");
     // From the posting only the whole run makes sense: it presses Apply first.
     $("fill-btn").hidden = !isWorkdayApplication(url);
@@ -370,6 +392,7 @@ document.addEventListener("DOMContentLoaded", () => {
   $("fill-btn").addEventListener("click", () => runFill(false));
   $("fill-all-btn").addEventListener("click", () => runFill(true));
   $("chat-jobs-btn").addEventListener("click", runChatJobs);
+  $("jobify-btn").addEventListener("click", runJobify);
   $("check-postings-btn").addEventListener("click", runPostingCheck);
   $("scan-workday-btn").addEventListener("click", runWorkdayScan);
   $("version").textContent = browserApi.runtime.getManifest().version;

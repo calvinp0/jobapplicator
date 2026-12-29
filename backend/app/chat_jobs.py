@@ -1,4 +1,4 @@
-"""Jobs shared in a chat the user has open (ADR-020).
+"""Jobs in a chat (ADR-020) or on a Jobify page (ADR-022) the user has open.
 
 The extension sends only a title and a link per job, read from the page on a
 press of its button; for a Workday job it adds what the site told the user's
@@ -18,12 +18,14 @@ from sqlalchemy.orm import Session
 
 from .discovery import IntakePosting, passes_filters, run_intake
 from .job_boards import LEVER_EU_SUFFIX, BoardFetchResult, NormalizedPosting, html_to_text
-from .models import DiscoverySource
+from .models import DiscoverySource, Job, JobCapture
 from .schemas import ChatJob, DiscoveryFilters
 from .url_canonicalizer import canonicalize_job_url
 
 CAPTURE_METHOD = "chat_share"
-LABEL = "WhatsApp group"
+JOBIFY_CAPTURE_METHOD = "job_site_page"
+#: Per source, the capture method and the name it is shown under.
+SOURCES = {"whatsapp": (CAPTURE_METHOD, "WhatsApp group"), "jobify": (JOBIFY_CAPTURE_METHOD, "Jobify")}
 
 _GREENHOUSE_HOSTS = ("job-boards.greenhouse.io", "boards.greenhouse.io", "job-boards.eu.greenhouse.io")
 _LEVER_HOSTS = {"jobs.lever.co": "", "jobs.eu.lever.co": LEVER_EU_SUFFIX}
@@ -69,7 +71,7 @@ def passes(posting: NormalizedPosting, filters: DiscoveryFilters) -> bool:
     return passes_filters(posting, filters.model_copy(update=unknown))
 
 
-def _as_posting(job: ChatJob) -> Optional[NormalizedPosting]:
+def _as_posting(job: ChatJob, *, plain: bool = False) -> Optional[NormalizedPosting]:
     if not job.title:
         return None
     canonical = canonicalize_job_url(job.url)
@@ -83,15 +85,34 @@ def _as_posting(job: ChatJob) -> Optional[NormalizedPosting]:
         remote=None,
         url=canonical.canonical_url,
         canonical_url=canonical.canonical_url,
-        description_text=html_to_text(job.description) if job.description else "",
+        description_text=job.description if plain else html_to_text(job.description) if job.description else "",
         posted_at=None,
     )
 
 
+def _same(company: Optional[str], title: Optional[str]) -> tuple[str, str]:
+    words = lambda text: " ".join(re.findall(r"[^\W_]+|[+#]+", (text or "").casefold()))
+    return words(company), words(title)
+
+
 def file_chat_jobs(
-    db: Session, jobs: list[ChatJob], fetch: Callable[..., BoardFetchResult]
+    db: Session, jobs: list[ChatJob], fetch: Callable[..., BoardFetchResult], source: str = "whatsapp"
 ) -> dict[str, Any]:
     """File the new jobs; how many were new, known, filtered, closed or unreadable."""
+    capture_method, label = SOURCES[source]
+    jobify = source == "jobify"
+    repeated = 0
+    if jobify:
+        # Jobify copies jobs from other sites under addresses of its own, so a
+        # job already here is known by its company and title.
+        held = {_same(*row) for model in (JobCapture, Job) for row in db.query(model.company, model.title)}
+        new = [j for j in jobs if not (all(_same(j.company, j.title)) and _same(j.company, j.title) in held)]
+        repeated, jobs = len(jobs) - len(new), new
+        if not jobs:
+            return {
+                "status": "completed", "created": 0, "duplicate": repeated, "filtered_out": 0,
+                "over_limit": 0, "closed": 0, "unreadable": 0,
+            }
     names = {(s.provider, s.board_token): s.company_name for s in db.query(DiscoverySource)}
     closed = unreadable = 0
 
@@ -110,18 +131,19 @@ def file_chat_jobs(
                     closed += 1  # its own board no longer lists it
                     continue
             else:
-                posting = _as_posting(job)
+                posting = _as_posting(job, plain=jobify)
             if posting is None:
                 unreadable += 1
                 continue
             company = (names.get(board[:2]) if board else None) or posting.company_name
-            company = company or job.company or company_from_address(job.url)
+            company = company or job.company or (None if jobify else company_from_address(job.url))
             items.append(IntakePosting(posting=dataclasses.replace(posting, company_name=company)))
         return items
 
     run = run_intake(
-        db, trigger="import", capture_method=CAPTURE_METHOD, label=LABEL, collect=collect, passes=passes
+        db, trigger="import", capture_method=capture_method, label=label, collect=collect, passes=passes
     )
     entry = run.source_results[0] if run.source_results else {}
     counts = {key: entry.get(key, 0) for key in ("created", "duplicate", "filtered_out", "over_limit")}
+    counts["duplicate"] += repeated
     return {"status": run.status, **counts, "closed": closed, "unreadable": unreadable}

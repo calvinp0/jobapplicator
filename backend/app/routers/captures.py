@@ -77,7 +77,7 @@ def _job_from_capture(capture: JobCapture) -> Job:
 # such a row in instead of adding a second one. Kept as literals because
 # importing the discovery modules here would bind them before the test
 # fixture reloads this module; a test keeps them equal to their sources.
-_SOFTWARE_CAPTURE_METHODS = ("ats_board_poll", "aggregator_search", "operator_import", "gmail_job_alert", "chat_share")
+_SOFTWARE_CAPTURE_METHODS = ("ats_board_poll", "aggregator_search", "operator_import", "gmail_job_alert", "chat_share", "job_site_page")
 
 _DISMISSED_DETAIL = "You dismissed this posting in JobApplicator. Nothing was captured."
 
