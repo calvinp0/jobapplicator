@@ -1,14 +1,14 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
-from .. import job_fit
+from .. import fit_batch, job_fit
 from ..db import get_db
-from ..models import AppSetting, ClaudeRun, Job, JobCapture
+from ..models import AppSetting, ClaudeRun, DiscoveryRun, Job, JobCapture
 from ..schemas import ActivityItemRead, ActivityRead, ActivitySummaryRead
 from .captures import _SOFTWARE_CAPTURE_METHODS
 
@@ -64,6 +64,70 @@ def _short_detail(message: Optional[str]) -> Optional[str]:
     return first_line
 
 
+# Where the items of a scoring batch are shown.
+_BATCH_HREFS = {
+    fit_batch.KIND_JOB: "/jobs",
+    fit_batch.KIND_ROLE: "/discover?tab=referrals",
+    fit_batch.KIND_CAPTURE: "/discover",
+}
+# A search the server never finished says "running" for ever (app.discovery).
+_SEARCH_STALE_AFTER = timedelta(hours=1)
+
+
+def _batch_item(batch: dict) -> Optional[ActivityItemRead]:
+    """The scoring batch as one row, or None when there has been none."""
+    failed = batch["failed"]
+    done, tried = batch["done"], batch["done"] + len(failed)
+    row = {"id": "fit-batch", "type": "fit_batch", "href": "/discover"}
+    if batch["running"]:
+        now = batch["current"] or (batch["queued"] or [None])[0]
+        return ActivityItemRead(
+            **{**row, "href": _BATCH_HREFS.get(now["kind"], "/discover") if now else "/discover"},
+            status="running",
+            group="running",
+            title=f"Scoring jobs: {tried} of {batch['total']} done",
+            subtitle=f"Now: {now['title']}" if now else None,
+            detail=f"{len(failed)} could not be scored" if failed else None,
+            started_at=batch["started_at"],
+        )
+    if not tried:
+        return None
+    jobs = f"{done} {'job' if done == 1 else 'jobs'}"
+    if failed:
+        row["href"] = _BATCH_HREFS.get(failed[-1]["kind"], "/discover")
+        return ActivityItemRead(
+            **row,
+            status="failed",
+            group="attention",
+            title="Scoring stopped early" if batch["halted"] else "Some jobs could not be scored",
+            subtitle=f"{jobs} scored, {len(failed)} failed",
+            detail=_short_detail(failed[-1]["error"]),
+            started_at=batch["finished_at"],
+        )
+    return ActivityItemRead(
+        **row,
+        status="completed",
+        group="recent",
+        title=f"Scored {jobs}",
+        started_at=batch["finished_at"],
+    )
+
+
+def _search_item(run: DiscoveryRun) -> ActivityItemRead:
+    emails = run.trigger == "alert_check"
+    boards = len(run.source_results)
+    return ActivityItemRead(
+        id=run.id,
+        type="discovery_run",
+        status="running",
+        group="running",
+        title="Reading job-alert emails" if emails else "Finding new jobs",
+        subtitle=None if emails else f"{boards} {'board' if boards == 1 else 'boards'} read so far",
+        started_at=run.started_at,
+        href="/discover",
+    )
+
+
 def _run_subtitle(job: Optional[Job]) -> Optional[str]:
     if job is None:
         return None
@@ -78,7 +142,7 @@ def get_activity(db: Session = Depends(get_db)) -> ActivityRead:
     browser-extension captures into a single, domain-agnostic feed so the
     bottom-left component never has to know about individual domain models.
     Grouped into ``running`` (active runs and jobs being scored, each linking
-    to its job), ``attention`` (failed runs, runs that finished but could not
+    to its job, a scoring batch with its progress, and a search), ``attention`` (failed runs, runs that finished but could not
     be imported, and pending captures), and ``recent`` (lately
     completed/imported runs). Postings that a search filed are one row, however
     many wait. What is older than the last clear is left out, except work that
@@ -186,7 +250,26 @@ def get_activity(db: Session = Depends(get_db)) -> ActivityRead:
         .all()
         if job_fit.is_fit_scoring(job.fit_scoring_started_at)
     ]
+    batch = fit_batch.get_scorer().status()
+    in_batch = batch["current"]["id"] if batch["current"] else None
+    batch_item = _batch_item(batch)
+    if batch_item is not None:
+        if batch_item.group == "running":
+            running_items.insert(0, batch_item)
+        elif not is_cleared(batch_item.started_at):
+            (attention_items if batch_item.group == "attention" else recent_items).insert(0, batch_item)
+    searches = (
+        db.query(DiscoveryRun)
+        .filter(
+            DiscoveryRun.status == "running",
+            DiscoveryRun.started_at > datetime.now(timezone.utc) - _SEARCH_STALE_AFTER,
+        )
+        .order_by(DiscoveryRun.started_at.desc())
+    )
+    running_items.extend(_search_item(run) for run in searches)
     for job in scoring:
+        if job.id == in_batch:
+            continue  # the batch's own row names it
         running_items.append(
             ActivityItemRead(
                 id=job.id,

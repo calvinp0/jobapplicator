@@ -314,3 +314,70 @@ def test_clearing_empties_the_feed_but_keeps_running_work_and_the_data(client):
     second = client.post("/captures", json={**capture, "external_url": "https://example.com/two", "title": "Two"}).json()
     ids = [i["id"] for i in client.get("/activity").json()["items"] if i["group"] == "attention"]
     assert ids == [second["id"]]
+
+
+def _batch(monkeypatch, **over):
+    import sys
+
+    status = {
+        "running": True, "current": None, "queued": [], "done": 0, "failed": [], "halted": False,
+        "total": 3, "started_at": datetime.now(timezone.utc), "finished_at": None, **over,
+    }
+
+    class Scorer:
+        def status(self):
+            return status
+
+    monkeypatch.setattr(sys.modules["app.fit_batch"], "get_scorer", lambda: Scorer())
+
+
+def test_activity_shows_a_scoring_batch_until_it_is_cleared(client, monkeypatch):
+    posting = {"kind": "capture", "id": "c1", "title": "Engineer · Example Corp"}
+    failure = {**posting, "error": "usage limit reached"}
+    _batch(monkeypatch, current=posting, done=1, failed=[failure])
+    body = client.get("/activity").json()
+    assert body["summary"]["running_count"] == 1
+    (item,) = body["items"]
+    assert item["title"] == "Scoring jobs: 2 of 3 done"
+    assert item["subtitle"] == "Now: Engineer · Example Corp"
+    assert item["detail"] == "1 could not be scored"
+    assert (item["group"], item["href"]) == ("running", "/discover")
+    # Clearing leaves work that is still running.
+    assert len(client.post("/activity/clear").json()["items"]) == 1
+
+    _batch(monkeypatch, running=False, done=1, failed=[failure], halted=True, finished_at=datetime.now(timezone.utc))
+    (item,) = client.get("/activity").json()["items"]
+    assert (item["group"], item["title"], item["detail"]) == ("attention", "Scoring stopped early", "usage limit reached")
+
+    _batch(monkeypatch, running=False, done=3, finished_at=datetime.now(timezone.utc))
+    (item,) = client.get("/activity").json()["items"]
+    assert (item["group"], item["title"]) == ("recent", "Scored 3 jobs")
+    assert client.post("/activity/clear").json()["items"] == []
+
+
+def test_a_job_scored_by_the_batch_is_listed_once(client, monkeypatch):
+    from app.db import SessionLocal
+
+    with SessionLocal() as s:
+        job, _ = _seed_job_and_resume(s)
+        job.fit_scoring_started_at = datetime.now(timezone.utc)
+        s.commit()
+        job_id = job.id
+    _batch(monkeypatch, current={"kind": "job", "id": job_id, "title": "Engineer"})
+    (item,) = client.get("/activity").json()["items"]
+    assert (item["type"], item["href"]) == ("fit_batch", "/jobs")
+
+
+def test_activity_shows_a_running_search_but_not_an_abandoned_one(client):
+    from datetime import timedelta
+
+    from app.db import SessionLocal
+    from app.models import DiscoveryRun
+
+    now = datetime.now(timezone.utc)
+    with SessionLocal() as s:
+        s.add(DiscoveryRun(trigger="manual", status="running", started_at=now))
+        s.add(DiscoveryRun(trigger="manual", status="running", started_at=now - timedelta(hours=3)))
+        s.commit()
+    (item,) = client.get("/activity").json()["items"]
+    assert (item["title"], item["subtitle"], item["group"]) == ("Finding new jobs", "0 boards read so far", "running")
