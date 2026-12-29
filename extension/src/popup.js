@@ -104,6 +104,7 @@ async function getActiveTab() {
 
 async function runCapture() {
   $("send-btn").disabled = true;
+  $("send-btn").hidden = true;
   $("preview").hidden = true;
   lastPayload = null;
 
@@ -144,6 +145,7 @@ async function runCapture() {
   lastPayload = response.payload;
   showPreview(lastPayload);
   setStatus("Captured. Review fields, then send.", "ok");
+  $("send-btn").hidden = false;
   $("send-btn").disabled = false;
 }
 

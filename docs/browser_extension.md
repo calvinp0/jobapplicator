@@ -137,7 +137,7 @@ inside web pages never contain it; the build fails if they would. Delete
 6. Click **Capture this job page**. The popup parses the page in place
    and surfaces the extracted fields.
 7. Review the preview.
-8. Click **Send to backend**.
+8. Click **Send to backend**, which appears once the page is captured.
 9. On success, the popup shows "Captured. Open in JobApplicator." and
    offers a link to the job's workspace.
 10. On failure, the popup shows "Capture failed: \<safe error\>".
